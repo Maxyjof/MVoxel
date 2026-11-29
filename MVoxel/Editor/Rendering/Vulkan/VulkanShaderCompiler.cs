@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -116,11 +117,17 @@ internal static unsafe class VulkanShaderCompiler
         {
             if (!File.Exists(path)) return false;
             var bytes = File.ReadAllBytes(path);
-            if (bytes.Length < sizeof(uint) || bytes.Length % sizeof(uint) != 0 ||
-                MemoryMarshal.Read<uint>(bytes) != 0x07230203U)
+            // Cache files are little-endian SPIR-V words. Decode explicitly so cache
+            // validity does not depend on the host's native byte order.
+            if (bytes.Length < 5 * sizeof(uint) || bytes.Length % sizeof(uint) != 0 ||
+                BinaryPrimitives.ReadUInt32LittleEndian(bytes) != 0x07230203U ||
+                BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(3 * sizeof(uint))) == 0 ||
+                BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4 * sizeof(uint))) != 0)
                 return false;
 
-            words = MemoryMarshal.Cast<byte, uint>(bytes).ToArray();
+            words = new uint[bytes.Length / sizeof(uint)];
+            for (int i = 0; i < words.Length; i++)
+                words[i] = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i * sizeof(uint)));
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -133,7 +140,10 @@ internal static unsafe class VulkanShaderCompiler
     {
         try
         {
-            AtomicFile.WriteBytes(path, MemoryMarshal.AsBytes(words.AsSpan()).ToArray(), backupExtension: null);
+            var bytes = new byte[checked(words.Length * sizeof(uint))];
+            for (int i = 0; i < words.Length; i++)
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(i * sizeof(uint)), words[i]);
+            AtomicFile.WriteBytes(path, bytes, backupExtension: null);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

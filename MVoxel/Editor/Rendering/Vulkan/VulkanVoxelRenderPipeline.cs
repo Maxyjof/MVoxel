@@ -2140,6 +2140,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     {
         var pipelineWatch = Stopwatch.StartNew();
         var words = VulkanShaderCompiler.Compile(SceneComputeShader, ShaderKind.ComputeShader, "MVoxel.Scene.comp");
+        MVoxelLog.Info("体素 Compute 管线阶段：开始创建 ShaderModule");
         var shaderModule = CreateShaderModule(words);
         nint entryPoint = SilkMarshal.StringToPtr("main");
         try
@@ -2158,6 +2159,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 Layout = _computePipelineLayout,
                 BasePipelineIndex = -1
             };
+            MVoxelLog.Info("体素 Compute 管线阶段：开始调用 vkCreateComputePipelines");
             Check(_api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline),
                 "创建 Vulkan 体素 Compute 管线");
             pipelineWatch.Stop();

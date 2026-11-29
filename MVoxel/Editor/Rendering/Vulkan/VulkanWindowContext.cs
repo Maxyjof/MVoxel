@@ -40,7 +40,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     private readonly CommandBuffer _immediateCommandBuffer;
     private readonly Fence _immediateFence;
     private readonly VkSemaphore _imageAvailable;
-    private readonly VkSemaphore _renderFinished;
+    // Presentation waits are indexed by swapchain image: a frame fence does not
+    // prove that the presentation engine has consumed a render-finished semaphore.
+    private VkSemaphore[] _renderFinished = [];
     private readonly Fence _inFlight;
     private RenderPass _renderPass;
     private readonly List<Framebuffer> _framebuffers = [];
@@ -92,7 +94,6 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         _immediateCommandBuffer = AllocateImmediateCommandBuffer();
         _immediateFence = CreateImmediateFence();
         _imageAvailable = CreateSemaphore();
-        _renderFinished = CreateSemaphore();
         _inFlight = CreateFence();
     }
 
@@ -122,6 +123,12 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             MVoxelLog.Warn($"读取 Vulkan 管线缓存失败，按空缓存启动：{exception.Message}");
         }
 
+        if (initial is { Length: > 0 } && !IsPipelineCacheForDevice(initial))
+        {
+            MVoxelLog.Warn($"Vulkan 管线缓存头无效或不属于当前设备，按空缓存启动：{path}（{initial.Length} 字节）");
+            initial = null;
+        }
+
         PipelineCacheCreateInfo createInfo = new() { SType = StructureType.PipelineCacheCreateInfo };
         var created = Result.ErrorInitializationFailed;
         if (initial is { Length: > 0 })
@@ -146,7 +153,26 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             return;
         }
 
-        MVoxelLog.Info($"Vulkan 管线缓存已加载：{_pipelineCacheInitialBytes / 1024} KB，路径 {path}");
+        MVoxelLog.Info($"Vulkan 管线缓存已加载：{_pipelineCacheInitialBytes} 字节，路径 {path}");
+    }
+
+    private bool IsPipelineCacheForDevice(byte[] data)
+    {
+        const uint HeaderVersionOne = 1;
+        const int HeaderSize = 32;
+        if (data.Length < HeaderSize) return false;
+        ReadOnlySpan<byte> header = data;
+        uint headerSize = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header);
+        uint version = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
+        uint vendorId = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header[8..]);
+        uint deviceId = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header[12..]);
+        if (headerSize != HeaderSize || version != HeaderVersionOne) return false;
+        PhysicalDeviceProperties properties = default;
+        _api.GetPhysicalDeviceProperties(_physicalDevice, &properties);
+        if (vendorId != properties.VendorID || deviceId != properties.DeviceID) return false;
+        Span<byte> expected = stackalloc byte[16];
+        new ReadOnlySpan<byte>(properties.PipelineCacheUuid, 16).CopyTo(expected);
+        return header.Slice(16, 16).SequenceEqual(expected);
     }
 
     /// <summary>
@@ -170,8 +196,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
 
             var path = Path.Combine(AppPaths.DataDirectory, "Cache", "Pipeline", "pipeline.cache");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllBytes(path, written == size ? buffer : buffer[..(int)written]);
-            MVoxelLog.Info($"Vulkan 管线缓存已保存：{written / 1024} KB（启动时 {_pipelineCacheInitialBytes / 1024} KB）");
+            AtomicFile.WriteBytes(path, written == size ? buffer : buffer[..checked((int)written)], backupExtension: null);
+            MVoxelLog.Info($"Vulkan 管线缓存已保存：{written} 字节（启动时 {_pipelineCacheInitialBytes} 字节）");
         }
         catch (Exception exception)
         {
@@ -187,6 +213,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         PhysicalDeviceProperties properties = default;
         _api.GetPhysicalDeviceProperties(_physicalDevice, &properties);
         DeviceVendorId = properties.VendorID;
+        DeviceId = properties.DeviceID;
         var api = properties.ApiVersion;
         var driver = properties.DriverVersion;
         MVoxelLog.Info(
@@ -262,6 +289,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
 
     /// <summary>物理设备厂商编号，便于按厂商选择诊断与回退策略</summary>
     internal uint DeviceVendorId { get; private set; }
+    private uint DeviceId { get; set; }
 
     /// <summary>是否为 AMD 显卡：AMD 上硬件光线查询的驱动表现与 N 卡差异较大</summary>
     internal bool IsAmdDevice => DeviceVendorId == 0x1002;
@@ -488,29 +516,35 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             return;
         }
 
+        // Reuse imageAvailable only after the prior submission that waited on it
+        // has completed. Waiting after acquire is too late for semaphore reuse.
         var mark = System.Diagnostics.Stopwatch.GetTimestamp();
+        Fence frameFence = _inFlight;
+        Check(_api.WaitForFences(_device, 1, in frameFence, true, ulong.MaxValue), "等待 Vulkan 帧栅栏");
+        LastFrameFenceWaitMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
+
         uint imageIndex = 0;
+        mark = System.Diagnostics.Stopwatch.GetTimestamp();
         Result result = _swapchainApi.AcquireNextImage(
             _device, _swapchain, ulong.MaxValue, _imageAvailable, default, ref imageIndex);
         LastAcquireMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
-        if (result is Result.ErrorOutOfDateKhr or Result.SuboptimalKhr)
+        if (result == Result.ErrorOutOfDateKhr)
         {
             _resizePending = true;
             return;
         }
 
-        if (result != Result.Success)
+        if (result is not (Result.Success or Result.SuboptimalKhr))
         {
             throw new InvalidOperationException($"Vulkan 获取交换链图像失败：{result}");
         }
 
+        if (result == Result.SuboptimalKhr) _resizePending = true;
+
         // 必须先等上一帧的命令缓冲执行完，才能重置并重新录制它
         mark = System.Diagnostics.Stopwatch.GetTimestamp();
-        Fence frameFence = _inFlight;
-        Check(_api.WaitForFences(_device, 1, in frameFence, true, ulong.MaxValue), "等待 Vulkan 帧栅栏");
         Check(_api.ResetFences(_device, 1, in frameFence), "复位 Vulkan 帧栅栏");
         Check(_api.ResetCommandBuffer(_commandBuffer, 0), "重置 Vulkan 帧命令缓冲");
-        LastFrameFenceWaitMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
 
         mark = System.Diagnostics.Stopwatch.GetTimestamp();
         CommandBufferBeginInfo beginInfo = new()
@@ -551,7 +585,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         mark = System.Diagnostics.Stopwatch.GetTimestamp();
         PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
         VkSemaphore imageAvailable = _imageAvailable;
-        VkSemaphore renderFinished = _renderFinished;
+        VkSemaphore renderFinished = _renderFinished[(int)imageIndex];
         CommandBuffer commandBuffer = _commandBuffer;
         SwapchainKHR swapchain = _swapchain;
         SubmitInfo submitInfo = new()
@@ -591,12 +625,12 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             PImageIndices = &imageIndex
         };
         result = _swapchainApi.QueuePresent(_queue, in presentInfo);
-        if (result == Result.SuboptimalKhr)
+        if (result is Result.SuboptimalKhr or Result.ErrorOutOfDateKhr)
         {
             _resizePending = true;
         }
 
-        if (result is not (Result.Success or Result.SuboptimalKhr))
+        if (result is not (Result.Success or Result.SuboptimalKhr or Result.ErrorOutOfDateKhr))
         {
             throw new InvalidOperationException($"Vulkan 呈现交换链图像失败：{result}");
         }
@@ -685,8 +719,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         _api.DeviceWaitIdle(_device);
         _api.DestroyFence(_device, _immediateFence, null);
         _api.DestroyFence(_device, _inFlight, null);
-        _api.DestroySemaphore(_device, _renderFinished, null);
-        _api.DestroySemaphore(_device, _imageAvailable, null);
+        DestroyRenderFinishedSemaphores();
+        if (_imageAvailable.Handle != 0) _api.DestroySemaphore(_device, _imageAvailable, null);
         _api.FreeCommandBuffers(_device, _commandPool, 1, in _immediateCommandBuffer);
         _api.FreeCommandBuffers(_device, _commandPool, 1, in _commandBuffer);
         _api.DestroyCommandPool(_device, _commandPool, null);
@@ -725,6 +759,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         _disposed = true;
         try
         {
+            DestroyRenderFinishedSemaphores();
             foreach (Framebuffer framebuffer in _framebuffers)
             {
                 _api.DestroyFramebuffer(_device, framebuffer, null);
@@ -1191,7 +1226,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             ImageUsage = ImageUsageFlags.ColorAttachmentBit | (_supportsWindowCapture ? ImageUsageFlags.TransferSrcBit : 0),
             ImageSharingMode = SharingMode.Exclusive,
             PreTransform = capabilities.CurrentTransform,
-            CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
+            CompositeAlpha = SelectCompositeAlpha(capabilities.SupportedCompositeAlpha),
             PresentMode = PresentModeKHR.FifoKhr,
             // 后台窗口也要完整绘制，供 MCP 从交换链读取未被遮挡的编辑器画面。
             Clipped = false
@@ -1276,6 +1311,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
 
         _swapchainImages = images;
+        _renderFinished = new VkSemaphore[images.Length];
+        for (int i = 0; i < _renderFinished.Length; i++) _renderFinished[i] = CreateSemaphore();
         foreach (VkImage image in images)
         {
             ImageViewCreateInfo viewInfo = new()
@@ -1347,6 +1384,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// </summary>
     private void DestroySwapchainImages()
     {
+        DestroyRenderFinishedSemaphores();
         foreach (Framebuffer framebuffer in _framebuffers)
         {
             _api.DestroyFramebuffer(_device, framebuffer, null);
@@ -1359,6 +1397,21 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
 
         _imageViews.Clear();
+    }
+
+    private void DestroyRenderFinishedSemaphores()
+    {
+        foreach (var semaphore in _renderFinished)
+            if (semaphore.Handle != 0) _api.DestroySemaphore(_device, semaphore, null);
+        _renderFinished = [];
+    }
+
+    private static CompositeAlphaFlagsKHR SelectCompositeAlpha(CompositeAlphaFlagsKHR supported)
+    {
+        foreach (var mode in new[] { CompositeAlphaFlagsKHR.OpaqueBitKhr, CompositeAlphaFlagsKHR.PreMultipliedBitKhr,
+                     CompositeAlphaFlagsKHR.PostMultipliedBitKhr, CompositeAlphaFlagsKHR.InheritBitKhr })
+            if ((supported & mode) != 0) return mode;
+        throw new InvalidOperationException("Vulkan Surface 未提供可用的 CompositeAlpha 模式");
     }
 
     /// <summary>
