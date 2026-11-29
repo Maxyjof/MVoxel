@@ -285,7 +285,8 @@ public static class VoxFormat
     {
         ArgumentNullException.ThrowIfNull(document);
         var world = new VoxelWorld();
-        AppendInstance(document, instance, origin, world.CreateBulkWriter());
+        var glassSlots = GlassSlots(document);
+        AppendInstance(document, instance, origin, world.CreateBulkWriter(), glassSlots);
         return world;
     }
 
@@ -293,11 +294,16 @@ public static class VoxFormat
     {
         var world = new VoxelWorld();
         var writer = world.CreateBulkWriter();
-        foreach (var instance in document.Instances) AppendInstance(document, instance, origin, writer);
+        var glassSlots = GlassSlots(document);
+        foreach (var instance in document.Instances) AppendInstance(document, instance, origin, writer, glassSlots);
         return world;
     }
 
-    private static void AppendInstance(VoxDocument document, VoxInstance instance, VoxelCoord64 origin, VoxelWorld.BulkWriter writer)
+    private static HashSet<int> GlassSlots(VoxDocument document) => document.Materials
+        .Where(VoxMaterialExchange.IsGlassMaterial).Select(material => material.Id).ToHashSet();
+
+    private static void AppendInstance(VoxDocument document, VoxInstance instance, VoxelCoord64 origin,
+        VoxelWorld.BulkWriter writer, IReadOnlySet<int> glassSlots)
     {
         var model = document.Models[instance.ModelIndex];
         foreach (var voxel in model.Voxels)
@@ -306,7 +312,8 @@ public static class VoxFormat
             var coordinate = origin + instance.Offset + instance.Rotation.Apply(local);
             writer.Set(coordinate, new VoxelValue(voxel.Color,
                 (ushort)Math.Clamp(voxel.PaletteIndex, 0, Project.MaterialAsset.TableSlots - 1),
-                voxel.Color.A < 255 ? VoxelFlags.Translucent : VoxelFlags.None));
+                voxel.Color.A < 255 || glassSlots.Contains(voxel.PaletteIndex)
+                    ? VoxelFlags.Translucent : VoxelFlags.None));
         }
     }
 

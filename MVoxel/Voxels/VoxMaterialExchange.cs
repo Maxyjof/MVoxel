@@ -150,8 +150,7 @@ public static class VoxMaterialExchange
         var isMetal = type.Contains("metal", StringComparison.OrdinalIgnoreCase) || material.Metal > 0F;
         // 玻璃只认显式类型或真实透射：MagicaVoxel 会给所有材质写 _ri 和 _ior 默认值，
         // 按折射率判定会把整场景都当成玻璃，发光材质也会被跳过
-        var isGlass = !isMetal && (type.Contains("glass", StringComparison.OrdinalIgnoreCase) ||
-                                   material.Transmission > 0F);
+        var isGlass = IsGlassMaterial(material);
         // 只有显式发光类型或 _emit 强度大于 0 才算自发光：
         // MagicaVoxel 会给所有材质写 _flux=1 的倍率，按 _flux 判断会让整个场景过曝
         var isEmissive = !isMetal && !isGlass && (type.Contains("emit", StringComparison.OrdinalIgnoreCase) ||
@@ -192,5 +191,14 @@ public static class VoxMaterialExchange
         if (material.Roughness >= 0F) asset.Roughness = material.Roughness;
         if (material.Specular >= 0F) asset.Specular = material.Specular;
         return asset;
+    }
+
+    /// <summary>识别 VOX 玻璃槽；显式发光或金属类型不因附带的透射字段被误判。</summary>
+    internal static bool IsGlassMaterial(VoxMaterial material)
+    {
+        var type = material.Type ?? string.Empty;
+        if (type.Contains("metal", StringComparison.OrdinalIgnoreCase) || material.Metal > 0F ||
+            type.Contains("emit", StringComparison.OrdinalIgnoreCase)) return false;
+        return type.Contains("glass", StringComparison.OrdinalIgnoreCase) || material.Transmission > 0F;
     }
 }

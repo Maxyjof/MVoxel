@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using MVoxel.Animation;
+using MVoxel.Core;
 
 namespace MVoxel.Editor;
 
@@ -8,6 +9,8 @@ internal sealed partial class ImGuiEditorWindow
 {
     private readonly ConcurrentDictionary<string, string> _captureResults = new();
     private string? _capturePath;
+    private object? _captureProjectIdentity;
+    private object? _captureSceneIdentity;
     private int _captureFrames;
     private bool _captureRendered;
     private float _captureWeatherTime;
@@ -136,6 +139,8 @@ internal sealed partial class ImGuiEditorWindow
                 _accumulationSignature = string.Empty;
             }
             _capturePath = path;
+            _captureProjectIdentity = _project;
+            _captureSceneIdentity = _sceneDocument;
             _captureTimelineAsset = captureTimeline;
             _captureTimelineFrame = timelineFrame;
             _captureTimelineLabel = timelineRelativePath;
@@ -186,9 +191,18 @@ internal sealed partial class ImGuiEditorWindow
     private void ProcessCaptureView()
     {
         if (_capturePath is not { } path) return;
+        if (!ReferenceEquals(_captureProjectIdentity, _project) || !ReferenceEquals(_captureSceneIdentity, _sceneDocument))
+        {
+            _captureResults[path] = "截图已取消：项目或场景已切换";
+            FinishCapture();
+            return;
+        }
         if (++_captureFrames < 2) return;
         if (Environment.TickCount64 >= _captureDeadline)
         {
+            MVoxelLog.Warn($"截图等待超时：页面 {_centerTab}，已渲染 {_captureRendered}，" +
+                $"可回读 {_pipeline?.CanSaveDisplayPng}，样本 {_pipeline?.AccumulatedSamples}/{_captureSamples}，" +
+                $"路径追踪 {_captureRenderSettings?.PathTracingEnabled}");
             _captureResults[path] = "截图等待超时";
             FinishCapture();
             return;
@@ -243,6 +257,8 @@ internal sealed partial class ImGuiEditorWindow
     private void FinishCapture()
     {
         _capturePath = null;
+        _captureProjectIdentity = null;
+        _captureSceneIdentity = null;
         _captureTimelineAsset = null;
         _captureTimelineFrame = null;
         _captureTimelineLabel = null;

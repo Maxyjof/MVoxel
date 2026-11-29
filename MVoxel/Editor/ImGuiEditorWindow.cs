@@ -2201,8 +2201,8 @@ DockId=0x6A3C3007,0
             var cachedScenePipeline = _scenePipeline;
             // 显卡管线还在后台创建时，CPU回退没有深度缓冲，画家算法会把内部面画到前面，
             // 看起来像整栋房子半透明。初始化窗口内只显示网格与提示，等显卡首帧成功再显示体素
-            var gpuStarting = cachedScenePipeline is null || cachedScenePipeline.IsInitializing;
-            var showCpuVoxelPreview = !gpuStarting || _sceneFallbackSeconds >= 3.5F;
+            var gpuStarting = _sceneWorksetPreparing || cachedScenePipeline is null || cachedScenePipeline.IsInitializing;
+            var showCpuVoxelPreview = !_sceneWorksetPreparing && (!gpuStarting || _sceneFallbackSeconds >= 3.5F);
             if (keepStaleFrame && cachedScenePipeline is not null &&
                 cachedScenePipeline.DisplayTextureId != IntPtr.Zero)
             {
@@ -3458,6 +3458,8 @@ DockId=0x6A3C3007,0
         var workset = VoxelGpuWorkset.Build(previewWorld, greedyMerge: false, includeInterior: includeInterior);
         foreach (var cell in workset.Cells)
         {
+            // 达到既有面数上限后继续遍历不会产生任何面，大模型会白白扫描余下的全部体素。
+            if (_cpuPreviewSurfaceFaces.Count >= maximumPreviewFaces) break;
             AddCpuPreviewBoxSurfaceFace(workset.Origin, cell, FaceDirection.Left, maximumPreviewFaces);
             AddCpuPreviewBoxSurfaceFace(workset.Origin, cell, FaceDirection.Right, maximumPreviewFaces);
             AddCpuPreviewBoxSurfaceFace(workset.Origin, cell, FaceDirection.Bottom, maximumPreviewFaces);
@@ -3746,9 +3748,14 @@ DockId=0x6A3C3007,0
             gpuRendered = showVoxelWorld && _project is not null && TryRenderGpuPathView(drawList, origin, size, camera);
         if (!gpuRendered)
         {
+            // 后台编译管线期间不构建大型 CPU 预览：它会阻塞界面并延迟即将就绪的显卡首帧。
+            // 显卡确实不可用或用户选择 CPU 后仍保留原有兼容预览。
+            var gpuStarting = !_gpuRenderingDisabled && ResolveRenderSettings(GetActiveRenderCameraObject()).Backend != RenderBackend.Cpu &&
+                (_pipelineStatus == "显卡体素管线正在后台初始化" ||
+                 _pipelineStatus == "正在后台准备渲染工作集");
             // CPU 回退必须裁到渲染视口内，否则投影到视口外的方块会压到面板和边框上
             drawList.PushClipRect(origin, origin + size, true);
-            if (showVoxelWorld)
+            if (showVoxelWorld && !gpuStarting)
             {
                 DrawVoxelWorldPreview(drawList, origin, size, camera, showOutlines: false);
             }
@@ -3762,11 +3769,11 @@ DockId=0x6A3C3007,0
                 ImGui.SetCursorScreenPos(origin + new Vector2(
                     Math.Max(0F, (size.X - ImGui.CalcTextSize("渲染管线不可用").X) / 2F), size.Y / 2F));
                 ImGui.TextDisabled(showVoxelWorld
-                    ? activeRenderSettings.PathTracingEnabled
+                    ? gpuStarting ? "正在准备显卡视图…" : activeRenderSettings.PathTracingEnabled
                         ? _pipelineStatus.Length > 0 ? "显卡路径追踪不可用 · 当前显示 CPU 预览" : "显卡路径追踪初始化中"
                         : _pipelineStatus.Length > 0 ? "实时渲染管线不可用 · 当前显示 CPU 预览" : "实时渲染管线初始化中"
                     : "体素世界已隐藏");
-                if (_pipelineStatus.Length > 0)
+                if (_pipelineStatus.Length > 0 && !gpuStarting)
                 {
                     // 失败原因直接摆在视口里：降级本身用户能看见，但“为什么降级”以前只在日志里
                     var reason = _pipelineStatus.Length > 180 ? string.Concat(_pipelineStatus.AsSpan(0, 180), "…") : _pipelineStatus;
@@ -3842,9 +3849,31 @@ DockId=0x6A3C3007,0
             pipeline.SetSceneLights(_activeExport.SceneLights ?? CollectSceneLights(mask));
             var exportWorld = _activeExport.World ?? GetRenderWorld(mask);
             var exportModelLod = BuildModelLodView(settings.RenderLod, viewCamera, exportWorld);
+            VulkanVoxelRenderPipeline.PreparedWorkset? prepared = null;
+            // 普通图片任务持有独立世界快照；先在后台构建和打包，避免导出首帧占住界面。
+            // 时间轴帧和 LOD 与相机相关，继续按原有路径处理。
+            if (_activeExport.World is not null && _activeExport.Video is null &&
+                _activeExport.TimelineAsset is null && !settings.RenderLod.Enabled && exportModelLod is null &&
+                exportWorld.OccupiedVoxelCount > 100_000 && !pipeline.HasCurrentWorld(exportWorld))
+            {
+                var job = _activeExport;
+                job.PreparedWorksetTask ??= Task.Run(() => VulkanVoxelRenderPipeline.PrepareWorkset(
+                    VoxelGpuWorkset.Build(exportWorld, greedyMerge: true)));
+                if (!job.PreparedWorksetTask.IsCompleted) return;
+                try
+                {
+                    prepared = job.PreparedWorksetTask.GetAwaiter().GetResult();
+                    if (prepared.Workset.SourceVersion != exportWorld.ContentVersion) prepared = null;
+                }
+                catch (Exception exception)
+                {
+                    MVoxelLog.Warn($"后台导出工作集准备失败，回退同步构建：{exception.Message}");
+                }
+                job.PreparedWorksetTask = null;
+            }
             pipeline.SyncWorld(exportWorld, 0, settings.RenderLod,
                 new System.Numerics.Vector3(viewCamera.Position.X, viewCamera.Position.Y, viewCamera.Position.Z),
-                modelLod: exportModelLod);
+                modelLod: exportModelLod, prebuilt: prepared?.Workset, prepared: prepared);
             if (!pipeline.IsAvailable)
             {
                 if (pipeline.InitializationError is { } error) throw new InvalidOperationException(error);
@@ -4078,6 +4107,7 @@ DockId=0x6A3C3007,0
         internal RenderSettings Settings { get; }
         internal ExportImageFormat Format { get; }
         internal VoxelWorld? World { get; set; }
+        internal Task<VulkanVoxelRenderPipeline.PreparedWorkset>? PreparedWorksetTask { get; set; }
         internal Vector2 Size { get; set; }
         internal float Scale { get; set; }
         internal float[]? Materials { get; set; }

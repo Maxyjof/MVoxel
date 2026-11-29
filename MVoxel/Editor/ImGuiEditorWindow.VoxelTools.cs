@@ -944,14 +944,6 @@ internal sealed partial class ImGuiEditorWindow
 
         return best;
     }
-    private int GetSceneGpuCellBudget()
-    {
-        // 场景视图只按显存安全上限采样，不再按相机距离做隐式降采样；
-        // 距离粗化统一交给"场景窗口 LOD"（RenderSettings.SceneLod）的勾选与分档控制
-        var count = _world.OccupiedVoxelCount;
-        return count <= 250_000 ? 0 : 250_000;
-    }
-
     /// <summary>
     /// 当前渲染图层遮罩对应的渲染世界：按对象可见性与图层过滤合并态工作世界，
     /// 结果按（内容版本、可见性/图层状态、遮罩）缓存，状态不变时零开销复用
@@ -980,6 +972,25 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             return entry.World;
+        }
+
+        // 当相机包含所有图层，且场景中的图层都可见时，两种可见性语义得到相同对象集合。
+        // 复用另一视图的不可变组合快照，避免从场景页直接导出时再次合成整个大型世界。
+        if (cullingMask == uint.MaxValue && _sceneDocument.Objects.All(item => _sceneDocument.IsLayerVisible(item.LayerIndex)))
+        {
+            var alternateSignature = signature ^ long.MinValue;
+            for (var index = 0; index < _composedWorlds.Count; index++)
+            {
+                var entry = _composedWorlds[index];
+                if (entry.Mask != cullingMask || entry.Signature != alternateSignature ||
+                    !ReferenceEquals(entry.Scene, _sceneDocument)) continue;
+                if (index > 0)
+                {
+                    _composedWorlds.RemoveAt(index);
+                    _composedWorlds.Insert(0, entry);
+                }
+                return entry.World;
+            }
         }
 
         VoxelWorld composed;
@@ -1766,8 +1777,8 @@ internal sealed partial class ImGuiEditorWindow
             LoadObjectVoxelWorlds(_project);
             MarkSceneDocumentDirty();
             _selectedVoxel = null;
-            if (_pipeline is { IsInitializing: false } readyPipeline)
-                readyPipeline.SyncWorld(GetRenderWorld(uint.MaxValue), GetSceneGpuCellBudget());
+            // 实际视图下一帧按相机遮罩和完整精度同步；这里预先上传另一份采样工作集
+            // 会阻塞打开操作，并在下一帧因参数不匹配而立即重建。
             _pipeline?.ResetAccumulation();
             _accumulationSignature = string.Empty;
             FrameCameraOnWorld();
@@ -1825,7 +1836,8 @@ internal sealed partial class ImGuiEditorWindow
         var effectiveSettings = frameSettings ?? ResolveRenderSettings(GetActiveRenderCameraObject());
         return new VoxelRenderParameters.FrameState(
             Convert(camera.Position), Convert(camera.Forward), Convert(camera.Right), Convert(camera.Up),
-            SceneProjection.FocalLength(viewLogical, camera) * deviceScale,
+            // 焦距与输出图像同属像素坐标；截图尺寸或分辨率比例不同时仍保持视场角。
+            SceneProjection.FocalLength(new Vector2(width, height), camera),
             width, height,
             // 实时渲染与场景预览是确定性结果，稳定帧号允许管线复用上一帧；
             // 路径追踪仍需帧号驱动样本去相关。
@@ -2023,9 +2035,16 @@ internal sealed partial class ImGuiEditorWindow
         bool showGeometry = true)
         => RenderWithTimelinePreview(() => TryRenderGpuSceneViewCore(drawList, origin, size, camera, showGeometry));
 
+    private Task<VulkanVoxelRenderPipeline.PreparedWorkset>? _initialSceneWorksetTask;
+    private VoxelWorld? _initialSceneWorksetWorld;
+    private int _initialSceneWorksetVersion;
+    private long _initialSceneVisibilitySignature;
+    private bool _sceneWorksetPreparing;
+
     private bool TryRenderGpuSceneViewCore(ImDrawListPtr drawList, Vector2 origin, Vector2 size, SceneCamera camera,
         bool showGeometry)
     {
+        _sceneWorksetPreparing = false;
         if (_project is null) return false;
         if (_gpuRenderingDisabled)
         {
@@ -2046,6 +2065,12 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             var pipeline = _scenePipeline;
+            if (pipeline.SyncTotalCells != 0 && _initialSceneWorksetTask is { IsCompleted: true })
+            {
+                _ = _initialSceneWorksetTask.Exception;
+                _initialSceneWorksetTask = null;
+                _initialSceneWorksetWorld = null;
+            }
             // 建管线期间先不触碰工作集缓冲，避免驱动内部锁让 UI 等待后台创建。
             if (pipeline.IsInitializing) return false;
             // 笔划期间把改动范围告诉管线：加速结构保留笔划开始时的版本，
@@ -2143,6 +2168,50 @@ internal sealed partial class ImGuiEditorWindow
                 if (!settleApplied)
                 {
                     pipeline.ClearDragPreview();
+                    VulkanVoxelRenderPipeline.PreparedWorkset? initialPrepared = null;
+                    if (pipeline.SyncTotalCells == 0 && sceneWorld is { OccupiedVoxelCount: > 100_000 } &&
+                        !_sceneSliceEnabled && !IncludeInteriorVoxels && !settings.SceneLod.Enabled &&
+                        sceneModelLod is null && GetChunkOwners(sceneWorld) is not null)
+                    {
+                        if (_initialSceneWorksetTask is null || !ReferenceEquals(_initialSceneWorksetWorld, sceneWorld) ||
+                            _initialSceneWorksetVersion != sceneWorld.ContentVersion ||
+                            _initialSceneVisibilitySignature != sceneVisibilitySignature)
+                        {
+                            if (_initialSceneWorksetTask is { IsCompleted: false })
+                            {
+                                _sceneWorksetPreparing = true;
+                                return false;
+                            }
+                            if (_initialSceneWorksetTask is { IsCompleted: true }) _ = _initialSceneWorksetTask.Exception;
+                            _initialSceneWorksetWorld = sceneWorld;
+                            _initialSceneWorksetVersion = sceneWorld.ContentVersion;
+                            _initialSceneVisibilitySignature = sceneVisibilitySignature;
+                            _initialSceneWorksetTask = Task.Run(() => VulkanVoxelRenderPipeline.PrepareWorkset(
+                                VoxelGpuWorkset.Build(sceneWorld, greedyMerge: false, chunkFilter: sceneChunkFilter)));
+                        }
+                        if (!_initialSceneWorksetTask.IsCompleted)
+                        {
+                            _sceneWorksetPreparing = true;
+                            return false;
+                        }
+                        try
+                        {
+                            initialPrepared = _initialSceneWorksetTask.GetAwaiter().GetResult();
+                            if (initialPrepared.Workset.SourceVersion != sceneWorld.ContentVersion) initialPrepared = null;
+                        }
+                        catch (Exception exception)
+                        {
+                            MVoxelLog.Warn($"后台场景工作集准备失败，回退同步构建：{exception.Message}");
+                        }
+                        _initialSceneWorksetTask = null;
+                        _initialSceneWorksetWorld = null;
+                    }
+                    else if (_initialSceneWorksetTask is { IsCompleted: true })
+                    {
+                        _ = _initialSceneWorksetTask.Exception;
+                        _initialSceneWorksetTask = null;
+                        _initialSceneWorksetWorld = null;
+                    }
                     pipeline.SyncWorld(sceneWorld is not null ? GetSceneInspectionWorld(sceneWorld) : _emptyScenePreviewWorld,
                         0, settings.SceneLod,
                         new System.Numerics.Vector3(camera.Position.X, camera.Position.Y, camera.Position.Z),
@@ -2150,7 +2219,7 @@ internal sealed partial class ImGuiEditorWindow
                         includeInterior: IncludeInteriorVoxels,
                         chunkFilter: sceneChunkFilter,
                         visibilitySignature: sceneVisibilitySignature,
-                        modelLod: sceneModelLod);
+                        modelLod: sceneModelLod, prebuilt: initialPrepared?.Workset, prepared: initialPrepared);
                 }
             }
 
@@ -2288,6 +2357,12 @@ internal sealed partial class ImGuiEditorWindow
         => RenderWithTimelinePreview(() => TryRenderGpuPathViewCore(drawList, origin, size,
             GetActiveRenderCameraObject() is null ? camera : GetRenderViewCamera()));
 
+    // 首次渲染大型、无 LOD 的组合世界时，工作集和 BVH 是纯 CPU 数据，可在后台准备。
+    // 组合世界是缓存快照；只在引用与版本仍匹配时采用结果。
+    private Task<VulkanVoxelRenderPipeline.PreparedWorkset>? _initialRenderWorksetTask;
+    private VoxelWorld? _initialRenderWorksetWorld;
+    private int _initialRenderWorksetVersion;
+
     private bool TryRenderGpuPathViewCore(ImDrawListPtr drawList, Vector2 origin, Vector2 size, SceneCamera camera)
     {
         var effective = ResolveRenderSettings(GetActiveRenderCameraObject());
@@ -2328,13 +2403,55 @@ internal sealed partial class ImGuiEditorWindow
                 : 0L;
             var renderWorld = GetRenderWorld(GetActiveRenderCullingMask());
             var renderModelLod = BuildModelLodView(effective.RenderLod, camera, renderWorld);
+            VulkanVoxelRenderPipeline.PreparedWorkset? initialPrepared = null;
+            if (!pipeline.HasCurrentWorld(renderWorld) && renderWorld.OccupiedVoxelCount > 100_000 &&
+                renderChunkFilter is null && !effective.RenderLod.Enabled && renderModelLod is null &&
+                GetChunkOwners(renderWorld) is not null)
+            {
+                if (_initialRenderWorksetTask is null || !ReferenceEquals(_initialRenderWorksetWorld, renderWorld) ||
+                    _initialRenderWorksetVersion != renderWorld.ContentVersion)
+                {
+                    if (_initialRenderWorksetTask is { IsCompleted: false })
+                    {
+                        _pipelineStatus = "正在后台准备渲染工作集";
+                        return false;
+                    }
+                    if (_initialRenderWorksetTask is { IsCompleted: true }) _ = _initialRenderWorksetTask.Exception;
+                    _initialRenderWorksetWorld = renderWorld;
+                    _initialRenderWorksetVersion = renderWorld.ContentVersion;
+                    _initialRenderWorksetTask = Task.Run(() => VulkanVoxelRenderPipeline.PrepareWorkset(
+                        VoxelGpuWorkset.Build(renderWorld, greedyMerge: true)));
+                }
+                if (!_initialRenderWorksetTask.IsCompleted)
+                {
+                    _pipelineStatus = "正在后台准备渲染工作集";
+                    return false;
+                }
+                try
+                {
+                    initialPrepared = _initialRenderWorksetTask.GetAwaiter().GetResult();
+                    if (initialPrepared.Workset.SourceVersion != renderWorld.ContentVersion) initialPrepared = null;
+                }
+                catch (Exception exception)
+                {
+                    MVoxelLog.Warn($"后台渲染工作集准备失败，回退同步构建：{exception.Message}");
+                }
+                _initialRenderWorksetTask = null;
+                _initialRenderWorksetWorld = null;
+            }
+            else if (_initialRenderWorksetTask is { IsCompleted: true })
+            {
+                _ = _initialRenderWorksetTask.Exception;
+                _initialRenderWorksetTask = null;
+                _initialRenderWorksetWorld = null;
+            }
             // 渲染视图优先硬件 ray query；遵循项目设置，本会话一旦因驱动问题回退就保持软件
             pipeline.HardwareRayTracingPreferred = !_pathViewForceSoftware && !effective.ForceComputePath &&
                 (effective.HardwareRayTracingAuto || effective.UseHardwareRayTracing);
             pipeline.SyncWorld(renderWorld, 0, effective.RenderLod,
                 new System.Numerics.Vector3(camera.Position.X, camera.Position.Y, camera.Position.Z),
                 chunkFilter: renderChunkFilter, visibilitySignature: renderVisibilitySignature,
-                modelLod: renderModelLod);
+                modelLod: renderModelLod, prebuilt: initialPrepared?.Workset, prepared: initialPrepared);
             pathSyncMs = pathFrameWatch.Elapsed.TotalMilliseconds;
             // 首帧工作集是在渲染视图按需上传的，因此不能在 SyncWorld 之前用
             // IsAvailable 拦截；否则“尚未上传”会永远阻止上传，永久退回 CPU 预览。
@@ -2397,9 +2514,8 @@ internal sealed partial class ImGuiEditorWindow
             else if (displaySignature != _accumulationDisplaySignature)
             {
                 _accumulationDisplaySignature = displaySignature;
-                // 硬件光追保存的是单帧成品，没有可重新后处理的累积，只能重画
-                if (pipeline.UsingHardwareRayTracing) pipeline.ResetAccumulation();
-                else pipeline.RequestDisplayRefresh();
+                // 硬件 Ray Query 与软件求交共用 HDR 累积，显示参数变化无需重采样。
+                pipeline.RequestDisplayRefresh();
             }
 
             // 实时帧是确定性的；参数未变时管线会直接复用上一张 GPU 图像，

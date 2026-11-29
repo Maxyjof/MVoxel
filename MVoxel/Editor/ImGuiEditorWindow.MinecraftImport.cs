@@ -636,7 +636,7 @@ internal partial class ImGuiEditorWindow
             // 地形对象已在后台完成树体素回填，直接就是完整工作世界，免去整世界复制
             LoadObjectVoxelWorlds(_project!);
             _selectedVoxel = null;
-            _pipeline?.SyncWorld(_world, GetSceneGpuCellBudget());
+            // 渲染视图按实际相机遮罩在需要时同步完整工作集，避免先上传一份采样结果。
             _pipeline?.ResetAccumulation();
             _accumulationSignature = string.Empty;
             FrameCameraOnWorld();
@@ -1000,10 +1000,13 @@ internal partial class ImGuiEditorWindow
         // 相机按导入模型的包围盒重新取景，避免沿用旧场景机位而看不到新模型
         if (world.TryGetBounds(out var minimum, out var maximum))
         {
+            // 单模型资产读取时以包围盒最小点重新定基，再叠加资产的原点偏移。
+            // 相机必须对准场景实际加载的坐标，而不是导入前的 VOX 坐标。
+            var assetOrigin = LargeWorldFormat.ReadMaterials(Path.Combine(project.AssetsPath, "Worlds", worldFile)).OriginOffset;
             var center = new OpenTK.Mathematics.Vector3(
-                (float)((minimum.X + maximum.X) / 2.0),
-                (float)((minimum.Y + maximum.Y) / 2.0),
-                (float)((minimum.Z + maximum.Z) / 2.0));
+                (float)(assetOrigin.X + (maximum.X - minimum.X) / 2.0),
+                (float)(assetOrigin.Y + (maximum.Y - minimum.Y) / 2.0),
+                (float)(assetOrigin.Z + (maximum.Z - minimum.Z) / 2.0));
             var diagonal = MathF.Max(16F, new OpenTK.Mathematics.Vector3(
                 (float)(maximum.X - minimum.X + 1),
                 (float)(maximum.Y - minimum.Y + 1),
@@ -1017,7 +1020,7 @@ internal partial class ImGuiEditorWindow
             }
 
             // MVoxel 场景坐标里体素 X 轴是反向的，房间开口朝 +X；相机放在 -X 一侧才能看到室内
-            var position = center + new OpenTK.Mathematics.Vector3(-0.9F, 0.7F, 0.9F) * (diagonal * 0.62F);
+            var position = center + new OpenTK.Mathematics.Vector3(-0.9F, 0.7F, 0.9F) * (diagonal * 0.8F);
             WriteCameraTransform(cameraObject, position, center - position, OpenTK.Mathematics.Vector3.UnitY);
         }
 

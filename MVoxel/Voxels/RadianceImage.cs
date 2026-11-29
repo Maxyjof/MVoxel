@@ -144,6 +144,7 @@ public static class RadianceImage
                             builder.WriteByte(rgbe[rowStart + (column + step * 4)]);
                         }
 
+                        column += take * 4;
                         remaining -= take;
                     }
                 }

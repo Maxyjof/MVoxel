@@ -434,9 +434,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <summary>
     /// 获取显示纹理句柄
     /// </summary>
-    internal IntPtr DisplayTextureId => _usingHardwareRayTracing && _hardwareRayTracingPipeline is not null
-        ? _hardwareRayTracingPipeline.DisplayTextureId
-        : _displayTextureId;
+    internal IntPtr DisplayTextureId => _displayTextureId;
 
     /// <summary>
     /// 获取最近一次渲染是否实际使用硬件 RT
@@ -446,9 +444,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <summary>
     /// 获取当前显示结果是否支持 PNG 回读
     /// </summary>
-    internal bool CanSaveDisplayPng => _usingHardwareRayTracing
-        ? _hardwareRayTracingPipeline?.CanSaveDisplayPng == true
-        : IsAvailable && _outputImage.Handle != 0 && _outputIsShaderReadOnly;
+    internal bool CanSaveDisplayPng => IsAvailable && _outputImage.Handle != 0 && _outputIsShaderReadOnly;
 
     /// <summary>
     /// 获取硬件 RT 最近一次错误
@@ -540,6 +536,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// 获取当前工作集是否已经上传到 Vulkan Storage Buffer
     /// </summary>
     internal bool GpuWorksetUploaded => _voxelBuffer.Handle != 0;
+
+    /// <summary>当前 GPU 工作集是否来自此世界的当前版本；其他设置仍由 SyncWorld 核对。</summary>
+    internal bool HasCurrentWorld(VoxelWorld world) => GpuWorksetUploaded &&
+        ReferenceEquals(_lastSyncSource, world) && _workset.SourceVersion == world.ContentVersion;
 
     /// <summary>
     /// 获取最后一次 Vulkan 着色器诊断信息
@@ -1718,8 +1718,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         in VoxelRenderParameters.FrameState frameState, int widthPixels, int heightPixels)
     {
         _displayRefreshPending = false;
-        // 硬件光追保存的是单帧成品，没有可供重新后处理的 HDR 累积
-        if (_usingHardwareRayTracing) return true;
+        // 软件 BVH 与硬件 Ray Query 共用计算管线和 HDR 累积图。
         if (!IsAvailable || _context is null || _api is not { } api || widthPixels <= 0 || heightPixels <= 0)
         {
             return false;
@@ -1773,11 +1772,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <returns>当前是否保存成功</returns>
     internal bool SaveDisplayPng(string path)
     {
-        if (_usingHardwareRayTracing)
-        {
-            return _hardwareRayTracingPipeline?.SaveDisplayPng(path) == true;
-        }
-
         if (_context is null || _api is not { } api ||
             _outputImage.Handle == 0 || !_outputIsShaderReadOnly || _outputWidth == 0 || _outputHeight == 0)
         {
@@ -1871,7 +1865,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <returns>当前是否保存成功</returns>
     internal bool SaveDisplayHdr(string path)
     {
-        if (_usingHardwareRayTracing || _context is null || _api is not { } api ||
+        if (_context is null || _api is not { } api ||
             _accumulationImage.Handle == 0 || _outputWidth == 0 || _outputHeight == 0)
         {
             return false;
