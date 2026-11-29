@@ -294,6 +294,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// <summary>是否为 AMD 显卡：AMD 上硬件光线查询的驱动表现与 N 卡差异较大</summary>
     internal bool IsAmdDevice => DeviceVendorId == 0x1002;
 
+    /// <summary>是否为 Radeon VII（AMD 厂商 ID 与设备 ID 均匹配）</summary>
+    internal bool IsRadeonVII => DeviceVendorId == 0x1002 && DeviceId == 0x66AF;
+
     /// <summary>
     /// 当前物理设备是否可以创建 Vulkan 硬件光追管线
     /// </summary>
@@ -482,11 +485,11 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// <summary>
     /// 在当前 Vulkan RenderPass 中记录自定义绘制命令并提交一帧
     /// </summary>
-    internal void RenderFrame(Vector4 color, Action<CommandBuffer> recordCommands)
+    internal void RenderFrame(Vector4 color, Action<CommandBuffer> recordCommands, bool traceFrame = false)
     {
         try
         {
-            RenderFrameCore(color, recordCommands);
+            RenderFrameCore(color, recordCommands, IsAmdDevice && (traceFrame || _windowCapturePath is not null));
         }
         catch (Exception exception) when (IsDeviceLostException(exception))
         {
@@ -502,7 +505,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
     }
 
-    private void RenderFrameCore(Vector4 color, Action<CommandBuffer> recordCommands)
+    private void RenderFrameCore(Vector4 color, Action<CommandBuffer> recordCommands, bool traceFrame)
     {
         ArgumentNullException.ThrowIfNull(recordCommands);
         LastAcquireMs = 0;
@@ -519,14 +522,17 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         // Reuse imageAvailable only after the prior submission that waited on it
         // has completed. Waiting after acquire is too late for semaphore reuse.
         var mark = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (traceFrame) MVoxelLog.Info("AMD 诊断：开始等待上一帧栅栏");
         Fence frameFence = _inFlight;
         Check(_api.WaitForFences(_device, 1, in frameFence, true, ulong.MaxValue), "等待 Vulkan 帧栅栏");
         LastFrameFenceWaitMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
 
         uint imageIndex = 0;
         mark = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (traceFrame) MVoxelLog.Info("AMD 诊断：栅栏已返回，开始获取交换链图像");
         Result result = _swapchainApi.AcquireNextImage(
             _device, _swapchain, ulong.MaxValue, _imageAvailable, default, ref imageIndex);
+        if (traceFrame) MVoxelLog.Info($"AMD 诊断：获取交换链图像返回 {result}，索引 {imageIndex}");
         LastAcquireMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
         if (result == Result.ErrorOutOfDateKhr)
         {
@@ -576,6 +582,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         _windowCapturePath = null; _windowCaptureComplete = null;
         if (capturePath is not null)
         {
+            if (traceFrame) MVoxelLog.Info("AMD 诊断：开始录制窗口截图回读命令");
             try { RecordWindowCapture(imageIndex, out captureBuffer, out captureMemory); }
             catch (Exception exception) { captureComplete?.Invoke(exception.Message); capturePath = null; }
         }
@@ -599,6 +606,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             SignalSemaphoreCount = 1,
             PSignalSemaphores = &renderFinished
         };
+        if (traceFrame) MVoxelLog.Info("AMD 诊断：开始提交窗口帧");
         Check(_api.QueueSubmit(_queue, 1, in submitInfo, _inFlight), "提交 Vulkan 帧命令");
         LastSubmitMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
 
@@ -606,7 +614,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         {
             try
             {
+                if (traceFrame) MVoxelLog.Info("AMD 诊断：窗口截图已提交，等待 GPU 回读");
                 Check(_api.WaitForFences(_device, 1, in _inFlight, true, ulong.MaxValue), "等待窗口截图");
+                if (traceFrame) MVoxelLog.Info("AMD 诊断：窗口截图栅栏已返回，开始映射并编码 PNG");
                 WriteWindowCapture(capturePath, captureMemory);
                 captureComplete?.Invoke("completed");
             }
@@ -624,7 +634,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             PSwapchains = &swapchain,
             PImageIndices = &imageIndex
         };
+        if (traceFrame) MVoxelLog.Info("AMD 诊断：开始呈现窗口帧");
         result = _swapchainApi.QueuePresent(_queue, in presentInfo);
+        if (traceFrame) MVoxelLog.Info($"AMD 诊断：窗口呈现返回 {result}");
         if (result is Result.SuboptimalKhr or Result.ErrorOutOfDateKhr)
         {
             _resizePending = true;
@@ -1362,7 +1374,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             return true;
         }
 
+        if (IsAmdDevice) MVoxelLog.Info($"AMD 诊断：交换链重建，{_extent.Width}x{_extent.Height} → {framebufferSize}，开始等待设备空闲");
         _api.DeviceWaitIdle(_device);
+        if (IsAmdDevice) MVoxelLog.Info("AMD 诊断：设备等待返回，开始替换交换链资源");
         DestroySwapchainImages();
         SwapchainKHR oldSwapchain = _swapchain;
         _swapchainApi.DestroySwapchain(_device, oldSwapchain, null);

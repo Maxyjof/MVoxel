@@ -1411,6 +1411,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
     /// <summary>诊断：累计真正派发 Compute 的帧数</summary>
     internal long DiagnosticDispatchFrames { get; private set; }
+    private bool _loggedFirstAmdDispatch;
 
     /// <summary>诊断：当前连续复用旧画面的帧数</summary>
     internal int DiagnosticConvergedFrames => _realtimeConvergedFrames;
@@ -1779,6 +1780,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         var byteCount = checked((ulong)_outputWidth * _outputHeight * 4);
+        var logAmdReadback = _context.IsAmdDevice;
+        var readbackWatch = logAmdReadback ? Stopwatch.StartNew() : null;
+        if (logAmdReadback) MVoxelLog.Info("AMD PNG GPU 回读开始");
         var (stagingBuffer, stagingMemory) = CreateBuffer(
             byteCount,
             BufferUsageFlags.TransferDstBit,
@@ -1830,6 +1834,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 api.CmdPipelineBarrier(commandBuffer, PipelineStageFlags.TransferBit,
                     PipelineStageFlags.FragmentShaderBit, 0, 0, null, 0, null, 1, in backToShader);
             });
+            if (logAmdReadback) MVoxelLog.Info($"AMD PNG GPU 回读复制返回：{readbackWatch!.Elapsed.TotalMilliseconds:0.0} ms");
 
             void* mapped = null;
             Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), "映射渲染导出暂存缓冲");
@@ -1843,6 +1848,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             }
 
             AtomicFile.WriteBytes(path, PngEncoder.EncodeRgba8(pixels, (int)_outputWidth, (int)_outputHeight));
+            if (logAmdReadback) MVoxelLog.Info($"AMD PNG 写盘完成：{readbackWatch!.Elapsed.TotalMilliseconds:0.0} ms");
             return true;
         }
         catch (Exception exception)
@@ -2151,11 +2157,16 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 SType = StructureType.ComputePipelineCreateInfo,
                 Stage = stage,
                 Layout = _computePipelineLayout,
-                BasePipelineIndex = -1
+                BasePipelineIndex = -1,
+                Flags = _context?.IsRadeonVII == true ? (PipelineCreateFlags)0x00000001 : 0
             };
-            MVoxelLog.Info("体素 Compute 管线阶段：开始调用 vkCreateComputePipelines");
-            Check(_api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline),
-                "创建 Vulkan 体素 Compute 管线");
+            bool disableOptimization = _context?.IsRadeonVII == true;
+            if (disableOptimization) MVoxelLog.Info("Radeon VII 软件 Compute 管线启用 DisableOptimizationBit");
+            var nativeWatch = Stopwatch.StartNew();
+            MVoxelLog.Info($"体素 Compute 管线阶段：开始调用 vkCreateComputePipelines（DisableOptimizationBit={disableOptimization}）");
+            var pipelineResult = _api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline);
+            MVoxelLog.Info($"体素 Compute 管线阶段：vkCreateComputePipelines 返回 {pipelineResult}，native 耗时 {nativeWatch.Elapsed.TotalMilliseconds:0.0} ms");
+            Check(pipelineResult, "创建 Vulkan 体素 Compute 管线");
             pipelineWatch.Stop();
             MVoxelLog.Info($"体素 Compute 管线创建完成：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
             _context?.SavePipelineCache();
@@ -2789,16 +2800,25 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 降噪、泛光与色调映射都在收尾通道完成，对应 Render 视图的出片顺序
         bool realtimeFinish = !pathMode && !frameState.ScenePreview;
         bool roundComplete = true;
+        bool logFirstAmdDispatch = _context.IsAmdDevice && !_loggedFirstAmdDispatch;
+        var firstDispatchWatch = logFirstAmdDispatch ? Stopwatch.StartNew() : null;
+        if (logFirstAmdDispatch) MVoxelLog.Info("AMD 首次 DispatchCompute 开始");
         if (!pathMode)
         {
             DiagnosticDispatchFrames++;
             DispatchRealtimeFrame(api, parameters, historyUsed, bloomActive, selectionActive,
                 realtimeFinish, widthPixels, heightPixels);
         }
+
         else
         {
             roundComplete = DispatchPathRoundStrips(api, parameters, widthPixels, heightPixels,
                 Math.Max(1, settings.PathSamplesPerFrame));
+        }
+        if (logFirstAmdDispatch)
+        {
+            _loggedFirstAmdDispatch = true;
+            MVoxelLog.Info($"AMD 首次 DispatchCompute 返回：{firstDispatchWatch!.Elapsed.TotalMilliseconds:0.0} ms");
         }
 
         // 收尾通道必须在整轮采样完成后执行。路径追踪先降噪再参与 Bloom；

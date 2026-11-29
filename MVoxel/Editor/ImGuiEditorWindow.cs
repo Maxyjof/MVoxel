@@ -388,6 +388,51 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             Math.Max(0, (workArea.Size.Y - windowSize.Y) / 2));
     }
 
+    private bool _traceNextAmdFrame;
+    private bool _amdSceneNavigationActive;
+    private long _amdSceneNavigationLastLogTicks;
+
+    private void TraceAmdSceneNavigation(bool active, string operation)
+    {
+        if (_vulkan?.IsAmdDevice != true) return;
+        var now = Environment.TickCount64;
+        if (active != _amdSceneNavigationActive)
+        {
+            _amdSceneNavigationActive = active;
+            _amdSceneNavigationLastLogTicks = now;
+            MVoxelLog.Info($"AMD 诊断：场景视口导航{(active ? "开始" : "结束")}，操作={operation}，距离={_sceneCameraDistance:F3}，" +
+                $"场景管线初始化中={_scenePipeline?.IsInitializing == true}，已有场景管线实例={_scenePipeline is not null}");
+            return;
+        }
+
+        if (active && now - _amdSceneNavigationLastLogTicks >= 2000)
+        {
+            _amdSceneNavigationLastLogTicks = now;
+            MVoxelLog.Info($"AMD 诊断：场景视口导航仍在进行，操作={operation}，距离={_sceneCameraDistance:F3}，" +
+                $"场景管线初始化中={_scenePipeline?.IsInitializing == true}，已有场景管线实例={_scenePipeline is not null}");
+        }
+    }
+
+    private void TraceAmdWindowEvent(string reason)
+    {
+        _traceNextAmdFrame = true;
+        MVoxelLog.Info($"AMD 诊断：{reason}，页面 {_centerTab}，帧缓冲 {FramebufferSize}，场景管线初始化中={_scenePipeline?.IsInitializing == true}");
+    }
+
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        if (_vulkan?.IsAmdDevice == true && e.Button == MouseButton.Right)
+            TraceAmdWindowEvent("按下鼠标右键");
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnFocusedChanged(FocusedChangedEventArgs e)
+    {
+        if (_vulkan?.IsAmdDevice == true)
+            TraceAmdWindowEvent(e.IsFocused ? "窗口获得焦点" : "窗口失去焦点");
+        base.OnFocusedChanged(e);
+    }
+
     protected override void OnUpdateFrame(FrameEventArgs args)
     {
         base.OnUpdateFrame(args);
@@ -437,6 +482,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     protected override void OnRenderFrame(FrameEventArgs args)
     {
         var analysisStart = PerformanceProbeActive ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+        var traceFrame = _traceNextAmdFrame;
+        _traceNextAmdFrame = false;
+        if (traceFrame) MVoxelLog.Info("AMD 诊断：开始处理窗口事件后的渲染帧");
         BeginPerformanceFrame();
         try
         {
@@ -457,7 +505,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 if (UiDiagnostics.ShouldCloseWelcome) _welcomeWindow?.RequestClose();
                 var uiStart = PerformanceMark();
                 var uiWatchStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (traceFrame) MVoxelLog.Info("AMD 诊断：开始绘制编辑器面板");
                 DrawEditorFrame();
+                if (traceFrame) MVoxelLog.Info("AMD 诊断：面板绘制返回，开始处理截图与导出");
                 MeasureSince(uiStart, ref _analysisLive.UiMs);
                 // 供视口性能汇总使用：视口采样在绘制过程中，只能读到上一帧的这两项。
                 // 直接按时间戳算，不依赖性能分析开关（PerformanceMark 在未开分析时返回 0）
@@ -481,7 +531,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 {
                     _imguiRenderer.Record(commandBuffer, _controller);
                 }
-            });
+            }, traceFrame);
             MeasureSince(submitStart, ref _analysisLive.PresentMs);
 
             ImGui.SetCurrentContext(_imguiContext);
@@ -2795,6 +2845,7 @@ DockId=0x6A3C3007,0
         if (_welcomeWindow?.IsOpen == true || _projectOperation.IsRunning || _screenColorSampling || _historyConfirmation is not null)
         {
             EndSceneMouseCapture(captureTarget);
+            if (captureTarget == ViewportCaptureTarget.Scene) TraceAmdSceneNavigation(false, "输入被阻止");
             return false;
         }
 
@@ -2813,10 +2864,19 @@ DockId=0x6A3C3007,0
         if (!inViewport || !IsFocused || !ImGui.IsWindowHovered())
         {
             EndSceneMouseCapture(captureTarget);
+            if (captureTarget == ViewportCaptureTarget.Scene) TraceAmdSceneNavigation(false, "视口失焦");
             return false;
         }
 
         var capsLockMode = IsCapsLockEnabled();
+        if (captureTarget == ViewportCaptureTarget.Scene)
+        {
+            var operation = !gizmoHovered && !capsLockMode && ImGui.IsMouseDragging(ImGuiMouseButton.Right) ? "旋转" :
+                !gizmoHovered && ImGui.IsMouseDragging(ImGuiMouseButton.Middle) ? "平移" :
+                MathF.Abs(io.MouseWheel) > float.Epsilon ? "缩放" :
+                _sceneMouseCaptured && _capturedViewport == captureTarget && capsLockMode ? "自由移动" : "";
+            TraceAmdSceneNavigation(operation.Length > 0, operation.Length > 0 ? operation : "空闲");
+        }
         if (allowMouseCapture && capsLockMode)
         {
             // 进入第一人称：承接当前画面位置与朝向
