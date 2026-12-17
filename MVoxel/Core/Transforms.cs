@@ -49,6 +49,30 @@ public readonly record struct Double3(double X, double Y, double Z)
 }
 
 /// <summary>
+/// 旋转元数据的解析结果
+/// </summary>
+public enum RotationParseStatus
+{
+    /// <summary>合法旋转</summary>
+    Valid,
+
+    /// <summary>没有旋转记录，旧版元数据会缺省这一字段</summary>
+    Missing,
+
+    /// <summary>元素数量不是 9</summary>
+    InvalidLength,
+
+    /// <summary>元素超出 -1 到 1 的范围</summary>
+    InvalidElement,
+
+    /// <summary>不是每行每列恰有一个非零元素</summary>
+    InvalidLayout,
+
+    /// <summary>行列式为 -1 的镜像矩阵</summary>
+    Mirrored,
+}
+
+/// <summary>
 /// 带符号置换矩阵，表示体素模型允许的全部旋转：恒等与绕三个轴的 90 度整数倍
 /// 它保证任意旋转作用在整数坐标上仍是整数坐标，杜绝浮点漂移
 /// </summary>
@@ -122,7 +146,9 @@ public readonly struct OrthogonalRotation : IEquatable<OrthogonalRotation>
     /// <summary>
     /// 恒等旋转
     /// </summary>
-    public static OrthogonalRotation Identity => new(1, 0, 0, 0, 1, 0, 0, 0, 1);    /// <summary>
+    public static OrthogonalRotation Identity => new(1, 0, 0, 0, 1, 0, 0, 0, 1);
+
+    /// <summary>
     /// 绕 X 轴右转 90 度
     /// </summary>
     public static OrthogonalRotation AroundX90 => new(1, 0, 0, 0, 0, -1, 0, 1, 0);
@@ -140,10 +166,14 @@ public readonly struct OrthogonalRotation : IEquatable<OrthogonalRotation>
     /// <summary>
     /// 行列式，合法旋转恒为 1（排除镜像）
     /// </summary>
-    public int Determinant =>
-        M00 * (M11 * M22 - M12 * M21)
-        - M01 * (M10 * M22 - M12 * M20)
-        + M02 * (M10 * M21 - M11 * M20);
+    public int Determinant
+    {
+        get
+        {
+            ReadOnlySpan<int> values = [M00, M01, M02, M10, M11, M12, M20, M21, M22];
+            return DeterminantOf(values);
+        }
+    }
 
     /// <summary>
     /// 是否为合法的正交带符号置换矩阵：每行每列恰有一个非零元素且行列式为 1
@@ -152,44 +182,97 @@ public readonly struct OrthogonalRotation : IEquatable<OrthogonalRotation>
     {
         get
         {
-            var values = new[]
-            {
-                M00, M01, M02, M10, M11, M12, M20, M21, M22,
-            };
-
-            if (values.Any(value => value is < -1 or > 1))
-            {
-                return false;
-            }
-
-            for (var row = 0; row < 3; row++)
-            {
-                if (values[(row * 3)..(row * 3 + 3)].Count(value => value != 0) != 1)
-                {
-                    return false;
-                }
-            }
-
-            for (var column = 0; column < 3; column++)
-            {
-                var count = 0;
-                for (var row = 0; row < 3; row++)
-                {
-                    if (values[row * 3 + column] != 0)
-                    {
-                        count++;
-                    }
-                }
-
-                if (count != 1)
-                {
-                    return false;
-                }
-            }
-
-            return Determinant == 1;
+            ReadOnlySpan<int> values = [M00, M01, M02, M10, M11, M12, M20, M21, M22];
+            return Classify(values) == RotationParseStatus.Valid;
         }
     }
+
+    /// <summary>
+    /// 解析行优先的九个整数矩阵元素，不抛异常
+    /// </summary>
+    /// <param name="values">行优先的九个元素</param>
+    /// <param name="rotation">解析成功时为合法旋转，失败时为单位旋转</param>
+    /// <returns>解析结果分类</returns>
+    public static RotationParseStatus TryParse(ReadOnlySpan<int> values, out OrthogonalRotation rotation)
+    {
+        var status = Classify(values);
+        if (status != RotationParseStatus.Valid)
+        {
+            rotation = Identity;
+            return status;
+        }
+
+        rotation = new OrthogonalRotation(
+            (sbyte)values[0], (sbyte)values[1], (sbyte)values[2],
+            (sbyte)values[3], (sbyte)values[4], (sbyte)values[5],
+            (sbyte)values[6], (sbyte)values[7], (sbyte)values[8]);
+        return status;
+    }
+
+    /// <summary>
+    /// 解析可为空的旋转元数据，缺少记录时按单位旋转处理
+    /// </summary>
+    /// <param name="values">行优先的九个元素，可为空</param>
+    /// <param name="rotation">解析成功时为合法旋转，缺少记录或解析失败时为单位旋转</param>
+    /// <returns>解析结果分类</returns>
+    public static RotationParseStatus TryParse(int[]? values, out OrthogonalRotation rotation)
+    {
+        if (values is null)
+        {
+            rotation = Identity;
+            return RotationParseStatus.Missing;
+        }
+
+        return TryParse(values.AsSpan(), out rotation);
+    }
+
+    /// <summary>
+    /// 按长度、值域、行列布局与行列式对矩阵元素分类，是解析与校验共用的唯一判定入口
+    /// </summary>
+    /// <param name="values">行优先的九个元素</param>
+    /// <returns>解析结果分类</returns>
+    private static RotationParseStatus Classify(ReadOnlySpan<int> values)
+    {
+        if (values.Length != 9) return RotationParseStatus.InvalidLength;
+        for (var index = 0; index < values.Length; index++)
+        {
+            if (values[index] is < -1 or > 1) return RotationParseStatus.InvalidElement;
+        }
+
+        for (var row = 0; row < 3; row++)
+        {
+            var nonZero = 0;
+            for (var column = 0; column < 3; column++)
+            {
+                if (values[row * 3 + column] != 0) nonZero++;
+            }
+
+            if (nonZero != 1) return RotationParseStatus.InvalidLayout;
+        }
+
+        for (var column = 0; column < 3; column++)
+        {
+            var nonZero = 0;
+            for (var row = 0; row < 3; row++)
+            {
+                if (values[row * 3 + column] != 0) nonZero++;
+            }
+
+            if (nonZero != 1) return RotationParseStatus.InvalidLayout;
+        }
+
+        return DeterminantOf(values) == 1 ? RotationParseStatus.Valid : RotationParseStatus.Mirrored;
+    }
+
+    /// <summary>
+    /// 计算 3x3 矩阵的行列式
+    /// </summary>
+    /// <param name="values">行优先的九个元素</param>
+    /// <returns>行列式</returns>
+    private static int DeterminantOf(ReadOnlySpan<int> values) =>
+        values[0] * (values[4] * values[8] - values[5] * values[7])
+        - values[1] * (values[3] * values[8] - values[5] * values[6])
+        + values[2] * (values[3] * values[7] - values[4] * values[6]);
 
     /// <summary>
     /// 把旋转作用到整数坐标上

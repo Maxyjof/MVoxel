@@ -23,7 +23,19 @@ internal sealed partial class ImGuiEditorWindow
     private Action? _afterTimelineConfirmation;
     private bool TimelineIsDirty => JsonSerializer.Serialize(_timelineAsset) != _timelineSavedState;
 
-    private float TimelineWeatherTime => _timelineFrame / (float)Math.Max(1, _timelineAsset.FrameRate);
+    /// <summary>时间轴绝对时间约定：第0帧为0秒，采样时刻等于帧号除以时间轴帧率</summary>
+    private static float TimelineSampleTime(TimelineAsset timeline, int frame) =>
+        frame / (float)Math.Max(1, timeline.FrameRate);
+
+    private float TimelineWeatherTime => TimelineSampleTime(_timelineAsset, _timelineFrame);
+
+    /// <summary>当前预览或截图使用的统一采样时刻，水面、雾噪声与天气共用</summary>
+    private float CurrentSamplingTime =>
+        _capturePath is not null ? _captureWeatherTime : TimelineWeatherTime;
+
+    /// <summary>当前预览或截图使用的水面采样时刻，截图按指定时间轴帧对齐</summary>
+    private float CurrentWaterSamplingTime =>
+        _capturePath is not null ? _captureWaterTime : TimelineWeatherTime;
 
     private void ResetTimelineWeather()
     {

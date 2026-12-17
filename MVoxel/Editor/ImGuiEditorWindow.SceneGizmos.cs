@@ -1753,6 +1753,10 @@ internal sealed partial class ImGuiEditorWindow
     private bool _sceneSettlePending;
     private bool _sceneSettleDisplay;
     private bool _sceneSettleDiagLogged;
+    // 进入绘制模式的延迟请求：松手重算未完成时先登记，正式工作集切换后再原子生效
+    private StableId? _pendingDrawModeObjectId;
+    /// <summary>登记请求时的工具基线，请求期间工具被用户改动就作废延迟请求</summary>
+    private EditorTool _pendingDrawModeToolBaseline = EditorTool.Pick;
 
     /// <summary>
     /// 松手后启动后台工作集构建：固定世界与参数，避免前后帧请求不一致导致再次重建
@@ -1762,7 +1766,7 @@ internal sealed partial class ImGuiEditorWindow
         _sceneSettleBuild = null;
         _sceneSettleWorld = null;
         _sceneSettleDiagLogged = false;
-        if (_scenePipeline is null) { _sceneSettleDisplay = false; return; }
+        if (_scenePipeline is null) { _sceneSettlePending = false; _sceneSettleDisplay = false; return; }
         var world = GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true));
         var lod = CurrentSceneRenderSettings.CreateScenePreview().SceneLod;
         _sceneSettleWorld = world;
@@ -1816,20 +1820,106 @@ internal sealed partial class ImGuiEditorWindow
         _dragInstanceStaticPrepared = null;
         _dragInstanceObjectId = StableId.Empty;
         _sceneGizmoGridDragCells = VoxelCoord64.Zero;
+        // 正式工作集切换完成后，延迟的进入绘制请求在此原子生效
+        if (_pendingDrawModeObjectId is { } pendingObjectId) CompletePendingDrawModeRequest(pendingObjectId);
         return true;
     }
 
     /// <summary>
-    /// 进入绘制模式前强制等待松手后的重算完成
+    /// 进入绘制模式：没有待完成的松手重算时立即切换，否则登记请求等待正式工作集就绪
     /// </summary>
-    private void EnsureSceneSettled()
+    /// <param name="sceneObject">要进入绘制模式的对象</param>
+    private void RequestEnterVoxelDrawMode(SceneObject sceneObject)
     {
-        if (!_sceneSettlePending || _sceneSettleBuild is null) return;
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        _sceneSettleBuild.Wait();
-        if (_scenePipeline is not null)
+        if (_sceneSettlePending && _sceneSettleBuild is not null && _scenePipeline is not null)
+        {
+            // 切换编辑目标时先解除旧目标，避免组件编辑状态校正把待生效的工具改回选择
+            if (_voxelEditTargetId is { } previousTarget && previousTarget != sceneObject.Id)
+            {
+                _voxelEditTargetId = null;
+                if (_activeTool is EditorTool.Draw or EditorTool.Erase or EditorTool.Recolor
+                    or EditorTool.Line or EditorTool.Box or EditorTool.Fill)
+                    _activeTool = EditorTool.Pick;
+            }
+            _pendingDrawModeObjectId = sceneObject.Id;
+            _pendingDrawModeToolBaseline = _activeTool;
+            SetStatus("正在等待松手重算完成，随后进入绘制模式");
+            MVoxelLog.Info($"进入绘制模式已排队，等待松手重算完成：对象={sceneObject.Name}");
+            return;
+        }
+
+        ApplyEnterVoxelDrawMode(sceneObject.Id);
+    }
+
+    /// <summary>
+    /// 正式切换编辑目标与绘制工具，进入绘制模式只在这里发生
+    /// </summary>
+    /// <param name="objectId">目标对象标识</param>
+    private void ApplyEnterVoxelDrawMode(StableId objectId)
+    {
+        _voxelEditTargetId = objectId;
+        _activeTool = EditorTool.Draw;
+        MarkComponentEditingOwner(objectId);
+        // 进入绘制模式时收起变换手柄；退出时由调用方恢复上一次的变换工具
+        _sceneGizmoMode = SceneGizmoMode.Select;
+        _selectedSceneObjectId = objectId;
+    }
+
+    /// <summary>
+    /// 每帧检查延迟的进入绘制请求：目标失效时放弃，重算结束后切换
+    /// </summary>
+    private void PumpPendingDrawModeRequest()
+    {
+        if (_pendingDrawModeObjectId is not { } objectId) return;
+        if (_project is null || _sceneDocument is null || _selectedSceneObjectId != objectId ||
+            _sceneDocument.Objects.FirstOrDefault(item => item.Id == objectId) is not { } target ||
+            !target.Components.Any(SceneComponentTypes.IsVoxelModel))
+        {
+            CancelPendingDrawModeRequest();
+            return;
+        }
+
+        // 请求期间用户切了工具或选中对象，作废延迟请求，不覆盖用户的最新操作
+        if (_scenePipeline is null || _activeTool != _pendingDrawModeToolBaseline)
+        {
+            CancelPendingDrawModeRequest();
+            return;
+        }
+
+        if (_sceneSettlePending && _sceneSettleBuild is { IsCompleted: true } && _scenePipeline is not null)
+        {
+            // 重算已完成时直接切换正式工作集，不依赖场景视口本帧是否绘制
             TryApplySceneSettle(_scenePipeline, CurrentSceneRenderSettings.CreateScenePreview().SceneLod);
-        MVoxelLog.Info($"进入绘制模式前等待松手重算：{watch.Elapsed.TotalMilliseconds:0.0}ms");
+            return;
+        }
+        if (_sceneSettlePending && _sceneSettleBuild is not null) return;
+        if (_sceneSettlePending)
+        {
+            // 重算任务丢失，无法保证几何为最终状态，放弃进入并保留原工具
+            CancelPendingDrawModeRequest();
+            return;
+        }
+
+        CompletePendingDrawModeRequest(objectId);
+    }
+
+    /// <summary>请求目标仍有效且工具未被改动时，原子切换到绘制模式</summary>
+    /// <param name="objectId">待进入绘制模式的对象</param>
+    private void CompletePendingDrawModeRequest(StableId objectId)
+    {
+        if (_selectedSceneObjectId != objectId || _activeTool != _pendingDrawModeToolBaseline)
+        {
+            CancelPendingDrawModeRequest();
+            return;
+        }
+        _pendingDrawModeObjectId = null;
+        ApplyEnterVoxelDrawMode(objectId);
+    }
+
+    /// <summary>作废尚未生效的进入绘制请求，工具状态保持请求前原样</summary>
+    private void CancelPendingDrawModeRequest()
+    {
+        _pendingDrawModeObjectId = null;
     }
 
     private void EndSceneGizmoDrag()

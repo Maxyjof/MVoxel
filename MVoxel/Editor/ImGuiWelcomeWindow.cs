@@ -122,6 +122,17 @@ internal sealed class ImGuiWelcomeContent
         _logoTextureId = 0;
     }
 
+    /// <summary>
+    /// 渲染设备重建时丢弃旧渲染器与纹理引用，不在故障设备上调用纹理注销
+    /// </summary>
+    internal void DetachRenderer()
+    {
+        _editor.ProjectOpened -= OnProjectOpened;
+        _editor.ProjectOperationFailed -= OnProjectOperationFailed;
+        _imguiRenderer = null;
+        _logoTextureId = 0;
+    }
+
     internal void Draw()
     {
         var screen = ImGui.GetIO().DisplaySize;

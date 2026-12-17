@@ -130,7 +130,9 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
 
         // ImGui 的上一帧命令可能仍在采样这张图。释放描述符和图像前等待
         // 当前设备完成，避免资源切换时出现 Vulkan use-after-free/设备丢失。
+        var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
         _api.DeviceWaitIdle(_device);
+        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer", $"注销纹理 0x{textureId:X}", waitMark);
         var descriptorSet = texture.TextureSet;
         _api.FreeDescriptorSets(_device, _descriptorPool, 1, in descriptorSet);
         if (texture.OwnsImage)
@@ -233,7 +235,9 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
         }
 
         _disposed = true;
+        var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
         _api.DeviceWaitIdle(_device);
+        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer", "ImGui 渲染器销毁", waitMark);
         _api.DestroyPipeline(_device, _pipeline, null);
         _api.DestroyPipelineLayout(_device, _pipelineLayout, null);
         foreach (var texture in _textures.Values)
@@ -335,7 +339,10 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
                 $"ImGui 绘制数据超过 Vulkan 上传缓冲区上限（顶点 {vertexBytes:N0} 字节，索引 {indexBytes:N0} 字节）");
         }
 
+        var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
         _api.DeviceWaitIdle(_device);
+        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer",
+            $"绘制缓冲扩容 顶点 {_vertexCapacity}→{nextVertexCapacity} 字节，索引 {_indexCapacity}→{nextIndexCapacity} 字节", waitMark);
         VkBuffer replacementVertex = default;
         DeviceMemory replacementVertexMemory = default;
         VkBuffer replacementIndex = default;

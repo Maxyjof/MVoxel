@@ -102,9 +102,10 @@ internal sealed partial class ImGuiEditorWindow
             InvalidateComposedWorldCache();
             var mask = job.CullingMask ?? uint.MaxValue;
             job.World = GetRenderWorld(mask);
-            job.WeatherTime = batch is null ? job.TimelineFrame / (float)Math.Max(1, timeline.FrameRate)
-                : batch.Completed / (float)batch.FrameRate;
-            if (batch is not null) job.WaterTime = job.WeatherTime;
+            // 统一采样时钟：第0帧对应0秒，单帧与视频帧都按时间轴绝对帧号换算，
+            // 视频起点固定为时间轴第0帧，不随输出帧率或已完成帧数改变采样时刻
+            job.WeatherTime = TimelineSampleTime(timeline, job.TimelineFrame);
+            job.WaterTime = job.WeatherTime;
             job.SceneLights = CollectSceneLights(mask);
             if (batch?.CameraId is { } cameraId && sampledScene.Objects.FirstOrDefault(item => item.Id == cameraId) is { } cameraObject)
                 job.Camera = ToSceneCamera(cameraObject);

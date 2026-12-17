@@ -20,6 +20,21 @@ internal sealed partial class ImGuiEditorWindow
     private sealed record ScaleBaseMeta(int[]? Rotation = null, long? OriginX = null, long? OriginY = null,
         long? OriginZ = null);
 
+    /// <summary>
+    /// 读取缩放基准的结果：区分快照缺失、元数据损坏与正常可用
+    /// </summary>
+    private enum ScaleBaseReadResult
+    {
+        /// <summary>快照文件不存在，对象还没有建立过基准</summary>
+        Missing,
+
+        /// <summary>快照或元数据损坏，无法安全恢复局部坐标</summary>
+        Corrupted,
+
+        /// <summary>快照与元数据可正常使用</summary>
+        Available,
+    }
+
     private static readonly JsonSerializerOptions ScaleMetaJson = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -48,41 +63,78 @@ internal sealed partial class ImGuiEditorWindow
 
     /// <summary>
     /// 读取基准快照：内容按包围盒最小角为零保存，另存缩放时的对象朝向与基准摆放原点
+    /// 元数据损坏时保留原文件并记录对象、原因与路径，不会用单位矩阵顶替
     /// </summary>
     /// <param name="sceneObject">目标对象</param>
     /// <param name="local">局部坐标基准</param>
     /// <param name="rotation">记录时的朝向</param>
     /// <param name="origin">记录时的基准摆放原点；旧版快照没有该字段时为空</param>
-    /// <returns>快照存在且可读时为 true</returns>
-    private bool TryReadScaleBaseLocal(SceneObject sceneObject, out VoxelWorld local, out OrthogonalRotation rotation,
-        out VoxelCoord64? origin)
+    /// <returns>区分缺失、损坏与可用</returns>
+    private ScaleBaseReadResult ReadScaleBaseLocal(SceneObject sceneObject, out VoxelWorld local,
+        out OrthogonalRotation rotation, out VoxelCoord64? origin)
     {
         local = new VoxelWorld();
         rotation = OrthogonalRotation.Identity;
         origin = null;
+        var modelPath = ScaleBaseModelPath(sceneObject);
+        if (!File.Exists(modelPath)) return ScaleBaseReadResult.Missing;
+        var metaPath = ScaleBaseMetaPath(sceneObject);
         try
         {
-            var path = ScaleBaseModelPath(sceneObject);
-            if (!File.Exists(path)) return false;
-            local = LargeWorldFormat.Read(path, VoxelCoord64.Zero);
-            var metaPath = ScaleBaseMetaPath(sceneObject);
-            if (File.Exists(metaPath))
+            local = LargeWorldFormat.Read(modelPath, VoxelCoord64.Zero);
+            if (!File.Exists(metaPath)) return ScaleBaseReadResult.Available;
+            var meta = JsonSerializer.Deserialize<ScaleBaseMeta>(File.ReadAllText(metaPath), ScaleMetaJson);
+            if (meta is null)
             {
-                var meta = JsonSerializer.Deserialize<ScaleBaseMeta>(File.ReadAllText(metaPath), ScaleMetaJson);
-                rotation = ParseRotation(meta?.Rotation);
-                if (meta is { OriginX: { } x, OriginY: { } y, OriginZ: { } z })
-                    origin = new VoxelCoord64(x, y, z);
+                ReportScaleBaseCorruption(sceneObject, "元数据内容为空", metaPath);
+                return ScaleBaseReadResult.Corrupted;
             }
 
-            return true;
+            var status = OrthogonalRotation.TryParse(meta.Rotation, out rotation);
+            if (status is not (RotationParseStatus.Valid or RotationParseStatus.Missing))
+            {
+                ReportScaleBaseCorruption(sceneObject, DescribeRotationParseStatus(status), metaPath);
+                return ScaleBaseReadResult.Corrupted;
+            }
+
+            if (meta is { OriginX: { } x, OriginY: { } y, OriginZ: { } z })
+                origin = new VoxelCoord64(x, y, z);
+            return ScaleBaseReadResult.Available;
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or JsonException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or
+            InvalidOperationException or JsonException or UnauthorizedAccessException or NotSupportedException)
         {
-            MVoxelLog.Error($"读取缩放基准失败：{sceneObject.Name}", exception);
+            MVoxelLog.Error($"读取缩放基准失败：对象 {sceneObject.Name}（{sceneObject.Id}），路径 {metaPath}", exception);
             SetStatus($"读取缩放基准失败：{exception.Message}");
-            return false;
+            return ScaleBaseReadResult.Corrupted;
         }
     }
+
+    /// <summary>
+    /// 记录基准元数据损坏的对象、原因与路径，原文件保持不动
+    /// </summary>
+    /// <param name="sceneObject">目标对象</param>
+    /// <param name="reason">损坏原因</param>
+    /// <param name="metaPath">元数据文件路径</param>
+    private void ReportScaleBaseCorruption(SceneObject sceneObject, string reason, string metaPath)
+    {
+        MVoxelLog.Warn($"缩放基准元数据损坏：对象 {sceneObject.Name}（{sceneObject.Id}），原因：{reason}，路径 {metaPath}");
+        SetStatus($"缩放基准元数据损坏（{reason}），已保留原文件：{metaPath}");
+    }
+
+    /// <summary>
+    /// 把旋转解析分类转成可读的损坏原因
+    /// </summary>
+    /// <param name="status">解析分类</param>
+    /// <returns>原因文本</returns>
+    private static string DescribeRotationParseStatus(RotationParseStatus status) => status switch
+    {
+        RotationParseStatus.InvalidLength => "旋转元素数量不是 9",
+        RotationParseStatus.InvalidElement => "旋转元素超出 -1 到 1 的范围",
+        RotationParseStatus.InvalidLayout => "旋转矩阵不是每行每列恰有一个非零元素",
+        RotationParseStatus.Mirrored => "旋转矩阵是镜像矩阵，行列式为 -1",
+        _ => "旋转矩阵无效",
+    };
 
     /// <summary>
     /// 把模型保存为缩放基准。基准只记录编辑结果，不参与渲染，也不改动资产文件
@@ -94,6 +146,9 @@ internal sealed partial class ImGuiEditorWindow
     {
         try
         {
+            // 已有元数据损坏时保留原文件，不能借建立新基准把它静默覆盖
+            var metaPath = ScaleBaseMetaPath(sceneObject);
+            if (File.Exists(metaPath) && !CanRewriteScaleBaseMeta(sceneObject, metaPath)) return false;
             if (!snapshot.TryGetBounds(out var minimum, out _))
             {
                 SetStatus("模型为空，无法建立缩放基准");
@@ -104,7 +159,7 @@ internal sealed partial class ImGuiEditorWindow
             LargeWorldFormat.Write(ScaleBaseModelPath(sceneObject), ModelScaleRule.ToLocal(snapshot));
             var meta = new ScaleBaseMeta(RotationValues(sceneObject.Transform.Grid.Rotation),
                 minimum.X, minimum.Y, minimum.Z);
-            AtomicFile.WriteText(ScaleBaseMetaPath(sceneObject), JsonSerializer.Serialize(meta, ScaleMetaJson));
+            AtomicFile.WriteText(metaPath, JsonSerializer.Serialize(meta, ScaleMetaJson));
             _scaleBaseOrigin = minimum;
             return true;
         }
@@ -127,12 +182,49 @@ internal sealed partial class ImGuiEditorWindow
         try
         {
             if (!Directory.Exists(ScaleBaseDirectory)) return;
+            if (!rotation.IsValid)
+            {
+                MVoxelLog.Warn($"跳过补记缩放基准原点：对象 {sceneObject.Name} 的朝向无效");
+                return;
+            }
+
+            var metaPath = ScaleBaseMetaPath(sceneObject);
+            if (File.Exists(metaPath) && !CanRewriteScaleBaseMeta(sceneObject, metaPath)) return;
             var meta = new ScaleBaseMeta(RotationValues(rotation), origin.X, origin.Y, origin.Z);
-            AtomicFile.WriteText(ScaleBaseMetaPath(sceneObject), JsonSerializer.Serialize(meta, ScaleMetaJson));
+            AtomicFile.WriteText(metaPath, JsonSerializer.Serialize(meta, ScaleMetaJson));
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
         {
             MVoxelLog.Warn($"补记缩放基准原点失败：{sceneObject.Name}，{exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 补记原点前确认现有元数据没有损坏，避免把损坏的旋转悄悄覆盖掉
+    /// </summary>
+    /// <param name="sceneObject">目标对象</param>
+    /// <param name="metaPath">元数据文件路径</param>
+    /// <returns>现有元数据缺失或旋转合法时为 true</returns>
+    private bool CanRewriteScaleBaseMeta(SceneObject sceneObject, string metaPath)
+    {
+        try
+        {
+            var meta = JsonSerializer.Deserialize<ScaleBaseMeta>(File.ReadAllText(metaPath), ScaleMetaJson);
+            if (meta is null)
+            {
+                ReportScaleBaseCorruption(sceneObject, "元数据内容为空", metaPath);
+                return false;
+            }
+
+            var status = OrthogonalRotation.TryParse(meta.Rotation, out _);
+            if (status is RotationParseStatus.Valid or RotationParseStatus.Missing) return true;
+            ReportScaleBaseCorruption(sceneObject, DescribeRotationParseStatus(status), metaPath);
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
+        {
+            MVoxelLog.Warn($"读取缩放基准元数据失败：对象 {sceneObject.Name}，路径 {metaPath}，{exception.Message}");
+            return false;
         }
     }
 
@@ -296,8 +388,11 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="note">附带说明，可为空</param>
     private void RestoreModelScale(SceneObject sceneObject, ComponentRecord component)
     {
-        if (!TryReadScaleBaseLocal(sceneObject, out var local, out var recordedRotation, out _))
+        var readResult = ReadScaleBaseLocal(sceneObject, out var local, out var recordedRotation, out _);
+        if (readResult != ScaleBaseReadResult.Available)
         {
+            // 元数据损坏时已经记录原因并保留原文件，取消这次恢复，避免用单位矩阵顶替
+            if (readResult == ScaleBaseReadResult.Corrupted) return;
             // 还没缩放过的模型本来就在基准尺寸，不需要提示
             if (IsAtBaseScale(sceneObject)) return;
             SetStatus("找不到缩放基准，无法恢复到 1x");
@@ -374,8 +469,11 @@ internal sealed partial class ImGuiEditorWindow
             if (_scaleBaseObjectId == sceneObject.Id && _scaleBaseWorld is { } cachedBase)
                 return ModelScaleRule.Align(OrientScaleBase(cachedBase, _scaleBaseRotation, rotation),
                     ResolveBasePlacement(sceneObject));
-            if (!TryReadScaleBaseLocal(sceneObject, out var storedBase, out var storedBaseRotation,
-                    out var storedOrigin) || storedBase.OccupiedVoxelCount == 0)
+            var readResult = ReadScaleBaseLocal(sceneObject, out var storedBase, out var storedBaseRotation,
+                out var storedOrigin);
+            // 元数据损坏时保留原文件并取消这次变换，不能落到下面的补写路径把损坏静默覆盖
+            if (readResult == ScaleBaseReadResult.Corrupted) return null;
+            if (readResult == ScaleBaseReadResult.Missing || storedBase.OccupiedVoxelCount == 0)
             {
                 if (!TryWriteScaleBase(sceneObject, current)) return null;
                 storedBase = current;
@@ -395,8 +493,11 @@ internal sealed partial class ImGuiEditorWindow
             return ModelScaleRule.Align(OrientScaleBase(cached, _scaleBaseRotation, rotation),
                 ResolveBasePlacement(sceneObject));
 
-        if (TryReadScaleBaseLocal(sceneObject, out var stored, out var storedRotation, out var storedOrigin2) &&
-            stored.OccupiedVoxelCount > 0)
+        var storedResult = ReadScaleBaseLocal(sceneObject, out var stored, out var storedRotation,
+            out var storedOrigin2);
+        // 损坏的基准不能进入下面的反算补写路径，否则会把损坏元数据覆盖成看似正常的单位旋转
+        if (storedResult == ScaleBaseReadResult.Corrupted) return null;
+        if (storedResult == ScaleBaseReadResult.Available && stored.OccupiedVoxelCount > 0)
         {
             _scaleBaseObjectId = sceneObject.Id;
             _scaleBaseRotation = storedRotation;
@@ -534,42 +635,6 @@ internal sealed partial class ImGuiEditorWindow
         [
             valid.M00, valid.M01, valid.M02, valid.M10, valid.M11, valid.M12, valid.M20, valid.M21, valid.M22,
         ];
-    }
-
-    /// <summary>
-    /// 从基准元数据还原旋转，缺失或非法时按单位旋转处理
-    /// </summary>
-    /// <param name="values">行优先的九个元素</param>
-    /// <returns>离散旋转</returns>
-    private static OrthogonalRotation ParseRotation(int[]? values)
-    {
-        if (values is not { Length: 9 } || !IsSignedPermutation(values)) return OrthogonalRotation.Identity;
-        var rotation = new OrthogonalRotation(
-            (sbyte)values[0], (sbyte)values[1], (sbyte)values[2],
-            (sbyte)values[3], (sbyte)values[4], (sbyte)values[5],
-            (sbyte)values[6], (sbyte)values[7], (sbyte)values[8]);
-        return rotation.IsValid ? rotation : OrthogonalRotation.Identity;
-    }
-
-    /// <summary>
-    /// 校验九元素矩阵是否为合法的符号置换矩阵：每行每列恰有一个 ±1
-    /// </summary>
-    /// <param name="values">行优先的九个元素</param>
-    /// <returns>合法时为 true</returns>
-    private static bool IsSignedPermutation(int[] values)
-    {
-        Span<int> rows = stackalloc int[3];
-        Span<int> columns = stackalloc int[3];
-        for (var index = 0; index < 9; index++)
-        {
-            if (values[index] is < -1 or > 1) return false;
-            var magnitude = Math.Abs(values[index]);
-            rows[index / 3] += magnitude;
-            columns[index % 3] += magnitude;
-        }
-
-        return rows[0] == 1 && rows[1] == 1 && rows[2] == 1 &&
-               columns[0] == 1 && columns[1] == 1 && columns[2] == 1;
     }
 
     /// <summary>

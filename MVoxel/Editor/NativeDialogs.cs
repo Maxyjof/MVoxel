@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using MVoxel.Core;
 
 namespace MVoxel.Editor;
 
@@ -188,4 +189,31 @@ internal static class NativeDialogs
 
     [DllImport("ole32.dll")]
     private static extern void CoTaskMemFree(IntPtr pointer);
+
+    /// <summary>
+    /// 通过系统消息框提示无法由ImGui呈现的关键故障，可在渲染设备不可用时独立显示
+    /// </summary>
+    /// <param name="title">消息框标题</param>
+    /// <param name="message">消息正文</param>
+    /// <param name="error">是否按错误图标显示</param>
+    internal static void ShowSystemMessage(string title, string message, bool error = false)
+    {
+        const uint mbOk = 0x00000000;
+        const uint mbIconError = 0x00000010;
+        const uint mbIconInformation = 0x00000040;
+        const uint mbTopMost = 0x00040000;
+        const uint mbSetForeground = 0x00010000;
+        var flags = mbOk | mbTopMost | mbSetForeground | (error ? mbIconError : mbIconInformation);
+        try
+        {
+            MessageBoxW(IntPtr.Zero, message, title, flags);
+        }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        {
+            MVoxelLog.Warn($"系统消息框不可用：{exception.Message}，提示内容：{title} {message}");
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 }

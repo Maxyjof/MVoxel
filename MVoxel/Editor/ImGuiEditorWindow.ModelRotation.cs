@@ -106,9 +106,9 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
-        // 旧场景的全零离散旋转顺手修正为单位旋转，避免继续沿用非法矩阵
+        // 旧场景可能留下全零的非法离散旋转：这次只写回合法朝向，非法值保持原样不静默改成单位旋转
         var gridRotation = sceneObject.Transform.Grid.Rotation;
-        if (!gridRotation.IsValid) gridRotation = OrthogonalRotation.Identity;
+        OrthogonalRotation? rotationAfter = gridRotation.IsValid ? gridRotation : null;
         var euler = degrees ?? ToEulerDegrees(rotation);
         // 旋转只改变体素形状，对象位置保持不动：格变换位置是支点与后续操作的锚点，
         // 跟着旋转后的包围盒最小角走会让坐标在每次旋转后漂移
@@ -123,7 +123,7 @@ internal sealed partial class ImGuiEditorWindow
             RotationY = euler.Y,
             RotationZ = euler.Z,
         };
-        if (!ReplaceObjectVoxels(sceneObject, rotated, position, gridRotation,
+        if (!ReplaceObjectVoxels(sceneObject, rotated, position, rotationAfter,
                 scale: (data.ScaleX, data.ScaleY, data.ScaleZ), modelAfter: modelAfter))
         {
             SetStatus("旋转结果无法应用到对象");

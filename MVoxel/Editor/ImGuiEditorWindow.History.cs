@@ -236,6 +236,8 @@ internal sealed partial class ImGuiEditorWindow
 
     private void RestoreHistoryUi(EditorHistoryState state, bool sceneChanged, bool assetsChanged)
     {
+        // 撤销或重做会恢复场景与工具状态，旧的进入绘制请求必须作废
+        CancelPendingDrawModeRequest();
         _editorSettings = SettingsStore.Restore<EditorSettingsDocument>(state.EditorSettings);
         _projectSettings = SettingsStore.Restore<ProjectSettingsDocument>(state.ProjectSettings);
         ApplyEditorSettingsToUi();

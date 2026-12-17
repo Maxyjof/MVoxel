@@ -213,6 +213,9 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.TextDisabled("每个相机各出一张，尺寸同上，构图按各自相机取景");
 
         ImGui.Separator();
+        // 导出入口与工具栏、批量相机、视频共用同一可用性判定，排队与立即出图分开提示
+        var exportGate = EvaluateExportGate(settings.ExportRenderSettings);
+        ImGui.BeginDisabled(!exportGate.CanQueue);
         if (ImGui.Button("导出", UiScale.Size(110F, 0F)))
         {
             SaveProjectSettings();
@@ -249,6 +252,20 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             _showExportDialog = false;
+        }
+        ImGui.EndDisabled();
+        if (!exportGate.CanQueue)
+        {
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(exportGate.Reason);
+            ImGui.PushTextWrapPos(0F);
+            ImGui.TextDisabled(exportGate.Reason);
+            ImGui.PopTextWrapPos();
+        }
+        else if (exportGate.Availability == GpuExportAvailability.QueueOnly)
+        {
+            ImGui.PushTextWrapPos(0F);
+            ImGui.TextDisabled(exportGate.Reason);
+            ImGui.PopTextWrapPos();
         }
 
         ImGui.SameLine();

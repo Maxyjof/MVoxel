@@ -90,6 +90,9 @@ internal sealed partial class ImGuiEditorWindow
         try
         {
             if (_project is null || _sceneDocument is null) throw new InvalidOperationException("请先打开项目和场景");
+            var videoGate = EvaluateExportGate(ResolveRenderSettings(GetActiveRenderCameraObject(),
+                _projectSettings?.ExportRenderSettings ?? _editorSettings.ExportRenderSettings));
+            if (!videoGate.CanQueue) throw new InvalidOperationException(videoGate.Reason);
             var issues = CollectTimelineExportIssues(sourceTimeline);
             if (issues.Count > 0) throw new InvalidOperationException(issues[0]);
             var timeline = JsonSerializer.Deserialize<TimelineAsset>(JsonSerializer.Serialize(sourceTimeline))

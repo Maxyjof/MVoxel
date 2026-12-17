@@ -132,8 +132,16 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private bool _sceneDocumentDirty;
     private bool _exitConfirmationRequested;
     private bool _allowWindowClose;
-    private float _autoSaveCountdown = float.PositiveInfinity;
+    /// <summary>自动保存的下一个墙钟截止时刻（毫秒），0表示尚未开始计时</summary>
+    private long _autoSaveDeadlineMs;
     private bool _autoSaveQueued;
+
+    /// <summary>交互帧的最大有效增量，暂停或切出后恢复时避免相机瞬移和ImGui计时跳变</summary>
+    private const double MaxInteractionDeltaSeconds = 0.25;
+
+    /// <summary>把帧间隔限制在合法交互范围：保留真实增量，只处理暂停恢复时的超长帧</summary>
+    private static float InteractionDelta(double seconds) =>
+        (float)Math.Clamp(seconds, 0.0, MaxInteractionDeltaSeconds);
 
     /// <summary>
     /// 记录当前捕获鼠标的视口
@@ -180,7 +188,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private bool _gpuRenderingDisabled;
     // 渲染视图本会话是否已回退软件求交：一旦提交失败就保持，避免反复触发驱动问题
     private bool _pathViewForceSoftware;
-    private bool _pipelineInitializationAttempted;
     private long _lastRenderGpuSubmitMs;
     private bool _renderViewNeedsInitialRender = true;
     private bool _renderCameraInitialFramePending = true;
@@ -445,7 +452,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         }
 
         _controlServer?.PumpOnMainThread();
-        AdvanceTimelineWeather(args.Time);
+        AdvanceTimelineWeather(InteractionDelta(args.Time));
 
         if (_project is not null && _sceneDocument is not null)
         {
@@ -466,17 +473,27 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (_historyConfirmation is null) PumpProbeBake();
         if (_project is null && _welcomeWindow?.IsOpen != true) RequestWelcomeWindow();
         EnsureWelcomeWindow();
-        if (_project is not null && _editorSettings.AutoSave && _sceneDocumentDirty)
+        // 自动保存按墙钟截止时刻判断，不受刷新率与帧间隔下限影响
+        // 显卡不可恢复时只用恢复快照保全未保存内容，自动保存不再覆盖原项目文件
+        if (_project is not null && _editorSettings.AutoSave && _sceneDocumentDirty &&
+            !_gpuState.DeviceUnrecoverable)
         {
-            _autoSaveCountdown -= (float)Math.Max(args.Time, 0.01F);
-            if (_autoSaveCountdown <= 0F && !_autoSaveQueued)
+            var nowMs = Environment.TickCount64;
+            if (_autoSaveDeadlineMs == 0)
+                _autoSaveDeadlineMs = nowMs + _editorSettings.AutoSaveSeconds * 1000L;
+            if (!_autoSaveQueued && nowMs >= _autoSaveDeadlineMs)
             {
                 _autoSaveQueued = true;
-                _autoSaveCountdown = _editorSettings.AutoSaveSeconds;
+                _autoSaveDeadlineMs = nowMs + _editorSettings.AutoSaveSeconds * 1000L;
                 _pendingActions.Enqueue(TryAutoSaveProject);
             }
         }
-        ProcessConfigurationAutoSave((float)Math.Max(args.Time, 0.01F));
+        else if (!_autoSaveQueued)
+        {
+            _autoSaveDeadlineMs = 0;
+        }
+        PumpPendingDrawModeRequest();
+        ProcessConfigurationAutoSave();
     }
 
     protected override void OnRenderFrame(FrameEventArgs args)
@@ -490,6 +507,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         {
             base.OnRenderFrame(args);
             //设备丢失后先重建 Vulkan 设备，否则整个窗口会因为无法呈现而冻结
+            AdvanceGpuRetryState();
             RecoverVulkanDeviceIfNeeded();
             ImGui.SetCurrentContext(_imguiContext);
             // 布局 ini 必须在上一帧 Render 之后、下一帧 NewFrame 之前加载
@@ -497,8 +515,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             var updateMark = PerformanceMark();
             _fonts.Refresh(_controller!, UiDiagnostics.Dpi(this));
             LogUiScaleIfChanged(UiDiagnostics.Dpi(this));
-            _elapsedSeconds += (float)Math.Max(args.Time, 0.0);
-            _controller?.Update((float)Math.Max(args.Time, 1.0 / 120.0));
+            _elapsedSeconds += InteractionDelta(args.Time);
+            // 保留真实帧间隔，仅限制暂停恢复时的超长帧；ImGui自身会保证合法下限
+            _controller?.Update(InteractionDelta(args.Time));
             MeasureSince(updateMark, ref _analysisLive.UpdateMs);
             if (_controller is not null)
             {
@@ -677,8 +696,24 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 sceneDirty = _sceneDocumentDirty,
                 autoSaveEnabled = _project is not null && _editorSettings.AutoSave,
                 autoSaveSeconds = _project is null ? 0 : _editorSettings.AutoSaveSeconds,
-                renderingDegraded = _gpuRenderingDisabled,
+                renderingDegraded = _gpuState.DeviceState != GpuDeviceState.Ready ||
+                                    _gpuState.Render.State is GpuPipelineState.WaitingRetry or GpuPipelineState.Failed ||
+                                    _gpuState.Scene.State is GpuPipelineState.WaitingRetry or GpuPipelineState.Failed,
                 renderingStatus = _pipelineStatus,
+                gpuDeviceState = _gpuState.DeviceState.ToString(),
+                gpuDeviceGeneration = _gpuState.DeviceGeneration,
+                scenePipelineState = _gpuState.Scene.State.ToString(),
+                scenePipelineFailureStage = _gpuState.Scene.FailureStage,
+                scenePipelineReason = _gpuState.Scene.LastReason,
+                sceneRetrySeconds = _gpuState.Scene.RemainingRetrySeconds(Environment.TickCount64),
+                renderPipelineState = _gpuState.Render.State.ToString(),
+                renderPipelineFailureStage = _gpuState.Render.FailureStage,
+                renderPipelineReason = _gpuState.Render.LastReason,
+                renderRetrySeconds = _gpuState.Render.RemainingRetrySeconds(Environment.TickCount64),
+                exportPipelineState = _gpuState.Export.State.ToString(),
+                exportPipelineReason = _gpuState.Export.LastReason,
+                exportQueuePaused = _exportQueueStatus.Paused,
+                exportQueuePauseReason = _exportQueueStatus.Reason,
                 deviceName = _vulkan?.DeviceName ?? string.Empty,
                 gpuVendor = GpuVendorName(_vulkan?.DeviceName),
                 sceneRayBackend = _scenePipeline?.RayBackendStatus ?? "未初始化",
@@ -722,6 +757,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                     activePath = _activeExport?.Path,
                     activeKind = _activeExport?.Video is null ? "image" : "video",
                     encoding = _videoEncodings.Count,
+                    paused = _exportQueueStatus.Paused,
+                    pauseReason = _exportQueueStatus.Reason,
+                    activeDeviceGeneration = _activeExport?.DeviceGeneration ?? -1,
                 },
                 scenePipelineAvailable = _scenePipeline?.IsAvailable ?? false,
                 renderPipelineAvailable = _pipeline?.IsAvailable ?? false,
@@ -2251,7 +2289,8 @@ DockId=0x6A3C3007,0
             var cachedScenePipeline = _scenePipeline;
             // 显卡管线还在后台创建时，CPU回退没有深度缓冲，画家算法会把内部面画到前面，
             // 看起来像整栋房子半透明。初始化窗口内只显示网格与提示，等显卡首帧成功再显示体素
-            var gpuStarting = _sceneWorksetPreparing || cachedScenePipeline is null || cachedScenePipeline.IsInitializing;
+            var scenePhase = _gpuState.Scene.State;
+            var gpuStarting = scenePhase is GpuPipelineState.Compiling or GpuPipelineState.PreparingWorkset;
             var showCpuVoxelPreview = !_sceneWorksetPreparing && (!gpuStarting || _sceneFallbackSeconds >= 3.5F);
             if (keepStaleFrame && cachedScenePipeline is not null &&
                 cachedScenePipeline.DisplayTextureId != IntPtr.Zero)
@@ -2270,9 +2309,28 @@ DockId=0x6A3C3007,0
                 if (!gridBehindModel && _showGrid) SceneGrid.Draw(drawList, origin, size, camera, _sceneCameraDistance);
                 if (!showCpuVoxelPreview)
                 {
-                    var text = "正在准备显卡视图…";
+                    var text = scenePhase == GpuPipelineState.PreparingWorkset || _sceneWorksetPreparing
+                        ? "正在准备显卡工作集…"
+                        : "正在编译显卡管线…";
                     var textSize = ImGui.CalcTextSize(text);
                     drawList.AddText(origin + (size - textSize) * .5F, ToPackedColor(EditorPalette.MutedText), text);
+                }
+                else if (showVoxelWorld)
+                {
+                    // 显示CPU预览来源：手动选择或显卡异常回退
+                    var source = CurrentSceneRenderSettings.Backend == RenderBackend.Cpu
+                        ? "CPU预览（手动选择）"
+                        : _gpuState.DeviceState != GpuDeviceState.Ready
+                            ? "CPU预览（显卡不可用）"
+                            : scenePhase is GpuPipelineState.WaitingRetry or GpuPipelineState.Failed
+                                ? "CPU预览（显卡回退）"
+                                : string.Empty;
+                    if (source.Length > 0)
+                    {
+                        var sourceSize = ImGui.CalcTextSize(source);
+                        drawList.AddText(origin + new Vector2(12F, size.Y - sourceSize.Y - 8F),
+                            ToPackedColor(EditorPalette.MutedText), source);
+                    }
                 }
             }
 
@@ -3808,11 +3866,14 @@ DockId=0x6A3C3007,0
             gpuRendered = showVoxelWorld && _project is not null && TryRenderGpuPathView(drawList, origin, size, camera);
         if (!gpuRendered)
         {
-            // 后台编译管线期间不构建大型 CPU 预览：它会阻塞界面并延迟即将就绪的显卡首帧。
-            // 显卡确实不可用或用户选择 CPU 后仍保留原有兼容预览。
-            var gpuStarting = !_gpuRenderingDisabled && ResolveRenderSettings(GetActiveRenderCameraObject()).Backend != RenderBackend.Cpu &&
-                (_pipelineStatus == "显卡体素管线正在后台初始化" ||
-                 _pipelineStatus == "正在后台准备渲染工作集");
+            var activeRenderSettings = ResolveRenderSettings(GetActiveRenderCameraObject());
+            var manualCpu = activeRenderSettings.Backend == RenderBackend.Cpu;
+            var renderPhase = _gpuState.Render.State;
+            var nowMs = Environment.TickCount64;
+            // 后台编译管线期间不构建大型CPU预览：它会阻塞界面并延迟即将就绪的显卡首帧
+            // 等待重试、失败或手动CPU时保留CPU兼容预览，并显示来源与重试倒计时
+            var gpuStarting = !manualCpu && _gpuState.DeviceState == GpuDeviceState.Ready &&
+                renderPhase is GpuPipelineState.Compiling or GpuPipelineState.PreparingWorkset;
             // CPU 回退必须裁到渲染视口内，否则投影到视口外的方块会压到面板和边框上
             drawList.PushClipRect(origin, origin + size, true);
             if (showVoxelWorld && !gpuStarting)
@@ -3825,29 +3886,63 @@ DockId=0x6A3C3007,0
                              ImGui.IsMouseDragging(ImGuiMouseButton.Middle);
             if (!navigating)
             {
-                var activeRenderSettings = ResolveRenderSettings(GetActiveRenderCameraObject());
-                ImGui.SetCursorScreenPos(origin + new Vector2(
-                    Math.Max(0F, (size.X - ImGui.CalcTextSize("渲染管线不可用").X) / 2F), size.Y / 2F));
-                ImGui.TextDisabled(showVoxelWorld
-                    ? gpuStarting ? "正在准备显卡视图…" : activeRenderSettings.PathTracingEnabled
-                        ? _pipelineStatus.Length > 0 ? "显卡路径追踪不可用 · 当前显示 CPU 预览" : "显卡路径追踪初始化中"
-                        : _pipelineStatus.Length > 0 ? "实时渲染管线不可用 · 当前显示 CPU 预览" : "实时渲染管线初始化中"
-                    : "体素世界已隐藏");
-                if (_pipelineStatus.Length > 0 && !gpuStarting)
+                var headline = "实时渲染";
+                var detail = string.Empty;
+                if (!showVoxelWorld) headline = "体素世界已隐藏";
+                else if (manualCpu) headline = "CPU预览（手动选择）";
+                else if (_gpuState.DeviceUnrecoverable)
                 {
-                    // 失败原因直接摆在视口里：降级本身用户能看见，但“为什么降级”以前只在日志里
-                    var reason = _pipelineStatus.Length > 180 ? string.Concat(_pipelineStatus.AsSpan(0, 180), "…") : _pipelineStatus;
+                    headline = "CPU预览（显卡不可用）";
+                    detail = _gpuState.DeviceNotice;
+                }
+                else if (_gpuState.DeviceRecovering)
+                {
+                    headline = "显卡设备恢复中…";
+                    detail = _gpuState.DeviceNotice;
+                }
+                else if (renderPhase == GpuPipelineState.Compiling) headline = "显卡管线编译中…";
+                else if (renderPhase == GpuPipelineState.PreparingWorkset) headline = "正在准备显卡工作集…";
+                else if (renderPhase == GpuPipelineState.WaitingRetry)
+                {
+                    headline = $"显卡预览等待重试（{_gpuState.Render.RemainingRetrySeconds(nowMs)}秒后）· CPU预览";
+                    detail = _gpuState.Render.LastReason;
+                }
+                else if (renderPhase == GpuPipelineState.Failed)
+                {
+                    headline = "显卡预览失败 · CPU预览";
+                    detail = _gpuState.Render.LastReason;
+                }
+                else if (_gpuState.DeviceState == GpuDeviceState.Ready)
+                {
+                    headline = activeRenderSettings.PathTracingEnabled ? "显卡路径追踪初始化中" : "实时渲染管线初始化中";
+                }
+                ImGui.SetCursorScreenPos(origin + new Vector2(
+                    Math.Max(0F, (size.X - ImGui.CalcTextSize(headline).X) / 2F), size.Y / 2F));
+                ImGui.TextDisabled(headline);
+                if (detail.Length > 0 && !gpuStarting)
+                {
+                    // 简短原因直接摆在视口里，完整异常写入日志
+                    var reason = detail.Length > 160 ? string.Concat(detail.AsSpan(0, 160), "…") : detail;
                     ImGui.SetCursorScreenPos(origin + new Vector2(12F, size.Y * .5F + 24F));
                     ImGui.PushTextWrapPos(origin.X + size.X - 12F);
                     ImGui.TextColored(new System.Numerics.Vector4(1F, .66F, .3F, 1F), reason);
                     ImGui.PopTextWrapPos();
                 }
+                if (!manualCpu && !_gpuState.DeviceUnrecoverable &&
+                    renderPhase is GpuPipelineState.WaitingRetry or GpuPipelineState.Failed)
+                {
+                    ImGui.SetCursorScreenPos(origin + new Vector2(12F, size.Y * .5F + 52F));
+                    if (ImGui.SmallButton("立即重试##gpuRenderRetry"))
+                    {
+                        _gpuState.Render.RequestRetry();
+                        RefreshGpuCompatibilityFields();
+                        SetStatus("已请求立即重试渲染视口管线");
+                    }
+                }
             }
         }
-        else
-        {
-            DrawRenderViewOverlay(origin, size, drawList);
-        }
+        // 导出入口不依赖渲染预览是否可绘制，CPU回退、手动CPU或隐藏体素世界时也保留可用按钮
+        DrawRenderViewOverlay(origin, size, drawList, gpuRendered);
 
         if (_sceneMouseCaptured && _capturedViewport == ViewportCaptureTarget.Render)
         {
@@ -3857,6 +3952,9 @@ DockId=0x6A3C3007,0
         ImGui.EndChild();
     }
 
+    /// <summary>
+    /// 处理导出队列：先处理取消，再在异常边界内创建管线、绑定任务、上传工作集、采样与保存
+    /// </summary>
     private void ProcessExportQueue(SceneCamera camera, Vector2 size)
     {
         if (_activeExport is null && _exportQueue.Count == 0)
@@ -3866,57 +3964,115 @@ DockId=0x6A3C3007,0
             _exportSnapshotVersion = -1;
             return;
         }
-        if (_vulkan is null) return;
-        _exportPipeline ??= new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer);
-        var pipeline = _exportPipeline;
+
+        // 取消优先：不依赖设备或管线状态，暂停或恢复期间都能立即生效
         if (_cancelActiveExportRequested)
         {
             _cancelActiveExportRequested = false;
             if (_activeExport is not null)
             {
-                SetStatus($"已取消导出：{Path.GetFileName(_activeExport.Path)}");
-                //视频按整批取消，避免只停一帧后整条帧链断在半路
-                if (_activeExport.Video is { } videoBatch) AbortVideoExport(videoBatch, "已取消视频导出", failed: false);
-                else CompleteVideoFrame(_activeExport, false);
+                var cancelled = _activeExport;
+                // 先摘下活动任务，避免中止视频时再次置回取消标志
                 _activeExport = null;
+                SetStatus($"已取消导出：{Path.GetFileName(cancelled.Path)}");
+                //视频按整批取消，避免只停一帧后整条帧链断在半路
+                if (cancelled.Video is { } videoBatch) AbortVideoExport(videoBatch, "已取消视频导出", failed: false);
+                else CompleteVideoFrame(cancelled, false);
             }
         }
+        if (_activeExport is null && _exportQueue.Count == 0)
+        {
+            _exportSnapshot = null;
+            _exportSnapshotSource = null;
+            _exportSnapshotVersion = -1;
+            return;
+        }
+
+        // 设备恢复中或不可恢复时冻结导出，保留当前任务与队列等待恢复
+        if (_gpuState.DeviceState != GpuDeviceState.Ready || _vulkan is null || _imguiRenderer is null) return;
+        // 队列因连续失败或初始化失败暂停时等待用户选择重试或取消
+        if (_exportQueueStatus.Paused) return;
+
         if (_activeExport is null && _exportQueue.Count > 0)
         {
             _activeExport = _exportQueue.Dequeue();
-            pipeline.ResetAccumulation();
-            if (_activeExport.Materials is { } materials) pipeline.SetMaterialTable(materials);
+            _activeExport.DeviceGeneration = -1;
         }
         if (_activeExport is null) return;
+        var job = _activeExport;
+        var stage = "初始化导出管线";
         try
         {
-            var settings = _activeExport.Settings;
-            if (pipeline.IsInitializing) return;
-            if (!_activeExport.TimelineApplied && (_activeExport.Video is not null || _activeExport.TimelineAsset is not null))
+            VulkanVoxelRenderPipeline pipeline;
+            if (_exportPipeline is null)
             {
-                if (!CaptureTimelineExportFrame(_activeExport, _activeExport.TimelineAsset))
+                _gpuState.Export.BeginAttempt(_gpuState.DeviceGeneration);
+                using (StartupTimeline.Begin("导出·创建渲染管线"))
                 {
-                    SetStatus($"时间轴帧采样失败：{Path.GetFileName(_activeExport.Path)}");
-                    CompleteVideoFrame(_activeExport, false);
+                    pipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer);
+                }
+                _exportPipeline = pipeline;
+                _exportBoundPipeline = null;
+                // 后台导出每帧只提交一条路径横条，把提交时间让给交互视口
+                pipeline.PathStripsPerFrameBudget = 1;
+            }
+            else
+            {
+                pipeline = _exportPipeline;
+            }
+            if (pipeline.IsInitializing)
+            {
+                _gpuState.Export.MarkCompiling(_gpuState.DeviceGeneration);
+                return;
+            }
+            if (pipeline.InitializationError is { } initializationError)
+            {
+                stage = "编译导出管线";
+                throw new InvalidOperationException(initializationError);
+            }
+            // 新管线或设备代次变化后重新绑定材质、相机、遮罩、时间与接收层
+            if (!ReferenceEquals(_exportBoundPipeline, pipeline) || _exportBoundGeneration != _gpuState.DeviceGeneration ||
+                job.DeviceGeneration != _gpuState.DeviceGeneration)
+            {
+                stage = "绑定导出任务";
+                if (job.DeviceGeneration >= 0 && job.DeviceGeneration != _gpuState.DeviceGeneration)
+                {
+                    job.TimelineApplied = false;
+                    job.PreparedWorksetTask = null;
+                }
+                pipeline.ResetAccumulation();
+                if (job.Materials is { } materials) pipeline.SetMaterialTable(materials);
+                job.ReceiverTable = null;
+                job.DeviceGeneration = _gpuState.DeviceGeneration;
+                _exportBoundPipeline = pipeline;
+                _exportBoundGeneration = _gpuState.DeviceGeneration;
+            }
+            var settings = job.Settings;
+            stage = "绑定时间轴帧";
+            if (!job.TimelineApplied && (job.Video is not null || job.TimelineAsset is not null))
+            {
+                if (!CaptureTimelineExportFrame(job, job.TimelineAsset))
+                {
+                    SetStatus($"时间轴帧采样失败：{Path.GetFileName(job.Path)}");
+                    CompleteVideoFrame(job, false);
                     _activeExport = null;
                     return;
                 }
-                _activeExport.TimelineApplied = true;
+                job.TimelineApplied = true;
             }
-            var viewCamera = _activeExport.Camera ?? camera;
+            var viewCamera = job.Camera ?? camera;
             viewCamera = viewCamera with { FieldOfViewDegrees = settings.CameraFovDegrees };
-            var mask = _activeExport.CullingMask ?? uint.MaxValue;
-            pipeline.SetSceneLights(_activeExport.SceneLights ?? CollectSceneLights(mask));
-            var exportWorld = _activeExport.World ?? GetRenderWorld(mask);
+            var mask = job.CullingMask ?? uint.MaxValue;
+            pipeline.SetSceneLights(job.SceneLights ?? CollectSceneLights(mask));
+            var exportWorld = job.World ?? GetRenderWorld(mask);
             var exportModelLod = BuildModelLodView(settings.RenderLod, viewCamera, exportWorld);
             VulkanVoxelRenderPipeline.PreparedWorkset? prepared = null;
             // 普通图片任务持有独立世界快照；先在后台构建和打包，避免导出首帧占住界面。
             // 时间轴帧和 LOD 与相机相关，继续按原有路径处理。
-            if (_activeExport.World is not null && _activeExport.Video is null &&
-                _activeExport.TimelineAsset is null && !settings.RenderLod.Enabled && exportModelLod is null &&
+            if (job.World is not null && job.Video is null &&
+                job.TimelineAsset is null && !settings.RenderLod.Enabled && exportModelLod is null &&
                 exportWorld.OccupiedVoxelCount > 100_000 && !pipeline.HasCurrentWorld(exportWorld))
             {
-                var job = _activeExport;
                 job.PreparedWorksetTask ??= Task.Run(() => VulkanVoxelRenderPipeline.PrepareWorkset(
                     VoxelGpuWorkset.Build(exportWorld, greedyMerge: true)));
                 if (!job.PreparedWorksetTask.IsCompleted) return;
@@ -3931,36 +4087,34 @@ DockId=0x6A3C3007,0
                 }
                 job.PreparedWorksetTask = null;
             }
+            stage = "上传导出工作集";
             pipeline.SyncWorld(exportWorld, 0, settings.RenderLod,
                 new System.Numerics.Vector3(viewCamera.Position.X, viewCamera.Position.Y, viewCamera.Position.Z),
                 modelLod: exportModelLod, prebuilt: prepared?.Workset, prepared: prepared);
             if (!pipeline.IsAvailable)
             {
                 if (pipeline.InitializationError is { } error) throw new InvalidOperationException(error);
+                _gpuState.Export.MarkPreparingWorkset(_gpuState.DeviceGeneration);
                 return;
             }
-            if (_activeExport.ReceiverLayers is { } receiverLayers &&
-                (_activeExport.ReceiverTable is null || _activeExport.ReceiverTable.Origin != pipeline.Workset.Origin))
-                _activeExport.ReceiverTable = SurfaceReceiverLayerTable.Build(receiverLayers, pipeline.Workset.Origin);
-            pipeline.SetSurfaceDeposits(_activeExport.SurfaceDeposits, _activeExport.ReceiverTable);
+            if (job.ReceiverLayers is { } receiverLayers &&
+                (job.ReceiverTable is null || job.ReceiverTable.Origin != pipeline.Workset.Origin))
+                job.ReceiverTable = SurfaceReceiverLayerTable.Build(receiverLayers, pipeline.Workset.Origin);
+            pipeline.SetSurfaceDeposits(job.SurfaceDeposits, job.ReceiverTable);
 
-            size = _activeExport.Size;
-            var scale = _activeExport.Scale;
+            size = job.Size;
+            var scale = job.Scale;
             var width = Math.Max(16, (int)(size.X * scale));
             var height = Math.Max(16, (int)(size.Y * scale));
             var frame = BuildFrameState(viewCamera, size, scale, width, height,
                 pathMode: settings.PathTracingEnabled, outlines: false, sourcePipeline: pipeline, frameSettings: settings);
-            frame = frame with { WeatherTime = _activeExport.WeatherTime, WaterTime = _activeExport.WaterTime };
+            frame = frame with { WeatherTime = job.WeatherTime, WaterTime = job.WaterTime };
+            stage = "采样导出画面";
             var submitted = settings.PathTracingEnabled
                 ? pipeline.RenderPathView(settings, frame, width, height)
                 : pipeline.RenderSceneView(settings, frame, width, height);
-            if (!submitted)
-            {
-                SetStatus($"导出失败：{Path.GetFileName(_activeExport.Path)}");
-                CompleteVideoFrame(_activeExport, false);
-                _activeExport = null;
-                return;
-            }
+            if (!submitted) throw new InvalidOperationException("导出渲染提交失败");
+            _gpuState.Export.MarkDrawable(_gpuState.DeviceGeneration);
 
             // 渐进太阳阴影在实时模式下也需要多帧，不能导出首帧的随机估计。
             var progressiveSunExport = !settings.PathTracingEnabled && settings.SunEnabled &&
@@ -3969,15 +4123,18 @@ DockId=0x6A3C3007,0
                 ? pipeline.AccumulatedSamples >= settings.PathMaxAccumulatedSamples
                 : !progressiveSunExport || pipeline.RealtimeConvergedFrames >= Math.Max(0, settings.SunAccumulationFrames - 1);
             if (!finished) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(_activeExport.Path)!);
-            var saved = _activeExport.Format == ExportImageFormat.Hdr
-                ? pipeline.SaveDisplayHdr(_activeExport.Path)
-                : pipeline.SaveDisplayPng(_activeExport.Path);
+            stage = "保存导出图像";
+            Directory.CreateDirectory(Path.GetDirectoryName(job.Path)!);
+            var saved = job.Format == ExportImageFormat.Hdr
+                ? pipeline.SaveDisplayHdr(job.Path)
+                : pipeline.SaveDisplayPng(job.Path);
+            if (saved) _exportQueueStatus.RecordTaskSuccess();
+            else if (_exportQueueStatus.RecordTaskFailure(stage, $"保存失败：{Path.GetFileName(job.Path)}")) RefreshGpuCompatibilityFields();
             if (saved)
-                SetStatus($"图片已导出：{Path.GetFileName(_activeExport.Path)}（剩余队列 {_exportQueue.Count}）");
+                SetStatus($"图片已导出：{Path.GetFileName(job.Path)}（剩余队列 {_exportQueue.Count}）");
             else
-                SetStatus($"导出失败：{Path.GetFileName(_activeExport.Path)}");
-            CompleteVideoFrame(_activeExport, saved);
+                SetStatus($"导出失败：{Path.GetFileName(job.Path)}");
+            CompleteVideoFrame(job, saved);
             _activeExport = null;
             if (_activeExport is null && _exportQueue.Count == 0)
             {
@@ -3988,28 +4145,33 @@ DockId=0x6A3C3007,0
         }
         catch (Exception exception)
         {
-            MVoxelLog.Error("导出渲染任务失败", exception);
-            SetStatus($"导出失败：{exception.Message}");
-            if (_activeExport is not null) CompleteVideoFrame(_activeExport, false);
-            _activeExport = null;
+            HandleExportTaskException(exception, stage);
         }
     }
 
-    private void DrawRenderViewOverlay(Vector2 origin, Vector2 size, ImDrawListPtr drawList)
+    private void DrawRenderViewOverlay(Vector2 origin, Vector2 size, ImDrawListPtr drawList, bool gpuRendered)
     {
         var activeRenderSettings = ResolveRenderSettings(GetActiveRenderCameraObject());
         var buttonWidth = Math.Max(80F, Math.Max(ImGui.CalcTextSize("导出…").X, ImGui.CalcTextSize("信息").X) + 20F);
         var buttonHeight = ImGui.GetFrameHeight();
         var spacing = ImGui.GetStyle().ItemSpacing.X;
 
-        DrawRenderSampleProgress(origin, activeRenderSettings);
+        DrawRenderSampleProgress(origin, activeRenderSettings, gpuRendered);
 
         // 导出与信息按钮都贴右上角排列，左上角留给采样进度
         ImGui.SetCursorScreenPos(origin + new Vector2(size.X - buttonWidth * 2F - spacing - 12F, 10F));
-        var canExport = _pipeline?.IsAvailable == true;
-        ImGui.BeginDisabled(!canExport);
+        // 导出可用性由独立导出管线与设备状态判定，不依赖渲染预览是否可绘制
+        var exportGate = EvaluateExportGate(CurrentExportSettings());
+        ImGui.BeginDisabled(!exportGate.CanQueue);
         if (SceneToolbarButton("导出…##RenderExport", false, buttonWidth, buttonHeight)) _showExportDialog = true;
         ImGui.EndDisabled();
+        if (!exportGate.CanQueue && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(exportGate.Reason);
+        if (exportGate.Availability == GpuExportAvailability.QueueOnly)
+        {
+            ImGui.SetCursorScreenPos(origin + new Vector2(12F, size.Y - ImGui.GetTextLineHeight() - 10F));
+            ImGui.TextDisabled(exportGate.Reason);
+        }
         ImGui.SetCursorScreenPos(origin + new Vector2(Math.Max(12F + buttonWidth + spacing, size.X - buttonWidth - 12F), 10F));
         if (SceneToolbarButton("信息##RenderInformation", _showRenderStatistics, buttonWidth, buttonHeight))
             _showRenderStatistics = !_showRenderStatistics;
@@ -4020,19 +4182,33 @@ DockId=0x6A3C3007,0
     /// <summary>
     /// 左上角显示路径追踪的采样进度，像 Blender 的 Sample 计数一样从 0 逐步累加到目标值
     /// </summary>
-    private void DrawRenderSampleProgress(Vector2 origin, RenderSettings settings)
+    private void DrawRenderSampleProgress(Vector2 origin, RenderSettings settings, bool gpuRendered)
     {
+        if (!gpuRendered)
+        {
+            // 隐藏体素世界或没有项目时显示的不是CPU预览，不能给出误导性来源标签
+            if (_project is null || !IsVoxelWorldVisible()) return;
+            var source = settings.Backend == RenderBackend.Cpu
+                ? "CPU预览 · 手动选择"
+                : _gpuState.DeviceRecovering
+                    ? "CPU预览 · 显卡恢复中"
+                    : _gpuState.DeviceUnrecoverable
+                        ? "CPU预览 · 显卡不可用"
+                        : "CPU预览 · 显卡回退";
+            DrawProgressText(origin, source);
+            return;
+        }
         if (!settings.PathTracingEnabled)
         {
-            DrawProgressText(origin, "实时渲染");
+            DrawProgressText(origin, "实时渲染 · 显卡");
             return;
         }
 
         var target = Math.Max(1, settings.PathMaxAccumulatedSamples);
         var samples = Math.Clamp(_pipeline?.AccumulatedSamples ?? 0, 0, target);
         DrawProgressText(origin, samples >= target
-            ? $"采样完成 {target} / {target}"
-            : $"渲染中 {samples} / {target}");
+            ? $"采样完成 {target} / {target} · 显卡"
+            : $"渲染中 {samples} / {target} · 显卡");
     }
 
     private static void DrawProgressText(Vector2 origin, string text)
@@ -4043,20 +4219,16 @@ DockId=0x6A3C3007,0
 
     private void ExportRenderPng()
     {
-        if (_gpuRenderingDisabled || _vulkan is null || _project is null)
-        {
-            SetStatus("显卡渲染不可用，无法加入导出队列");
-            return;
-        }
-
-        var projectPath = _project?.RootPath
-            ?? AppPaths.DataDirectory;
+        if (_project is null) { SetStatus("请先打开项目"); return; }
+        var projectPath = _project.RootPath;
         var fileName = $"渲染-{DateTime.Now:yyyyMMdd-HHmmss}-{++_exportSequence:000}.png";
         var path = Path.Combine(projectPath, "Assets", "Exports", fileName);
         var exportSettings = ResolveRenderSettings(GetActiveRenderCameraObject(),
-            _project is null ? _editorSettings.ExportRenderSettings : _projectSettings.ExportRenderSettings);
+            _projectSettings.ExportRenderSettings);
+        var gate = EvaluateExportGate(exportSettings, path);
+        if (!gate.CanQueue) { SetStatus(gate.Reason); return; }
         EnqueueExport(new ExportJob(path, exportSettings) { Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
-        SetStatus($"已加入导出队列：{fileName}");
+        SetStatus(gate.CanRenderNow ? $"已加入导出队列：{fileName}" : $"已加入导出队列：{fileName}；{gate.Reason}");
     }
 
     /// <summary>
@@ -4064,20 +4236,17 @@ DockId=0x6A3C3007,0
     /// </summary>
     private void ExportRenderHdr()
     {
-        if (_gpuRenderingDisabled || _vulkan is null || _project is null)
-        {
-            SetStatus("显卡渲染不可用，无法加入导出队列");
-            return;
-        }
-
-        var projectPath = _project?.RootPath ?? AppPaths.DataDirectory;
+        if (_project is null) { SetStatus("请先打开项目"); return; }
+        var projectPath = _project.RootPath;
         var fileName = $"渲染-{DateTime.Now:yyyyMMdd-HHmmss}-{++_exportSequence:000}.hdr";
         var path = Path.Combine(projectPath, "Assets", "Exports", fileName);
         var exportSettings = ResolveRenderSettings(GetActiveRenderCameraObject(),
-            _project is null ? _editorSettings.ExportRenderSettings : _projectSettings.ExportRenderSettings);
+            _projectSettings.ExportRenderSettings);
         exportSettings.PathTracingEnabled = true; // HDR 必须有线性累积缓冲。
+        var gate = EvaluateExportGate(exportSettings, path);
+        if (!gate.CanQueue) { SetStatus(gate.Reason); return; }
         EnqueueExport(new ExportJob(path, exportSettings, ExportImageFormat.Hdr) { Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
-        SetStatus($"已加入导出队列：{fileName}");
+        SetStatus(gate.CanRenderNow ? $"已加入导出队列：{fileName}" : $"已加入导出队列：{fileName}；{gate.Reason}");
     }
 
     /// <summary>
@@ -4086,16 +4255,13 @@ DockId=0x6A3C3007,0
     /// </summary>
     private void ExportAllCamerasPng()
     {
-        if (_gpuRenderingDisabled || _vulkan is null || _project is null)
-        {
-            SetStatus("显卡渲染不可用，无法批量出图");
-            return;
-        }
-
         if (_project is not { } project)
         {
+            SetStatus("请先打开项目");
             return;
         }
+        var baseGate = EvaluateExportGate(_projectSettings.ExportRenderSettings);
+        if (!baseGate.CanQueue) { SetStatus(baseGate.Reason); return; }
 
         var cameras = GetRenderCameraObjects();
         if (cameras.Count == 0)
@@ -4154,7 +4320,8 @@ DockId=0x6A3C3007,0
         job.ReceiverLayers = NeedsReceiverLayers(job.SurfaceDeposits) && _sceneDocument is not null
             ? _objectVoxels.CaptureReceiverLayers(_sceneDocument, job.CullingMask ?? uint.MaxValue, false) : null;
         job.WeatherTime = TimelineWeatherTime;
-        job.WaterTime = _waterAnimationTime;
+        job.WaterTime = TimelineWeatherTime;
+        job.DeviceGeneration = _gpuState.DeviceGeneration;
         job.CameraName ??= GetActiveRenderCameraObject()?.Name ?? "场景视角";
         _exportQueue.Enqueue(job);
     }
@@ -4182,6 +4349,8 @@ DockId=0x6A3C3007,0
         internal float[] SurfaceDeposits { get; set; } = [];
         internal Dictionary<VoxelCoord64, byte>? ReceiverLayers { get; set; }
         internal SurfaceReceiverLayerTable? ReceiverTable { get; set; }
+        /// <summary>任务归属的设备代次，恢复后需要重新绑定材质与接收层</summary>
+        internal int DeviceGeneration { get; set; } = -1;
 
         /// <summary>任务专属相机；为空表示沿用渲染视图当前相机</summary>
         internal SceneCamera? Camera { get; set; }
@@ -5339,18 +5508,29 @@ DockId=0x6A3C3007,0
         {
             //进入绘制模式后工具可以自由切换，按钮标题只取决于编辑目标是否属于该对象
             var editing = _voxelEditTargetId == selectedObject.Id;
-            if (ImGui.Button(editing ? "退出绘制模式" : "绘制模式", new Vector2(-1F, 0F)))
+            var pendingEnter = !editing && _pendingDrawModeObjectId == selectedObject.Id;
+            if (ImGui.Button(editing ? "退出绘制模式" : pendingEnter ? "取消进入绘制" : "绘制模式", new Vector2(-1F, 0F)))
             {
-                _voxelEditTargetId = editing ? null : selectedObject.Id;
-                _activeTool = editing ? EditorTool.Pick : EditorTool.Draw;
-                // 松手后的工作集重算还没完成就先等它完成，保证进入绘制模式时几何是最终状态
-                if (!editing) EnsureSceneSettled();
-                if (!editing) MarkComponentEditingOwner(selectedObject.Id);
-                // 进入绘制模式时收起变换手柄；退出时恢复上一次的变换工具。
-                // 主选中对象在这一进一出之间没有变化，SyncToolModeWithSelection 不会重新推导，
-                // 所以退出分支必须自己把模式还原，否则手柄要等重新选中才会出现
-                _sceneGizmoMode = editing ? _lastTransformMode : SceneGizmoMode.Select;
-                if (!editing) _selectedSceneObjectId = selectedObject.Id;
+                if (editing)
+                {
+                    _voxelEditTargetId = null;
+                    _activeTool = EditorTool.Pick;
+                    // 进入绘制模式时收起变换手柄；退出时恢复上一次的变换工具。
+                    // 主选中对象在这一进一出之间没有变化，SyncToolModeWithSelection 不会重新推导，
+                    // 所以退出分支必须自己把模式还原，否则手柄要等重新选中才会出现
+                    _sceneGizmoMode = _lastTransformMode;
+                }
+                else if (_pendingDrawModeObjectId == selectedObject.Id)
+                {
+                    // 再次点击取消尚未生效的进入请求，工具保持请求前原样
+                    CancelPendingDrawModeRequest();
+                    SetStatus("已取消进入绘制模式");
+                }
+                else
+                {
+                    // 松手后的工作集重算未完成时只登记请求，正式工作集切换后再原子生效
+                    RequestEnterVoxelDrawMode(selectedObject);
+                }
             }
             if (editing) DrawVoxelToolRow();
             var data = SceneComponentTypes.ReadVoxelModel(component);
@@ -6827,6 +7007,7 @@ DockId=0x6A3C3007,0
     private void OpenProject(ProjectHandle project, PreloadedModels? preloadedModels = null, PreparedOpenProject? prepared = null)
     {
         using var applyPhase = StartupTimeline.Begin("打开·应用项目状态");
+        CancelPendingDrawModeRequest();
         _worldLoadFailed = false;
         ResetGeneratorPanel();
         _pluginRuntime?.Dispose();
@@ -6859,7 +7040,8 @@ DockId=0x6A3C3007,0
             RequestWelcomeWindow();
             return;
         }
-        _autoSaveCountdown = _editorSettings.AutoSaveSeconds;
+        // 打开项目后尚未修改，自动保存计时从首次出现未保存修改时开始
+        _autoSaveDeadlineMs = 0;
         _autoSaveQueued = false;
         LoadWorldForProject(project, preloadedModels);
         var synchronizedPrefabs = SyncPendingPrefabRevisions();
@@ -6905,6 +7087,7 @@ DockId=0x6A3C3007,0
 
     private void CloseProject()
     {
+        CancelPendingDrawModeRequest();
         CloseMcImport();
         _pickWorld = null;
         _worldLoadFailed = false;
@@ -6936,7 +7119,7 @@ DockId=0x6A3C3007,0
         _palette = EditorPalettes.ResolveEditorPalette();
         _paletteIsProjectLevel = false;
         _selectedProjectPalettePath = EditorPalettes.ProjectPaletteRelativePath;
-        _autoSaveCountdown = float.PositiveInfinity;
+        _autoSaveDeadlineMs = 0;
         _autoSaveQueued = false;
         ApplyEditorSettingsToUi();
         SyncSettingsToggles();
@@ -7120,10 +7303,11 @@ DockId=0x6A3C3007,0
             if (!SaveWorldToProject(_project))
             {
                 _sceneDocumentDirty = true;
+                _autoSaveDeadlineMs = Environment.TickCount64 + _editorSettings.AutoSaveSeconds * 1000L;
                 return;
             }
             _sceneDocumentDirty = false;
-            _autoSaveCountdown = _editorSettings.AutoSaveSeconds;
+            _autoSaveDeadlineMs = Environment.TickCount64 + _editorSettings.AutoSaveSeconds * 1000L;
             SetStatus(automatic
                 ? $"项目已自动保存：{_project.Manifest.Name}"
                 : $"项目已保存：{_project.Manifest.Name}（场景与体素世界，{_world.OccupiedVoxelCount} 体素）");
@@ -7131,6 +7315,8 @@ DockId=0x6A3C3007,0
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             _sceneDocumentDirty = true;
+            // 失败后仍保留未保存状态，下一次自动保存间隔后重试，避免每帧重复入队
+            _autoSaveDeadlineMs = Environment.TickCount64 + _editorSettings.AutoSaveSeconds * 1000L;
             MVoxelLog.Error("保存项目失败", exception);
             SetStatus($"保存未完成，已保留未保存状态：{exception.Message}");
         }
@@ -7140,11 +7326,16 @@ DockId=0x6A3C3007,0
     {
         using var historySuspended = FileEditHistory.Suspend();
         _autoSaveQueued = false;
-        if (_project is null || _worldLoadFailed || !_editorSettings.AutoSave || !_sceneDocumentDirty) return;
+        if (_project is null || _worldLoadFailed || _gpuState.DeviceUnrecoverable ||
+            !_editorSettings.AutoSave || !_sceneDocumentDirty)
+        {
+            _autoSaveDeadlineMs = 0;
+            return;
+        }
         if (IsAssetStage)
         {
             SaveAssetStage();
-            _autoSaveCountdown = _editorSettings.AutoSaveSeconds;
+            _autoSaveDeadlineMs = Environment.TickCount64 + _editorSettings.AutoSaveSeconds * 1000L;
             return;
         }
 

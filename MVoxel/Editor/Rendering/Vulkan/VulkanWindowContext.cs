@@ -95,6 +95,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         _immediateFence = CreateImmediateFence();
         _imageAvailable = CreateSemaphore();
         _inFlight = CreateFence();
+        RenderEnvironmentDiagnostics.LogStartupEnvironment(window, this);
     }
 
     /// <summary>
@@ -114,17 +115,20 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     {
         var path = Path.Combine(AppPaths.DataDirectory, "Cache", "Pipeline", "pipeline.cache");
         byte[]? initial = null;
+        PipelineCacheExisted = File.Exists(path);
         try
         {
-            if (File.Exists(path)) initial = File.ReadAllBytes(path);
+            if (PipelineCacheExisted) initial = File.ReadAllBytes(path);
         }
         catch (Exception exception)
         {
+            PipelineCacheLoadFailed = true;
             MVoxelLog.Warn($"读取 Vulkan 管线缓存失败，按空缓存启动：{exception.Message}");
         }
 
         if (initial is { Length: > 0 } && !IsPipelineCacheForDevice(initial))
         {
+            PipelineCacheDeviceMismatch = true;
             MVoxelLog.Warn($"Vulkan 管线缓存头无效或不属于当前设备，按空缓存启动：{path}（{initial.Length} 字节）");
             initial = null;
         }
@@ -149,10 +153,12 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         if (created != Result.Success)
         {
             _pipelineCache = default;
+            PipelineCacheLoadFailed = true;
             MVoxelLog.Warn($"创建 Vulkan 管线缓存失败：{created}，本次启动将重新编译管线");
             return;
         }
 
+        PipelineCacheLoadedFromDisk = initial is { Length: > 0 };
         MVoxelLog.Info($"Vulkan 管线缓存已加载：{_pipelineCacheInitialBytes} 字节，路径 {path}");
     }
 
@@ -216,11 +222,89 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         DeviceId = properties.DeviceID;
         var api = properties.ApiVersion;
         var driver = properties.DriverVersion;
+        DeviceTypeText = properties.DeviceType.ToString();
+        ApiVersionText = $"{api >> 22}.{api >> 12 & 0x3FF}.{api & 0xFFF}";
+        DriverVersionText = $"{driver >> 22}.{(driver >> 12) & 0x3FF}.{driver & 0xFFF}（0x{driver:X8}）";
+        ReadDriverIdentifier(properties);
+        PhysicalDeviceMemoryProperties memoryProperties = default;
+        _api.GetPhysicalDeviceMemoryProperties(_physicalDevice, &memoryProperties);
+        long deviceLocalBytes = 0;
+        for (var heap = 0; heap < memoryProperties.MemoryHeapCount; heap++)
+        {
+            if ((memoryProperties.MemoryHeaps[(int)heap].Flags & MemoryHeapFlags.DeviceLocalBit) != 0)
+                deviceLocalBytes = Math.Max(deviceLocalBytes, (long)memoryProperties.MemoryHeaps[(int)heap].Size);
+        }
+        DeviceLocalMemoryBytes = deviceLocalBytes;
+        HybridGraphicsSummary = DescribeHybridGraphics();
         MVoxelLog.Info(
             $"Vulkan 设备详情：厂商 0x{properties.VendorID:X4}，设备 0x{properties.DeviceID:X4}，类型 {properties.DeviceType}，" +
             $"API {api >> 22}.{api >> 12 & 0x3FF}.{api & 0xFFF}，驱动 0x{driver:X8}，" +
             $"时间戳支持={_supportsTimestamps}，时间戳有效位={_timestampValidBits}，时间戳周期={_timestampPeriodNanoseconds:0.###}ns，" +
             $"管线缓存启动大小={_pipelineCacheInitialBytes / 1024} KB");
+    }
+
+    /// <summary>
+    /// 读取 Vulkan 1.2 提供的驱动名称与驱动标识，旧驱动退回未知
+    /// </summary>
+    /// <param name="properties">当前物理设备属性</param>
+    private unsafe void ReadDriverIdentifier(PhysicalDeviceProperties properties)
+    {
+        DriverName = "未知";
+        DriverIdText = "未知";
+        DriverInfo = "未知";
+        if (properties.ApiVersion < Vk.Version12) return;
+        PhysicalDeviceDriverProperties driverProperties = new()
+        {
+            SType = StructureType.PhysicalDeviceDriverProperties
+        };
+        PhysicalDeviceProperties2 properties2 = new()
+        {
+            SType = StructureType.PhysicalDeviceProperties2,
+            PNext = &driverProperties
+        };
+        _api.GetPhysicalDeviceProperties2(_physicalDevice, &properties2);
+        DriverIdText = driverProperties.DriverID.ToString();
+        DriverName = VulkanHardwareRayTracing.ReadFixedString(driverProperties.DriverName);
+        DriverInfo = VulkanHardwareRayTracing.ReadFixedString(driverProperties.DriverInfo);
+    }
+
+    /// <summary>
+    /// 依据 Vulkan 可见的物理设备类型描述是否为混合显卡环境
+    /// </summary>
+    /// <returns>混合显卡判断与可见设备类型计数</returns>
+    private string DescribeHybridGraphics()
+    {
+        try
+        {
+            uint count = 0;
+            if (_api.EnumeratePhysicalDevices(_instance, ref count, null) != Result.Success || count == 0)
+                return "未知";
+            PhysicalDevice[] devices = new PhysicalDevice[count];
+            fixed (PhysicalDevice* pointer = devices)
+            {
+                if (_api.EnumeratePhysicalDevices(_instance, ref count, pointer) != Result.Success) return "未知";
+            }
+
+            int discrete = 0, integrated = 0, other = 0;
+            foreach (var device in devices)
+            {
+                PhysicalDeviceProperties properties = default;
+                _api.GetPhysicalDeviceProperties(device, &properties);
+                switch (properties.DeviceType)
+                {
+                    case PhysicalDeviceType.DiscreteGpu: discrete++; break;
+                    case PhysicalDeviceType.IntegratedGpu: integrated++; break;
+                    default: other++; break;
+                }
+            }
+
+            var hybrid = (discrete > 0 && integrated > 0) || discrete + integrated > 1;
+            return $"{(hybrid ? "是" : "否")}（Vulkan 可见 {devices.Length} 个设备：独立 {discrete}，集成 {integrated}，其他 {other}）";
+        }
+        catch (Exception)
+        {
+            return "未知";
+        }
     }
 
 
@@ -290,6 +374,103 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// <summary>物理设备厂商编号，便于按厂商选择诊断与回退策略</summary>
     internal uint DeviceVendorId { get; private set; }
     private uint DeviceId { get; set; }
+
+    /// <summary>当前物理设备编号，用于环境诊断日志</summary>
+    internal uint DeviceIdValue => DeviceId;
+
+    /// <summary>当前物理设备类型名称</summary>
+    internal string DeviceTypeText { get; private set; } = "未知";
+
+    /// <summary>当前物理设备 API 版本文本</summary>
+    internal string ApiVersionText { get; private set; } = "未知";
+
+    /// <summary>当前物理设备驱动版本文本</summary>
+    internal string DriverVersionText { get; private set; } = "未知";
+
+    /// <summary>当前物理设备驱动实现名称</summary>
+    internal string DriverName { get; private set; } = "未知";
+
+    /// <summary>当前物理设备驱动识别码名称</summary>
+    internal string DriverIdText { get; private set; } = "未知";
+
+    /// <summary>当前物理设备驱动附加信息</summary>
+    internal string DriverInfo { get; private set; } = "未知";
+
+    /// <summary>当前物理设备本地显存字节数</summary>
+    internal long DeviceLocalMemoryBytes { get; private set; }
+
+    /// <summary>依据 Vulkan 设备列表判断的混合显卡摘要</summary>
+    internal string HybridGraphicsSummary { get; private set; } = "未知";
+
+    /// <summary>物理设备是否支持加速结构</summary>
+    internal bool SupportsAccelerationStructure => _rayTracingCapabilities.SupportsAccelerationStructure;
+
+    /// <summary>物理设备是否支持光追管线</summary>
+    internal bool SupportsRayTracingPipeline => _rayTracingCapabilities.SupportsRayTracingPipeline;
+
+    /// <summary>物理设备是否具备 Ray Query 能力</summary>
+    internal bool SupportsRayQueryCapability => _rayTracingCapabilities.SupportsRayQuery;
+
+    /// <summary>物理设备是否支持缓冲设备地址</summary>
+    internal bool SupportsBufferDeviceAddress => _rayTracingCapabilities.SupportsBufferDeviceAddress;
+
+    /// <summary>物理设备是否支持延迟主机操作</summary>
+    internal bool SupportsDeferredHostOperations => _rayTracingCapabilities.SupportsDeferredHostOperations;
+
+    /// <summary>物理设备驱动是否实际启用了硬件光追设备特性</summary>
+    internal bool HardwareRayTracingEnabled => _hardwareRayTracingEnabled;
+
+    /// <summary>物理设备驱动是否实际启用了硬件光追管线</summary>
+    internal bool HardwarePipelineEnabled => _hardwarePipelineEnabled;
+
+    /// <summary>硬件光追特性启用失败时的回退原因</summary>
+    internal string HardwareFeatureFallbackReason { get; private set; } = string.Empty;
+
+    /// <summary>启动时磁盘上是否存在管线缓存文件</summary>
+    internal bool PipelineCacheExisted { get; private set; }
+
+    /// <summary>本次启动是否成功从磁盘加载了管线缓存</summary>
+    internal bool PipelineCacheLoadedFromDisk { get; private set; }
+
+    /// <summary>管线缓存是否因设备不匹配或头部无效被弃用</summary>
+    internal bool PipelineCacheDeviceMismatch { get; private set; }
+
+    /// <summary>管线缓存读取或创建是否失败</summary>
+    internal bool PipelineCacheLoadFailed { get; private set; }
+
+    /// <summary>启动时管线缓存大小字节数</summary>
+    internal nuint PipelineCacheInitialBytes => _pipelineCacheInitialBytes;
+
+    /// <summary>当前磁盘上的 SPIR-V 缓存文件数，用于区分首次与后续启动</summary>
+    internal int ShaderCacheFileCount
+    {
+        get
+        {
+            try
+            {
+                return Directory.Exists(AppPaths.ShaderCacheDirectory)
+                    ? Directory.EnumerateFiles(AppPaths.ShaderCacheDirectory, "*.spv").Count()
+                    : 0;
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
+        }
+    }
+
+    /// <summary>逻辑窗口帧号，每次进入帧提交时递增</summary>
+    internal long FrameSequence { get; private set; }
+
+    /// <summary>成功呈现的累计帧数，用于确认新设备真实呈现成功</summary>
+    internal long PresentSuccessCount { get; private set; }
+
+    /// <summary>LastAcquireMs 等窗口分项耗时所属的逻辑帧号；0 表示当前帧尚未成功提交</summary>
+    internal long LastWindowMetricsFrame { get; private set; }
+
+    /// <summary>窗口分项耗时的逻辑帧号落后当前逻辑帧号多少帧；未提交时为 -1</summary>
+    internal int LastWindowMetricsAgeFrames =>
+        LastWindowMetricsFrame <= 0 ? -1 : (int)Math.Max(0, FrameSequence - LastWindowMetricsFrame);
 
     /// <summary>是否为 AMD 显卡：AMD 上硬件光线查询的驱动表现与 N 卡差异较大</summary>
     internal bool IsAmdDevice => DeviceVendorId == 0x1002;
@@ -508,6 +689,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     private void RenderFrameCore(Vector4 color, Action<CommandBuffer> recordCommands, bool traceFrame)
     {
         ArgumentNullException.ThrowIfNull(recordCommands);
+        FrameSequence++;
+        LastWindowMetricsFrame = 0;
         LastAcquireMs = 0;
         LastFrameFenceWaitMs = 0;
         LastRecordMs = 0;
@@ -648,6 +831,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
 
         LastPresentMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
+        if (result is Result.Success or Result.SuboptimalKhr) PresentSuccessCount++;
+        LastWindowMetricsFrame = FrameSequence;
     }
 
     internal void QueueWindowCapture(string path, Action<string> complete)
@@ -1037,6 +1222,12 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     {
         // 显式偏好优先于能力探测：RDNA2 支持 ray query 不代表实际更快，
         // 让用户能强制走 Compute 路径做对比，而不是替他决定
+        HardwareFeatureFallbackReason = string.Empty;
+        if (ForceComputePath)
+        {
+            HardwareFeatureFallbackReason = "用户强制Compute路径（ForceComputePath）";
+        }
+
         if (!ForceComputePath && (_rayTracingCapabilities.SupportsHardwarePipeline || _rayTracingCapabilities.SupportsHardwareQuery) &&
             TryCreateDevice(physicalDevice, queueFamilyIndex, enableHardwareRayTracing: true,
                 enablePipeline: _rayTracingCapabilities.SupportsHardwarePipeline, out var rayTracingDevice))
@@ -1056,6 +1247,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             _hardwareRayTracingEnabled = true;
             _hardwarePipelineEnabled = false;
             MVoxelLog.Info("Vulkan 完整硬件光追设备创建失败，已启用仅 Ray Query 模式");
+            HardwareFeatureFallbackReason = "完整硬件光追设备创建失败，已降级为仅 Ray Query";
             return queryOnlyDevice;
         }
 
@@ -1063,7 +1255,13 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         _hardwarePipelineEnabled = false;
         if (!ForceComputePath && (_rayTracingCapabilities.SupportsHardwarePipeline || _rayTracingCapabilities.SupportsHardwareQuery))
         {
+            HardwareFeatureFallbackReason = "硬件光追设备特性启用失败，已回退 Vulkan Compute 路径";
             MVoxelLog.Warn("Vulkan 硬件光追设备特性启用失败，回退到 Vulkan Compute 路径");
+        }
+        else if (!ForceComputePath && !_rayTracingCapabilities.SupportsHardwarePipeline &&
+                 !_rayTracingCapabilities.SupportsHardwareQuery)
+        {
+            HardwareFeatureFallbackReason = "设备不支持所需的硬件光追扩展或特性组合";
         }
 
         if (!TryCreateDevice(physicalDevice, queueFamilyIndex, enableHardwareRayTracing: false, enablePipeline: false, out var device))
@@ -1375,7 +1573,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
 
         if (IsAmdDevice) MVoxelLog.Info($"AMD 诊断：交换链重建，{_extent.Width}x{_extent.Height} → {framebufferSize}，开始等待设备空闲");
+        var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
         _api.DeviceWaitIdle(_device);
+        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanWindowContext", "交换链重建", waitMark);
         if (IsAmdDevice) MVoxelLog.Info("AMD 诊断：设备等待返回，开始替换交换链资源");
         DestroySwapchainImages();
         SwapchainKHR oldSwapchain = _swapchain;

@@ -31,7 +31,7 @@ internal sealed partial class ImGuiEditorWindow
     private string _lastEditorSettingsSnapshot = string.Empty;
     private string _lastProjectSettingsSnapshot = string.Empty;
     private bool _configurationAutoSavePending;
-    private float _configurationAutoSaveCountdown;
+    private long _configurationAutoSaveDeadlineMs;
 
     /// <summary>
     /// 获取当前场景实际使用的画面配置
@@ -172,13 +172,13 @@ internal sealed partial class ImGuiEditorWindow
     private void QueueConfigurationAutoSave()
     {
         _configurationAutoSavePending = true;
-        _configurationAutoSaveCountdown = 0.25F;
+        _configurationAutoSaveDeadlineMs = Environment.TickCount64 + 250L;
     }
 
-    private void ProcessConfigurationAutoSave(float elapsedSeconds)
+    private void ProcessConfigurationAutoSave()
     {
         if (!_configurationAutoSavePending ||
-            (_configurationAutoSaveCountdown -= Math.Max(elapsedSeconds, 0.01F)) > 0F)
+            Environment.TickCount64 < _configurationAutoSaveDeadlineMs)
             return;
 
         _configurationAutoSavePending = false;
@@ -546,7 +546,7 @@ internal sealed partial class ImGuiEditorWindow
                 if (changed)
                 {
                     _editorSettings.Normalize();
-                    _autoSaveCountdown = _editorSettings.AutoSaveSeconds;
+                    _autoSaveDeadlineMs = Environment.TickCount64 + _editorSettings.AutoSaveSeconds * 1000L;
                 }
                 ImGui.EndTabItem();
             }

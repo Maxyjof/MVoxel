@@ -31,18 +31,58 @@ internal sealed partial class ImGuiEditorWindow
     {
         var allocatedKb = (GC.GetAllocatedBytesForCurrentThread() - allocatedBytesBefore) / 1024.0;
         var gpuProfiling = pipeline.GpuProfilingEnabled;
+        var window = _vulkan;
+        // 只读取轻量场景相机，不在每帧解析渲染相机对象，避免给采样本身增加开销
+        var camera = GetSceneCamera();
+        // 视口记录发生在窗口提交之前，窗口分项耗时要标明属于哪一逻辑帧，不能当成本帧呈现
+        var windowFrameSequence = window?.LastWindowMetricsFrame ?? 0;
+        // 视口属于即将提交的下一逻辑帧，因此上一窗口帧的耗时相对当前视口至少滞后一帧
+        var windowMetricsAge = window is { LastWindowMetricsFrame: > 0 }
+            ? (int)Math.Max(1, window.FrameSequence - window.LastWindowMetricsFrame + 1)
+            : -1;
         // 归因来自管线最近一次提交：等待已提交计算完成、硬件阴影加速结构重建，
         // 再补上交换链的采集与呈现等待，便于判断卡在 CPU、GPU 还是呈现
         var attribution = new ViewportPerformanceLog.FrameAttribution(
             pipeline.LastComputeIdleWaitMs, pipeline.LastShadowAccelerationBuildMs,
             pipeline.HardwareShadowsActive, pipeline.SoftwareBvhVariantName,
-            _vulkan?.LastPresentMs ?? 0, _vulkan?.LastAcquireMs ?? 0,
-            _vulkan?.LastRecordMs ?? 0, _vulkan?.LastSubmitMs ?? 0,
+            window?.LastPresentMs ?? 0, window?.LastAcquireMs ?? 0,
+            window?.LastRecordMs ?? 0, window?.LastSubmitMs ?? 0,
             _lastFrameUiMs, _lastFrameImGuiMs,
             pipeline.DeviceName,
             pipeline.WorksetBuildTiming.TotalMs, pipeline.SyncBvhBuildMs,
             pipeline.SyncPackMs, pipeline.SyncUploadMs,
-            pipeline.EditRegionPrimaryActive);
+            pipeline.EditRegionPrimaryActive,
+            windowFrameSequence, windowMetricsAge,
+            // 只有已经回读成功的样本才算新测量；仅发起请求还未回读时不能当成本帧新样本
+            gpuProfiling ? pipeline.LastTakenGpuSampleSequence : 0,
+            gpuProfiling ? pipeline.LastGpuSampleAgeMs : 0,
+            gpuProfiling ? pipeline.LastGpuSampleFrame : 0,
+            pipeline.DispatchFrameSequence,
+            pipeline.HardwareAccelerationBuildIdleMs,
+            pipeline.HardwareAccelerationBuildGeometryMs,
+            pipeline.HardwareAccelerationBuildBlasMs,
+            pipeline.HardwareAccelerationBuildTlasMs,
+            pipeline.HardwareAccelerationBuildCells,
+            pipeline.PathRoundNextStrip, pipeline.PathRoundTotalStrips,
+            pipeline.PathRoundStripHeight, pipeline.PathRoundSamplesPerPixel,
+            pipeline.PathRoundOpen,
+            pipeline.RealtimeHistoryClearCount, pipeline.RealtimeHistorySwapCount,
+            pipeline.PathRoundCompletedCount, pipeline.PathStripSubmittedCount,
+            pipeline.LastSaveMs, pipeline.LastSaveKind,
+            pipeline.LastSyncReason, pipeline.LastSyncSourceVersion,
+            pipeline.LastSyncCellDelta, pipeline.LastSyncBranch,
+            pipeline.LastUploadWaitMs, pipeline.WaitForComputeIdleTotalMs,
+            window?.LastFrameFenceWaitMs ?? 0,
+            pipeline.LastWorkgroupCount,
+            pipeline.HardwareShadowsActive ? "硬件 Ray Query" : $"软件 BVH（{pipeline.SoftwareBvhVariantName}）",
+            pipeline.RayFallbackReason,
+            _project?.Manifest.Name ?? string.Empty,
+            camera.Position.X, camera.Position.Y, camera.Position.Z,
+            camera.Target.X, camera.Target.Y, camera.Target.Z,
+            window?.IsDeviceLost == true, _gpuRenderingDisabled,
+            pipeline.WorksetBuildTiming.SnapshotMs, pipeline.WorksetBuildTiming.CollectMs,
+            pipeline.WorksetBuildTiming.SortMs, pipeline.WorksetBuildTiming.CullMs,
+            pipeline.WorksetBuildTiming.MergeMs, pipeline.WorksetBuildTiming.GatherMs);
         log.Record(ImGui.GetIO().DeltaTime * 1000.0, cpuMs, pipeline.SubmitCount - submitsBefore,
             pipeline.FenceWaitTotalMs - fenceBefore, pipeline.SyncCompletedCount, pipeline.SyncTotalMs,
             pipeline.LastDispatchCount, width, height, pipeline.SyncTotalCells,

@@ -41,6 +41,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private const int PathStripsPerFrame = 4;
 
     /// <summary>
+    /// 两次路径重置间隔不超过该毫秒数时视为连续交互：连续重置期间下一轮整幅一帧完成，
+    /// 避免移动相机或连续改参数时每帧重跑第一条横条导致画面停在旧图
+    /// </summary>
+    private const int PathTransientResetWindowMs = 1000;
+
+    /// <summary>
     /// 分块起点 push constant 的字节数，对应着色器里的 ivec2
     /// </summary>
     private const int TilePushConstantBytes = 8;
@@ -100,6 +106,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// 导航帧把整幅图作为一条横条提交：一轮采样在一帧内完成，画面每帧都能完整刷新
     /// </summary>
     internal bool PathFullFramePerRound { get; set; }
+
+    /// <summary>
+    /// 单个界面帧最多提交的路径横条数上限：后台导出等低频管线可调低以让出提交时间，
+    /// 默认与交互视口一致，不改变分辨率、每轮样本数和最终画面
+    /// </summary>
+    internal int PathStripsPerFrameBudget { get; set; } = PathStripsPerFrame;
 
     private bool _pathViewHardwareActive;
     private string? _hardwareShadowFailure;
@@ -280,6 +292,121 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     // 采样段结束时间戳是否已经写入本帧的采样命令缓冲；
     // 没写时由结束时间戳缓冲补一条，保证三段查询始终有值
     private bool _gpuSampleEndWritten;
+    // GPU 时间戳样本的归属与年龄：静止帧会复用上一张画面而不派发，
+    // 记录序号与完成时刻，避免把同一份测量当成每个静止帧的新样本
+    private long _lastGpuSampleAtTimestamp;
+    private long _gpuTimingSequence;
+    private long _lastGpuTimingRequestMs;
+    private long _gpuTimingLastSampleAtMs;
+    private long _dispatchFrameSequence;
+    private long _lastGpuSampleFrame;
+
+    /// <summary>重建工作集时的触发原因，供性能日志区分相机、内容与设置变化</summary>
+    internal string LastSyncReason { get; private set; } = string.Empty;
+
+    /// <summary>最近一次重建对应的工作集源内容版本</summary>
+    internal int LastSyncSourceVersion { get; private set; } = -1;
+
+    /// <summary>最近一次重建前后的工作集格数差值，负数表示减少</summary>
+    internal int LastSyncCellDelta { get; private set; }
+
+    /// <summary>最近一次重建实际走的分支：砖驻留、后台预建或主线程现建</summary>
+    internal string LastSyncBranch { get; private set; } = string.Empty;
+
+    /// <summary>B6历史图命中的清图次数，权重为零时不应增长</summary>
+    internal long RealtimeHistoryClearCount { get; private set; }
+
+    /// <summary>最近一次实时提交是否实际使用了时间混合历史图；权重为零时为 false</summary>
+    internal bool LastRealtimeHistoryUsed { get; private set; }
+
+    /// <summary>B6历史图交换读写角色前等待计算空闲的次数</summary>
+    internal long RealtimeHistorySwapWaitCount { get; private set; }
+
+    /// <summary>B6历史图交换读写角色的次数</summary>
+    internal long RealtimeHistorySwapCount { get; private set; }
+
+    /// <summary>B7路径追踪完成的采样轮数</summary>
+    internal long PathRoundCompletedCount { get; private set; }
+
+    /// <summary>B7路径追踪累计提交的横条数</summary>
+    internal long PathStripSubmittedCount { get; private set; }
+
+    /// <summary>当前路径轮是否仍在推进</summary>
+    internal bool PathRoundOpen => _pathRoundOpen;
+
+    /// <summary>当前路径轮已提交横条数</summary>
+    internal int PathRoundNextStrip => _pathRoundNextStrip;
+
+    /// <summary>当前路径轮总横条数</summary>
+    internal int PathRoundTotalStrips => _pathRoundTotalStrips;
+
+    /// <summary>当前路径轮条带高度</summary>
+    internal int PathRoundStripHeight => _pathRoundStripHeight;
+
+    /// <summary>当前路径轮每像素样本数</summary>
+    internal int PathRoundSamplesPerPixel => _pathRoundSamplesPerPixel;
+
+    /// <summary>最近一次加速结构构建的总耗时毫秒</summary>
+    internal double HardwareAccelerationBuildMs => _shadowAcceleration?.LastBuildMs ?? 0;
+
+    /// <summary>最近一次加速结构构建中等待设备空闲的耗时毫秒</summary>
+    internal double HardwareAccelerationBuildIdleMs => _shadowAcceleration?.LastBuildIdleMs ?? 0;
+
+    /// <summary>最近一次加速结构构建中几何准备耗时毫秒</summary>
+    internal double HardwareAccelerationBuildGeometryMs => _shadowAcceleration?.LastGeometryMs ?? 0;
+
+    /// <summary>最近一次加速结构构建中BLAS耗时毫秒</summary>
+    internal double HardwareAccelerationBuildBlasMs => _shadowAcceleration?.LastBlasMs ?? 0;
+
+    /// <summary>最近一次加速结构构建中TLAS耗时毫秒</summary>
+    internal double HardwareAccelerationBuildTlasMs => _shadowAcceleration?.LastTlasMs ?? 0;
+
+    /// <summary>最近一次加速结构构建的体素格数</summary>
+    internal int HardwareAccelerationBuildCells => _shadowAcceleration?.LastBuildCellCount ?? 0;
+
+    /// <summary>最近一次GPU时间戳样本距今的毫秒数；未采样时为0</summary>
+    internal double LastGpuSampleAgeMs => _lastGpuSampleAtTimestamp == 0
+        ? 0 : Stopwatch.GetElapsedTime(_lastGpuSampleAtTimestamp).TotalMilliseconds;
+
+    /// <summary>最近一次GPU时间戳样本的序号，0表示尚未采样</summary>
+    internal long LastGpuSampleSequence => _gpuTimingSequence;
+
+    /// <summary>当前尚未回读的GPU样本年龄毫秒；没有待回读样本时为0</summary>
+    internal double PendingGpuSampleAgeMs => _gpuTimingPending && _gpuTimingLastSampleAtMs != 0
+        ? Environment.TickCount64 - _gpuTimingLastSampleAtMs : 0;
+
+    /// <summary>最近一次成功回读的GPU时间戳样本序号</summary>
+    internal long LastTakenGpuSampleSequence { get; private set; }
+
+    /// <summary>最近一次GPU时间戳样本对应的派发帧号</summary>
+    internal long LastGpuSampleFrame => _lastGpuSampleFrame;
+
+    /// <summary>当前派发帧号，用于判断GPU样本是否属于本帧</summary>
+    internal long DispatchFrameSequence => _dispatchFrameSequence;
+
+    /// <summary>分析器可见或强制采样时是否每帧采集GPU时间戳</summary>
+    internal bool GpuTimingEveryFrame { get; set; }
+
+    /// <summary>等待分块计算空闲的累计次数</summary>
+    internal long WaitForComputeIdleCount { get; private set; }
+
+    /// <summary>等待分块计算空闲的累计毫秒，CPU等待与GPU执行会重叠</summary>
+    internal double WaitForComputeIdleTotalMs { get; private set; }
+
+    /// <summary>最近一次等待分块计算空闲的毫秒数</summary>
+    internal double LastWaitForComputeIdleMs { get; private set; }
+
+    /// <summary>最近一次保存显示结果的总耗时毫秒</summary>
+    internal double LastSaveMs { get; private set; }
+
+    /// <summary>最近一次保存显示结果的回读耗时毫秒</summary>
+    internal double LastSaveReadbackMs { get; private set; }
+
+    /// <summary>最近一次保存显示结果的类型：PNG或HDR</summary>
+    internal string LastSaveKind { get; private set; } = string.Empty;
+
+    /// <summary>最近一次工作集上传前等待计算空闲的毫秒数</summary>
+    internal double LastUploadWaitMs { get; private set; }
 
     private Image _outputImage;
     private DeviceMemory _outputMemory;
@@ -319,6 +446,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private float[]? _pathRoundParameters;
     private int _pathRoundWidth;
     private int _pathRoundHeight;
+    // 连续重置时下一轮整幅一帧完成，只影响推进方式，不改变分辨率与最终样本数
+    private bool _pathFullFramePending;
+    // 连续重置计数与最近一次重置时刻，用于识别相机或采样参数连续变化
+    private int _pathRoundResetStreak;
+    private long _pathRoundResetAtMs;
+    // 本轮开始时的累积样本数，轮结束按它推进，避免中途改样本上限造成计数与权重错位
+    private int _pathRoundAccumulatedBase;
     private float[]? _lastParameters;
     private long _realtimeHistorySignature;
     private bool _realtimeHistoryInvalid = true;
@@ -654,6 +788,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             (chunkFilter is not null || world.OccupiedVoxelCount <= MaxFullWorksetCells);
         // 真正发生重建才计数，视口性能采样据此区分本帧是否同步过工作集
         SyncCompletedCount++;
+        var previousCells = _workset.Cells.Count;
+        LastSyncReason = DescribeSyncReason(world, maximumCells, lodSignature, greedyMerge, includeInterior,
+            visibilitySignature, prebuilt, prepared);
         var branchWatch = System.Diagnostics.Stopwatch.StartNew();
         if (brickEligible)
         {
@@ -678,9 +815,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             {
                 MVoxelLog.Info($"工作集同步分支=砖驻留：总计 {branchWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
                     $"发光索引 {emissiveMs:0.0}ms，砖同步 {brickMs - emissiveMs:0.0}ms，" +
-                    $"硬件求交 {_usingHardwareRayTracing}，格数 {world.OccupiedVoxelCount:N0}");
+                    $"硬件求交 {_usingHardwareRayTracing}，格数 {world.OccupiedVoxelCount:N0}，" +
+                    $"原因 {LastSyncReason}，版本 {world.ContentVersion}，变更格 {DeltaCells(previousCells, SyncTotalCells)}");
             }
 
+            LastSyncBranch = "砖驻留";
+            LastSyncSourceVersion = world.ContentVersion;
+            RecordSyncCompleted(previousCells);
             return;
         }
 
@@ -728,9 +869,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             MVoxelLog.Info($"工作集同步分支=逐格：总计 {branchWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
                 $"构建 {SyncWorksetBuildMs:0.0}ms（{(SyncWorksetBuildMs <= 0.001 ? "后台预建" : "本帧现建")}），" +
                 $"发光索引 {SyncEmissiveCatalogMs:0.0}ms，上传 {SyncUploadMs:0.0}ms，" +
-                $"格数 {next.Cells.Count:N0}");
+                $"格数 {next.Cells.Count:N0}，原因 {LastSyncReason}，版本 {next.SourceVersion}，" +
+                $"变更格 {DeltaCells(previousCells, next.Cells.Count)}");
         }
 
+        LastSyncBranch = SyncWorksetBuildMs <= 0.001 ? "后台预建" : "主线程现建";
         _workset = next;
         UploadEmissiveFaces();
         _lastSyncSource = world;
@@ -740,7 +883,44 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _worksetIncludesInterior = includeInterior;
         _worksetVisibilitySignature = visibilitySignature;
         SyncTotalCells = next.Cells.Count;
+        LastSyncSourceVersion = next.SourceVersion;
+        RecordSyncCompleted(previousCells);
         ResetAccumulation();
+    }
+
+    /// <summary>
+    /// 记录本次工作集重建的原因、版本与格数变化
+    /// </summary>
+    /// <param name="previousCells">重建前工作集格数</param>
+    private void RecordSyncCompleted(int previousCells)
+    {
+        LastSyncCellDelta = DeltaCells(previousCells, SyncTotalCells);
+    }
+
+    /// <summary>
+    /// 计算工作集格数差值
+    /// </summary>
+    /// <param name="before">重建前格数</param>
+    /// <param name="after">重建后格数</param>
+    /// <returns>格数差值</returns>
+    private static int DeltaCells(int before, int after) => after - before;
+
+    /// <summary>
+    /// 推断本次工作集重建的触发原因，只读取已有状态，不改变同步判定
+    /// </summary>
+    private string DescribeSyncReason(VoxelWorld world, int maximumCells, long lodSignature, bool greedyMerge,
+        bool includeInterior, long visibilitySignature, VoxelGpuWorkset? prebuilt, PreparedWorkset? prepared)
+    {
+        if (!ReferenceEquals(_lastSyncSource, world)) return "切换世界";
+        if (world.ContentVersion != _workset.SourceVersion) return "内容版本变化";
+        if (maximumCells != _worksetMaximumCells) return "显存预算变化";
+        if (lodSignature != _worksetLodSignature) return "LOD配置变化";
+        if (greedyMerge != _worksetGreedyMerge) return "合并方式变化";
+        if (includeInterior != _worksetIncludesInterior) return "内部体素设置变化";
+        if (visibilitySignature != _worksetVisibilitySignature) return "相机可见区块变化";
+        if (PoolAdmissionPending) return "常驻池准入变化";
+        if (prebuilt is not null || prepared is not null) return "后台预建复用";
+        return "其他状态变化";
     }
 
     /// <summary>当前设备是否支持拖动实例路径（需要 Ray Query）</summary>
@@ -1538,6 +1718,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// </summary>
     internal void ResetAccumulation()
     {
+        // 丢掉未完成的轮或短时间内再次重置，说明相机或采样参数在连续变化：
+        // 连续两次才把下一轮升级为整幅一帧，单次编辑仍按横条推进，避免每次改参数都付整帧开销
+        var now = Environment.TickCount64;
+        var continuousReset = _pathRoundOpen ||
+            (_pathRoundResetAtMs != 0 && now - _pathRoundResetAtMs <= PathTransientResetWindowMs);
+        _pathRoundResetStreak = continuousReset ? _pathRoundResetStreak + 1 : 0;
+        _pathRoundResetAtMs = now;
+        if (_pathRoundResetStreak >= 2) _pathFullFramePending = true;
         AccumulatedSamples = 0;
         _realtimeConvergedFrames = 0;
         _lastParameters = null;
@@ -1556,6 +1744,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _pathRoundNextStrip = 0;
         _pathRoundTotalStrips = 0;
         _pathRoundParameters = null;
+        _pathRoundAccumulatedBase = 0;
     }
 
     /// <summary>
@@ -1773,6 +1962,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <returns>当前是否保存成功</returns>
     internal bool SaveDisplayPng(string path)
     {
+        var saveWatch = Stopwatch.StartNew();
+        LastSaveKind = "PNG";
         if (_context is null || _api is not { } api ||
             _outputImage.Handle == 0 || !_outputIsShaderReadOnly || _outputWidth == 0 || _outputHeight == 0)
         {
@@ -1835,6 +2026,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     PipelineStageFlags.FragmentShaderBit, 0, 0, null, 0, null, 1, in backToShader);
             });
             if (logAmdReadback) MVoxelLog.Info($"AMD PNG GPU 回读复制返回：{readbackWatch!.Elapsed.TotalMilliseconds:0.0} ms");
+            LastSaveReadbackMs = readbackWatch?.Elapsed.TotalMilliseconds ?? 0;
 
             void* mapped = null;
             Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), "映射渲染导出暂存缓冲");
@@ -1849,6 +2041,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
             AtomicFile.WriteBytes(path, PngEncoder.EncodeRgba8(pixels, (int)_outputWidth, (int)_outputHeight));
             if (logAmdReadback) MVoxelLog.Info($"AMD PNG 写盘完成：{readbackWatch!.Elapsed.TotalMilliseconds:0.0} ms");
+            LastSaveMs = saveWatch.Elapsed.TotalMilliseconds;
             return true;
         }
         catch (Exception exception)
@@ -1871,6 +2064,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <returns>当前是否保存成功</returns>
     internal bool SaveDisplayHdr(string path)
     {
+        var saveWatch = Stopwatch.StartNew();
+        LastSaveKind = "HDR";
         if (_context is null || _api is not { } api ||
             _accumulationImage.Handle == 0 || _outputWidth == 0 || _outputHeight == 0)
         {
@@ -1931,6 +2126,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 api.CmdPipelineBarrier(commandBuffer, PipelineStageFlags.TransferBit,
                     PipelineStageFlags.ComputeShaderBit, 0, 0, null, 0, null, 1, in backToShader);
             });
+            LastSaveReadbackMs = saveWatch.Elapsed.TotalMilliseconds;
 
             void* mapped = null;
             Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), "映射 HDR 导出暂存缓冲");
@@ -1957,6 +2153,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             }
 
             AtomicFile.WriteBytes(path, RadianceImage.ComposeRadiance((int)_outputWidth, (int)_outputHeight, rgbe));
+            LastSaveMs = saveWatch.Elapsed.TotalMilliseconds;
             return true;
         }
         catch (Exception exception)
@@ -2459,6 +2656,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             SetRayFallback(settings.ForceComputePath ? "用户强制Compute路径" : "用户关闭硬件光追");
             return;
         }
+        // 渲染视图本轮已回退软件求交时，不能因为设置仍允许硬件就再次启用加速结构
+        if (!HardwareRayTracingPreferred)
+        {
+            SetRayFallback("本会话已回退软件求交");
+            return;
+        }
         if (_context is null)
         {
             SetRayFallback("渲染设备不可用");
@@ -2508,7 +2711,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
         // 拖动实例的几何在拖动开始时就建好，之后每个跨格位移都不需要重建 BLAS；
         // 只有静态版本或拖动对象内容变化时才重新构建一次
-        var dragNeedsRebuild = dragCells is not null &&
+        // 该版本已经构建失败且未到退避时间时，拖动实例缺失不能绕过失败判定逐帧重建 BLAS
+        var accelerationBuildFailedForVersion =
+            _shadowAccelerationBuiltVersion == version && !_shadowAccelerationBuildValid;
+        var dragNeedsRebuild = dragCells is not null && !accelerationBuildFailedForVersion &&
             (_shadowAccelerationBuiltVersion != version ||
              _dragPreviewAccelerationVersion != _dragPreviewGeometryVersion ||
              _shadowAcceleration?.HasDragAcceleration != true);
@@ -2616,9 +2822,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             // 加速结构用的是本次工作集的相对坐标，区域回退必须保持同一个原点
             _shadowAccelerationOrigin = worksetOrigin;
             _shadowAccelerationOriginValid = true;
-            // 快照与加速结构同序，逐格标记需要按这份列表补写
+            // 快照与加速结构同序，逐格标记需要按这份列表补写；
+            // 体素缓冲里的标记先前已经上传过时只补写新快照，避免每次都整份重打包和重传体素
             _shadowAccelerationCells = hardwareCells;
-            _sceneSelectionDirty = true;
+            if (_cellFlagsAllZero) _sceneSelectionDirty = true;
+            else PatchAccelerationCellMarks();
             // 本次重建已经追平工作集，笔划结束时挂起的重建请求到此完成
             _shadowRebuildRequested = false;
             if (!_hardwareShadowPipelineFailed) _hardwareShadowFailure = null;
@@ -2700,6 +2908,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     {
         LastDispatchCount = 0;
         LastWorkgroupCount = 0;
+        _dispatchFrameSequence++;
         if (!IsAvailable || _context is null || _api is not { } api || widthPixels <= 0 || heightPixels <= 0)
         {
             return false;
@@ -2739,6 +2948,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 时间混合权重为零时历史读写对画面没有任何影响，整段历史机制都可以跳过：
         // 不再每帧全图清零、不再交换读写角色，也不再每帧重写描述符
         bool historyUsed = !pathMode && parameters[VoxelRenderParameters.RealtimeTemporalWeight] > 0F;
+        LastRealtimeHistoryUsed = historyUsed;
         bool historyCleared = false;
         if (!pathMode)
         {
@@ -2786,8 +2996,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (historyUsed && !historyCleared)
             {
                 // 描述符由整个环形队列共享，交换历史读写角色前必须确认没有命令缓冲仍在引用
+                RealtimeHistorySwapWaitCount++;
                 WaitForComputeIdle();
                 _realtimeHistoryReadIsA = !_realtimeHistoryReadIsA;
+                RealtimeHistorySwapCount++;
                 UpdateComputeDescriptors();
             }
         }
@@ -2896,9 +3108,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         parameters[VoxelRenderParameters.DenoisePass] = 0F;
         if (pathMode && roundComplete)
         {
-            // 样本计数按本轮实际写入的每像素样本数推进，跨帧分块期间保持不变
+            // 样本计数按本轮实际写入的每像素样本数推进，跨帧分块期间保持不变；
+            // 以本轮开始时的计数为基准，避免中途调整上限造成计数与着色器权重错位
             AccumulatedSamples = Math.Min(settings.PathMaxAccumulatedSamples,
-                AccumulatedSamples + _pathRoundSamplesPerPixel);
+                _pathRoundAccumulatedBase + _pathRoundSamplesPerPixel);
             _accumulationInitialized = true;
             _clearAccumulationPending = false;
             // 本轮结束后的显示图已经带上当前后处理参数，挂起的显示刷新不再需要
@@ -2983,20 +3196,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _pathRoundWidth = widthPixels;
             _pathRoundHeight = heightPixels;
             _pathRoundSamplesPerPixel = Math.Max(1, samplesPerPixel);
+            _pathRoundAccumulatedBase = AccumulatedSamples;
             var pixelsPerStrip = Math.Clamp(PathStripPixelBudget / _pathRoundSamplesPerPixel,
                 1, PathDispatchPixelBudget);
             // 本地工作组高度为 8；除最后一条外必须对齐，避免相邻横条覆盖同一像素。
             var rows = Math.Max(8, pixelsPerStrip / Math.Max(1, widthPixels));
-            // 导航时整幅图作为一条横条：一轮在一帧内完成，避免只显示未采样的黑色区域
-            _pathRoundStripHeight = PathFullFramePerRound
+            // 导航或连续参数变化时整幅图作为一条横条：一轮在一帧内完成，避免只显示旧结果或未采样的区域
+            _pathRoundStripHeight = PathFullFramePerRound || _pathFullFramePending
                 ? heightPixels
                 : Math.Min(heightPixels, Math.Max(8, rows / 8 * 8));
             _pathRoundTotalStrips = (heightPixels + _pathRoundStripHeight - 1) / _pathRoundStripHeight;
             _pathRoundNextStrip = 0;
+            _pathFullFramePending = false;
             _pathRoundOpen = true;
         }
 
         var roundParameters = _pathRoundParameters!;
+        // 单帧横条上限可被后台管线调低，让出提交时间给交互视口
+        var stripsPerFrameLimit = Math.Max(1, PathStripsPerFrameBudget);
         var submittedThisFrame = 0;
         while (_pathRoundNextStrip < _pathRoundTotalStrips)
         {
@@ -3024,6 +3241,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             LastWorkgroupCount += ((_pathRoundWidth + 7L) / 8L) * ((stripRows + 7L) / 8L);
             _pathRoundNextStrip++;
             submittedThisFrame++;
+            PathStripSubmittedCount++;
 
             // 最后一条采样命令缓冲写采样段结束时间戳，收尾通道的耗时单独统计
             if (_pathRoundNextStrip >= _pathRoundTotalStrips) MarkGpuSamplingEnd(commandBuffer);
@@ -3031,10 +3249,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
             // 每帧提交多条横条：采样吞吐受帧率限制时，一条一帧会让一个样本等十几帧；
             // 批量提交后同样的帧率下样本推进速度成倍提升
-            if (_pathRoundNextStrip < _pathRoundTotalStrips && submittedThisFrame >= PathStripsPerFrame) break;
+            if (_pathRoundNextStrip < _pathRoundTotalStrips && submittedThisFrame >= stripsPerFrameLimit) break;
         }
 
         if (_pathRoundNextStrip < _pathRoundTotalStrips) return false;
+        PathRoundCompletedCount++;
         _pathRoundOpen = false;
         _pathRoundParameters = null;
         return true;
@@ -3085,6 +3304,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return;
         }
 
+        RealtimeHistoryClearCount++;
         var slot = AcquireRingSlot();
         var commandBuffer = _ringCommands[slot];
         ImageMemoryBarrier barrierA = new()
@@ -3275,6 +3495,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _outputIsShaderReadOnly = false;
             _accumulationInitialized = false;
             _clearAccumulationPending = true;
+            // 新累积图从零开始，样本计数必须同步归零，否则着色器权重会与图像内容错位
+            AccumulatedSamples = 0;
             UpdateComputeDescriptors();
             MVoxelLog.Info($"重建视口输出图像 {width}x{height}，用时 {recreateWatch.Elapsed.TotalMilliseconds:0.0}ms");
             return true;
@@ -3530,6 +3752,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private void BeginGpuTiming(CommandBuffer commandBuffer)
     {
         if (!GpuProfilingEnabled || _gpuTimingPending || !EnsureGpuTimingResources()) return;
+        var now = Environment.TickCount64;
+        if (!GpuTimingEveryFrame)
+        {
+            var interval = RenderEnvironmentDiagnostics.GpuTimingLowFrequencyMs;
+            if (interval > 0 && _gpuTimingLastSampleAtMs != 0 && now - _gpuTimingLastSampleAtMs < interval) return;
+        }
         try
         {
             var api = _api!;
@@ -3538,7 +3766,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _gpuTimingPending = true;
             _gpuTimingEndSubmitted = false;
             _gpuSampleEndWritten = false;
-            _gpuTimingToken = GpuTimingToken;
+            // 低频采样没有对应的分析器帧号，置零避免把结果写到旧帧槽位；
+            // 分析器逐帧采样时仍使用编辑器传入的样本序号
+            _gpuTimingToken = GpuTimingEveryFrame ? GpuTimingToken : 0;
+            _gpuTimingSequence++;
+            _lastGpuTimingRequestMs = now;
+            _gpuTimingLastSampleAtMs = now;
+            _lastGpuSampleFrame = _dispatchFrameSequence;
         }
         catch (Exception exception)
         {
@@ -3675,6 +3909,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _lastGpuFrameMs = milliseconds;
             _lastGpuSamplingMs = samplingMilliseconds;
             _lastGpuFinishMs = finishMilliseconds;
+            _lastGpuSampleAtTimestamp = Stopwatch.GetTimestamp();
+            LastTakenGpuSampleSequence = _gpuTimingSequence;
             token = _gpuTimingToken;
             _gpuTimingPending = false;
             return true;
@@ -7650,7 +7886,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         // 描述符和缓冲会在本次同步里改写，必须等上一轮分块计算结束
+        var uploadWaitWatch = Stopwatch.StartNew();
         WaitForComputeIdle();
+        LastUploadWaitMs = uploadWaitWatch.Elapsed.TotalMilliseconds;
         var phaseWatch = System.Diagnostics.Stopwatch.StartNew();
         var bvh = prepared?.Bvh ?? VoxelGpuBvh.Build(workset);
         SyncBvhBuildMs = prepared is null ? phaseWatch.Elapsed.TotalMilliseconds : 0;
@@ -8013,18 +8251,21 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         WaitForComputeIdle();
+        var batches = new List<(byte[] Bytes, VkBuffer Destination, long DestinationOffset)>();
         foreach (var (start, count) in plan.CellRanges)
         {
             if (count <= 0) continue;
-            UploadBytes(PackCellsRange(pool.Cells, start, count), _voxelBuffer, (long)start * PackedCellSize);
+            batches.Add((PackCellsRange(pool.Cells, start, count), _voxelBuffer, (long)start * PackedCellSize));
         }
 
         foreach (var (start, count) in plan.NodeRanges)
         {
             if (count <= 0) continue;
-            UploadBytes(PackResidencyNodes(pool.Nodes, start, count), _bvhBuffer, (long)start * 48);
+            batches.Add((PackResidencyNodes(pool.Nodes, start, count), _bvhBuffer, (long)start * 48));
         }
 
+        // 多段区间合并成一次立即提交，避免每一段都单独等待 GPU 完成
+        UploadBytesBatch(batches);
         _bvhNodeCount = pool.Nodes.Length;
     }
 
@@ -8072,6 +8313,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private void UploadBrickRanges(BrickResidency.UploadPlan plan)
     {
         WaitForComputeIdle();
+        var batches = new List<(byte[] Bytes, VkBuffer Destination, long DestinationOffset)>();
         foreach (var (start, count) in plan.CellRanges)
         {
             if (count <= 0)
@@ -8079,8 +8321,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 continue;
             }
 
-            var bytes = PackCellsRange(_brickResidency!.Cells, start, count);
-            UploadBytes(bytes, _voxelBuffer, (long)start * PackedCellSize);
+            batches.Add((PackCellsRange(_brickResidency!.Cells, start, count), _voxelBuffer,
+                (long)start * PackedCellSize));
         }
 
         foreach (var (start, count) in plan.NodeRanges)
@@ -8090,10 +8332,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 continue;
             }
 
-            var bytes = PackResidencyNodes(_brickResidency!.Nodes, start, count);
-            UploadBytes(bytes, _bvhBuffer, (long)start * 48);
+            batches.Add((PackResidencyNodes(_brickResidency!.Nodes, start, count), _bvhBuffer,
+                (long)start * 48));
         }
 
+        // 多段区间合并成一次立即提交，避免每一段都单独等待 GPU 完成
+        UploadBytesBatch(batches);
         _bvhNodeCount = _brickResidency!.Nodes.Length;
     }
 
@@ -8251,6 +8495,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return;
         }
 
+        var waitWatch = Stopwatch.StartNew();
         for (var slot = 0; slot < TileRingDepth; slot++)
         {
             if (!_ringInFlight[slot])
@@ -8261,6 +8506,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _context.WaitAndResetFence(_ringFences[slot]);
             _ringInFlight[slot] = false;
         }
+
+        var elapsed = waitWatch.Elapsed.TotalMilliseconds;
+        LastWaitForComputeIdleMs = elapsed;
+        WaitForComputeIdleTotalMs += elapsed;
+        WaitForComputeIdleCount++;
     }
 
     /// <summary>

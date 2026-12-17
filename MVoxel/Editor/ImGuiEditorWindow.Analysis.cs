@@ -34,9 +34,16 @@ internal sealed partial class ImGuiEditorWindow
         public float PresentSubmitMs;
         public float PresentQueueMs;
         public float ViewportFenceWaitMs;
+        // 窗口分项耗时所属逻辑帧号与滞后帧数：分析器在窗口提交后记录，正常为0，未提交为-1
+        public long PresentWindowFrame;
+        public int PresentWindowAgeFrames;
         public float GpuMs;
         public float GpuSamplingMs;
         public float GpuFinishMs;
+        public long GpuSampleSequence;
+        public float GpuSampleAgeMs;
+        public long GpuSampleFrame;
+        public long DispatchFrameSequence;
         public bool GpuValid;
         public bool ViewportRendered;
         public bool PathTracing;
@@ -44,6 +51,24 @@ internal sealed partial class ImGuiEditorWindow
         public int ViewportDispatches;
         public int ViewportWidth;
         public int ViewportHeight;
+        public int ViewportWorkgroups;
+        public string ViewportSyncReason;
+        public string ViewportSyncBranch;
+        public int ViewportSyncSourceVersion;
+        public int ViewportSyncCellDelta;
+        public int PathRoundNextStrip;
+        public int PathRoundTotalStrips;
+        public int PathRoundStripHeight;
+        public int PathRoundSamplesPerPixel;
+        public bool PathRoundOpen;
+        public long HistoryClearCount;
+        public long HistorySwapCount;
+        public float HardwareAccelerationBuildMs;
+        public float HardwareAccelerationBuildIdleMs;
+        public float SaveMs;
+        public bool HardwareShadows;
+        public string ProjectName;
+        public string CameraText;
     }
 
     private bool _showVoxelMeasurements;
@@ -72,6 +97,8 @@ internal sealed partial class ImGuiEditorWindow
     private float _lastResolvedGpuSamplingMs;
     private float _lastResolvedGpuFinishMs;
     private long _lastResolvedGpuToken;
+    // 最近一次解析到的GPU样本序号，供状态接口区分静止帧是否产生新测量
+    private long _lastResolvedGpuSampleSequence;
     private double _analysisRefreshSeconds;
     private long _analysisWorkingSet;
     private long _analysisPrivateBytes;
@@ -123,7 +150,12 @@ internal sealed partial class ImGuiEditorWindow
     private void BeginPerformanceFrame()
     {
         _analysisFrameStarted = false;
-        if (!PerformanceProbeActive) return;
+        // 分析器打开或强制采样时保持逐帧GPU时间戳；关闭时渲染管线按低频间隔采样
+        var active = PerformanceProbeActive;
+        // 分析器关闭时管线走低频GPU采样，打开或强制采样时保持逐帧，避免静止画面没有新样本
+        if (_scenePipeline is not null) _scenePipeline.GpuTimingEveryFrame = active;
+        if (_pipeline is not null) _pipeline.GpuTimingEveryFrame = active;
+        if (!active) return;
         _analysisLive = default;
         _analysisLive.Serial = ++_analysisSerial;
         _analysisFrameStarted = true;
@@ -148,6 +180,12 @@ internal sealed partial class ImGuiEditorWindow
         var sample = _analysisLive;
         sample.IntervalMs = (float)(Math.Max(intervalSeconds, 0D) * 1000D);
         sample.CallbackMs = (float)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        sample.ProjectName = _project?.Manifest.Name ?? string.Empty;
+        if (_scenePipeline is not null || _pipeline is not null)
+        {
+            var camera = _centerTab == 1 ? GetRenderViewCamera() : GetSceneCamera();
+            sample.CameraText = FormatCameraSummary(camera);
+        }
         if (_vulkan is { } window)
         {
             sample.PresentAcquireMs = (float)window.LastAcquireMs;
@@ -155,11 +193,27 @@ internal sealed partial class ImGuiEditorWindow
             sample.PresentRecordMs = (float)window.LastRecordMs;
             sample.PresentSubmitMs = (float)window.LastSubmitMs;
             sample.PresentQueueMs = (float)window.LastPresentMs;
+            sample.PresentWindowFrame = window.LastWindowMetricsFrame;
+            sample.PresentWindowAgeFrames = window.LastWindowMetricsAgeFrames;
         }
 
         _analysisFrames[_analysisFrameIndex] = sample;
         _analysisFrameIndex = (_analysisFrameIndex + 1) % AnalysisFrameCapacity;
         _analysisFrameCount = Math.Min(_analysisFrameCount + 1, AnalysisFrameCapacity);
+    }
+
+    /// <summary>
+    /// 格式化相机位置、朝向与视场角，供性能样本对照当时画面
+    /// </summary>
+    /// <param name="camera">当前相机</param>
+    /// <returns>单行相机摘要</returns>
+    private static string FormatCameraSummary(SceneCamera camera)
+    {
+        var position = camera.Position;
+        var forward = camera.Forward;
+        return $"位置 {position.X:0.00},{position.Y:0.00},{position.Z:0.00} " +
+            $"朝向 {forward.X:0.000},{forward.Y:0.000},{forward.Z:0.000} " +
+            $"视场 {camera.FieldOfViewDegrees:0.0}° 近远 {camera.NearClip:0.###}/{camera.FarClip:0}";
     }
 
     /// <summary>
@@ -198,6 +252,30 @@ internal sealed partial class ImGuiEditorWindow
         var samplingStats = Summarize(sampling);
         var finishStats = Summarize(finish);
         var viewportStats = Summarize(viewport);
+        // 帧间隔分位数与长帧计数：平均帧率会把卡顿摊平，需要用分位数和阈值计数识别
+        var intervals = new List<float>(count);
+        var intervalsOver50 = 0;
+        var intervalsOver100 = 0;
+        var longestGap = 0F;
+        for (var index = 0; index < count; index++)
+        {
+            var frame = _analysisFrames[index];
+            intervals.Add(frame.IntervalMs);
+            if (frame.IntervalMs >= 50F) intervalsOver50++;
+            if (frame.IntervalMs >= 100F) intervalsOver100++;
+            longestGap = Math.Max(longestGap, frame.IntervalMs);
+        }
+
+        intervals.Sort();
+        static float Percentile(List<float> values, float fraction)
+        {
+            if (values.Count == 0) return 0F;
+            var position = Math.Clamp((int)MathF.Ceiling(values.Count * fraction) - 1, 0, values.Count - 1);
+            return values[position];
+        }
+
+        var intervalP95 = Percentile(intervals, 0.95F);
+        var intervalP99 = Percentile(intervals, 0.99F);
         // 帧缓冲里没有有效样本时回落到解析窗口，保证空闲状态下也能读到最近的真实耗时
         if (sampling.Count == 0 && _resolvedWindowCount > 0)
         {
@@ -219,6 +297,15 @@ internal sealed partial class ImGuiEditorWindow
             viewportCpuP95Ms = Math.Round(viewportStats.P95, 2),
             lastResolvedGpuSamplingMs = Math.Round(_lastResolvedGpuSamplingMs, 2),
             lastResolvedGpuFinishMs = Math.Round(_lastResolvedGpuFinishMs, 2),
+            lastResolvedGpuSampleSequence = _lastResolvedGpuSampleSequence,
+            lastResolvedGpuSampleAgeMs = Math.Round((_pipeline?.LastGpuSampleAgeMs ?? _scenePipeline?.LastGpuSampleAgeMs ?? 0D), 2),
+            frameIntervalP95Ms = Math.Round(intervalP95, 2),
+            frameIntervalP99Ms = Math.Round(intervalP99, 2),
+            framesOver50Ms = intervalsOver50,
+            framesOver100Ms = intervalsOver100,
+            longestFrameGapMs = Math.Round(longestGap, 2),
+            gpuTimingLowFrequencyMs = RenderEnvironmentDiagnostics.GpuTimingLowFrequencyMs,
+            gpuTimingEveryFrame = _pipeline?.GpuTimingEveryFrame ?? _scenePipeline?.GpuTimingEveryFrame ?? false,
             forcedProfiling = _forcedProfiling,
             analyzerVisible = IsPerformanceAnalyzerVisible,
             paused = _analysisPaused,
@@ -246,6 +333,7 @@ internal sealed partial class ImGuiEditorWindow
         _lastResolvedGpuSamplingMs = (float)samplingMilliseconds;
         _lastResolvedGpuFinishMs = (float)finishMilliseconds;
         _lastResolvedGpuToken = token;
+        _lastResolvedGpuSampleSequence = pipeline.LastTakenGpuSampleSequence;
         _resolvedSamplingWindow[_resolvedWindowNext] = (float)samplingMilliseconds;
         _resolvedFinishWindow[_resolvedWindowNext] = (float)finishMilliseconds;
         _resolvedWindowNext = (_resolvedWindowNext + 1) % _resolvedSamplingWindow.Length;
@@ -255,6 +343,9 @@ internal sealed partial class ImGuiEditorWindow
         _analysisFrames[slot].GpuMs = (float)milliseconds;
         _analysisFrames[slot].GpuSamplingMs = (float)samplingMilliseconds;
         _analysisFrames[slot].GpuFinishMs = (float)finishMilliseconds;
+        _analysisFrames[slot].GpuSampleSequence = pipeline.LastTakenGpuSampleSequence;
+        _analysisFrames[slot].GpuSampleAgeMs = 0F;
+        _analysisFrames[slot].GpuSampleFrame = pipeline.LastGpuSampleFrame;
         _analysisFrames[slot].GpuValid = true;
     }
 
@@ -273,6 +364,26 @@ internal sealed partial class ImGuiEditorWindow
         _analysisLive.ViewportWidth = width;
         _analysisLive.ViewportHeight = height;
         _analysisLive.PathTracing = pathTracing;
+        _analysisLive.ViewportWorkgroups = (int)Math.Min(int.MaxValue, pipeline.LastWorkgroupCount);
+        _analysisLive.ViewportSyncReason = pipeline.LastSyncReason;
+        _analysisLive.ViewportSyncBranch = pipeline.LastSyncBranch;
+        _analysisLive.ViewportSyncSourceVersion = pipeline.LastSyncSourceVersion;
+        _analysisLive.ViewportSyncCellDelta = pipeline.LastSyncCellDelta;
+        _analysisLive.PathRoundNextStrip = pipeline.PathRoundNextStrip;
+        _analysisLive.PathRoundTotalStrips = pipeline.PathRoundTotalStrips;
+        _analysisLive.PathRoundStripHeight = pipeline.PathRoundStripHeight;
+        _analysisLive.PathRoundSamplesPerPixel = pipeline.PathRoundSamplesPerPixel;
+        _analysisLive.PathRoundOpen = pipeline.PathRoundOpen;
+        _analysisLive.HistoryClearCount = pipeline.RealtimeHistoryClearCount;
+        _analysisLive.HistorySwapCount = pipeline.RealtimeHistorySwapCount;
+        _analysisLive.HardwareAccelerationBuildMs = (float)pipeline.HardwareAccelerationBuildMs;
+        _analysisLive.HardwareAccelerationBuildIdleMs = (float)pipeline.HardwareAccelerationBuildIdleMs;
+        _analysisLive.SaveMs = (float)pipeline.LastSaveMs;
+        _analysisLive.HardwareShadows = pipeline.HardwareShadowsActive;
+        _analysisLive.DispatchFrameSequence = pipeline.DispatchFrameSequence;
+        _analysisLive.GpuSampleSequence = pipeline.LastGpuSampleSequence;
+        _analysisLive.GpuSampleAgeMs = (float)pipeline.LastGpuSampleAgeMs;
+        _analysisLive.GpuSampleFrame = pipeline.LastGpuSampleFrame;
     }
 
     /// <summary>
@@ -565,14 +676,19 @@ internal sealed partial class ImGuiEditorWindow
         if (!TryGetAnalysisFrame(out var sample)) return;
         var total = Math.Max(sample.CallbackMs, 0.0001F);
         var recentGpu = _pipeline?.LastGpuFrameMs ?? 0D;
+        var recentGpuAge = _pipeline?.LastGpuSampleAgeMs ?? 0D;
         ImGui.SeparatorText($"第 {sample.Serial} 帧");
         ImGui.TextDisabled($"帧间隔 {sample.IntervalMs:0.00} ms  ·  " +
             $"界面回调 {sample.CallbackMs:0.00} ms  ·  " +
             (sample.GpuValid
                 ? $"GPU 计算 {sample.GpuMs:0.00} ms"
                 : recentGpu > 0D
-                    ? $"GPU 最近完成 {recentGpu:0.00} ms（本帧等待回读）"
+                    ? $"GPU 最近样本 {recentGpu:0.00} ms（年龄 {recentGpuAge:0} ms，本帧等待回读）"
                     : "GPU 计算 等待回读或不可用"));
+        if (!string.IsNullOrEmpty(sample.ProjectName) || !string.IsNullOrEmpty(sample.CameraText))
+        {
+            ImGui.TextDisabled($"工程 {sample.ProjectName}  ·  相机 {sample.CameraText}");
+        }
 
         const ImGuiTableFlags flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV |
                                       ImGuiTableFlags.SizingStretchProp;
@@ -625,9 +741,9 @@ internal sealed partial class ImGuiEditorWindow
             sample.ImGuiRenderMs - sample.PresentMs), "回调内的其他固定开销");
         Row("GPU 场景计算", sample.GpuValid ? sample.GpuMs : -1F,
             sample.GpuValid
-                ? "Vulkan 时间戳，异步回读"
+                ? $"Vulkan 时间戳，样本#{sample.GpuSampleSequence}，异步回读"
                 : recentGpu > 0D
-                    ? $"本帧尚未回读，最近完成 {recentGpu:0.00} ms"
+                    ? $"本帧尚未回读，最近样本 {recentGpu:0.00} ms（年龄 {recentGpuAge:0} ms）"
                     : "不可用或尚未回读");
         Row("  路径采样", sample.GpuValid ? sample.GpuSamplingMs : -1F,
             sample.GpuValid ? "求交、弹射与直接光，不含收尾" : "不可用或尚未回读");
@@ -636,6 +752,16 @@ internal sealed partial class ImGuiEditorWindow
 
         ImGui.EndTable();
 
+        ImGui.TextDisabled($"窗口逻辑帧 #{sample.PresentWindowFrame}（记录时滞后 {Math.Max(0, sample.PresentWindowAgeFrames)} 帧）" +
+            (sample.ViewportRendered
+                ? $"  ·  视口派发 {sample.ViewportDispatches} 次，工作组 {sample.ViewportWorkgroups:N0}，条带 {sample.PathRoundNextStrip}/{sample.PathRoundTotalStrips}（高度 {sample.PathRoundStripHeight}，每像素样本 {sample.PathRoundSamplesPerPixel}）"
+                : string.Empty));
+        if (sample.ViewportRendered)
+        {
+            ImGui.TextDisabled($"同步原因 {sample.ViewportSyncReason}（版本 {sample.ViewportSyncSourceVersion}，格数变化 {sample.ViewportSyncCellDelta}，{sample.ViewportSyncBranch}）" +
+                $"  ·  历史清图 {sample.HistoryClearCount} 交换 {sample.HistorySwapCount}  ·  保存 {sample.SaveMs:0.00} ms");
+        }
+
         var scene = _scenePipeline;
         var render = _pipeline;
         if (scene is not null || render is not null)
@@ -643,10 +769,12 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.TextDisabled("最近一次工作集同步（不一定是本帧）：");
             if (scene is not null)
                 ImGui.Text($"场景  构建 {scene.SyncWorksetBuildMs:0.00}  BVH {scene.SyncBvhBuildMs:0.00}  " +
-                    $"打包 {scene.SyncPackMs:0.00}  上传 {scene.SyncUploadMs:0.00} ms");
+                    $"打包 {scene.SyncPackMs:0.00}  上传 {scene.SyncUploadMs:0.00} ms  " +
+                    $"原因 {scene.LastSyncReason}（版本 {scene.LastSyncSourceVersion}，格数变化 {scene.LastSyncCellDelta}，{scene.LastSyncBranch}）");
             if (render is not null)
                 ImGui.Text($"渲染  构建 {render.SyncWorksetBuildMs:0.00}  BVH {render.SyncBvhBuildMs:0.00}  " +
-                    $"打包 {render.SyncPackMs:0.00}  上传 {render.SyncUploadMs:0.00} ms");
+                    $"打包 {render.SyncPackMs:0.00}  上传 {render.SyncUploadMs:0.00} ms  " +
+                    $"原因 {render.LastSyncReason}（版本 {render.LastSyncSourceVersion}，格数变化 {render.LastSyncCellDelta}，{render.LastSyncBranch}）");
         }
     }
 
@@ -666,6 +794,8 @@ internal sealed partial class ImGuiEditorWindow
         var gpuFinishSum = 0D;
         var gpuCount = 0;
         var slowFrames = 0;
+        var slow50Frames = 0;
+        var slow100Frames = 0;
         var buffer = _analysisStatBuffer;
         var offset = count == AnalysisFrameCapacity ? _analysisFrameIndex : 0;
         for (var index = 0; index < count; index++)
@@ -675,6 +805,8 @@ internal sealed partial class ImGuiEditorWindow
             callbackSum += Math.Max(0F, sample.CallbackMs);
             callbackMax = Math.Max(callbackMax, sample.CallbackMs);
             if (sample.IntervalMs > 33.34F) slowFrames++;
+            if (sample.IntervalMs >= 50F) slow50Frames++;
+            if (sample.IntervalMs >= 100F) slow100Frames++;
             if (sample.GpuValid)
             {
                 gpuSum += sample.GpuMs;
@@ -699,8 +831,11 @@ internal sealed partial class ImGuiEditorWindow
             : "GPU 计算  暂无有效时间戳");
         if (gpuCount > 0)
             ImGui.Text($"  ├ 采样  平均 {gpuSamplingSum / gpuCount:0.00} ms  ·  收尾  平均 {gpuFinishSum / gpuCount:0.00} ms");
+        var sampleAge = _pipeline?.LastGpuSampleAgeMs ?? _scenePipeline?.LastGpuSampleAgeMs ?? 0D;
+        if (sampleAge > 0D)
+            ImGui.TextDisabled($"最近GPU样本年龄 {sampleAge:0} ms（静止帧不产生新样本时会持续增长）");
 
-        ImGui.TextDisabled($"超过 33.3 ms 的帧 {slowFrames} 帧  ·  最近一帧 {latest.CallbackMs:0.00} ms");
+        ImGui.TextDisabled($"超过 33.3 ms 的帧 {slowFrames} 帧  ·  超过 50 ms {slow50Frames} 帧  ·  超过 100 ms {slow100Frames} 帧  ·  最近一帧 {latest.CallbackMs:0.00} ms");
     }
 
     private static double ToMiB(double bytes) => bytes / (1024D * 1024D);
@@ -726,7 +861,17 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.Text($"发光面 {pipeline.EmissiveFaceCount:N0}  光源树节点 {pipeline.EmissiveTreeNodeCount:N0}  " +
             $"索引同步 {pipeline.EmissiveSyncMilliseconds:0.00} ms");
         ImGui.Text($"GPU 时间戳  {(pipeline.GpuTimingSupported ? "可用" : "不可用")}  " +
-            $"最近完成 {pipeline.LastGpuFrameMs:0.00} ms（采样 {pipeline.LastGpuSamplingMs:0.00} + 收尾 {pipeline.LastGpuFinishMs:0.00}）");
+            $"最近样本 #{pipeline.LastGpuSampleSequence} 年龄 {pipeline.LastGpuSampleAgeMs:0} ms，" +
+            $"耗时 {pipeline.LastGpuFrameMs:0.00} ms（采样 {pipeline.LastGpuSamplingMs:0.00} + 收尾 {pipeline.LastGpuFinishMs:0.00}）");
+        ImGui.Text($"同步 原因 {pipeline.LastSyncReason}  版本 {pipeline.LastSyncSourceVersion}  " +
+            $"格数变化 {pipeline.LastSyncCellDelta}  分支 {pipeline.LastSyncBranch}  等待计算空闲 {pipeline.WaitForComputeIdleTotalMs:0.0} ms/{pipeline.WaitForComputeIdleCount} 次");
+        ImGui.Text($"硬件加速结构 最新 {pipeline.HardwareAccelerationBuildMs:0.00} ms" +
+            $"（等待 {pipeline.HardwareAccelerationBuildIdleMs:0.00}，几何 {pipeline.HardwareAccelerationBuildGeometryMs:0.00}，" +
+            $"BLAS {pipeline.HardwareAccelerationBuildBlasMs:0.00}，TLAS {pipeline.HardwareAccelerationBuildTlasMs:0.00}，格数 {pipeline.HardwareAccelerationBuildCells:N0}）");
+        ImGui.Text($"路径条带 {pipeline.PathRoundNextStrip}/{pipeline.PathRoundTotalStrips}（高 {pipeline.PathRoundStripHeight}，每像素样本 {pipeline.PathRoundSamplesPerPixel}）" +
+            $"  完成轮 {pipeline.PathRoundCompletedCount}  提交横条 {pipeline.PathStripSubmittedCount}");
+        ImGui.Text($"实时历史 清图 {pipeline.RealtimeHistoryClearCount}  交换 {pipeline.RealtimeHistorySwapCount}  交换等待 {pipeline.RealtimeHistorySwapWaitCount}" +
+            $"  保存 {pipeline.LastSaveKind} 最近 {pipeline.LastSaveMs:0.00} ms（回读 {pipeline.LastSaveReadbackMs:0.00} ms）");
         ImGui.Text($"体素/BVH 缓冲容量 {ToMiB(capacity.VoxelBytes + (double)capacity.BvhBytes):0.0} MiB");
     }
 }
