@@ -51,7 +51,7 @@ public static partial class SceneComponentTypes
     public static void WriteCurveRenderer(ComponentRecord component, CurveRendererComponentData data)
     {
         if (!IsCurveRenderer(component))
-            throw new ArgumentException("组件记录不是曲线渲染器组件", nameof(component));
+            throw new ArgumentException(UiText.Get("组件记录不是曲线渲染器组件"), nameof(component));
         CurveRendererJson.Write(component, data);
     }
 

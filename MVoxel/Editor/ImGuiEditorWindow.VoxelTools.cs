@@ -144,7 +144,7 @@ internal sealed partial class ImGuiEditorWindow
         var nowMs = Environment.TickCount64;
         if (health.State == GpuPipelineState.Failed) return;
         if (health.State == GpuPipelineState.WaitingRetry && nowMs < health.NextRetryAtMs) return;
-        using var initPhase = StartupTimeline.Begin("首帧·创建渲染管线");
+        using var initPhase = StartupTimeline.Begin(UiText.Get("首帧·创建渲染管线"));
         health.BeginAttempt(_gpuState.DeviceGeneration);
         try
         {
@@ -155,7 +155,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         catch (Exception exception)
         {
-            HandleRenderPreviewFailure(exception, "创建渲染管线");
+            HandleRenderPreviewFailure(exception, UiText.Get("创建渲染管线"));
         }
 
         SyncSettingsToggles();
@@ -205,17 +205,17 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_gpuState.DeviceUnrecoverable) return false;
         if (_gpuState.DeviceState == GpuDeviceState.Ready && _vulkan is { IsDeviceLost: true })
-            BeginGpuDeviceRecovery("渲染帧呈现异常");
+            BeginGpuDeviceRecovery(UiText.Get("渲染帧呈现异常"));
         if (_gpuState.DeviceState != GpuDeviceState.Recovering) return false;
         // 新设备已经发布但还在等待真实呈现确认时不重复创建
         if (_vulkan is { IsDeviceLost: false }) return false;
         if (_gpuState.DeviceRecoveryAttempts >= GpuRenderState.MaxDeviceRecoveryAttempts ||
             !_gpuState.BeginRecoveryAttempt(out var attempt))
         {
-            EnterUnrecoverableGpuState("显卡设备丢失，自动重建渲染设备次数已耗尽");
+            EnterUnrecoverableGpuState(UiText.Get("显卡设备丢失，自动重建渲染设备次数已耗尽"));
             return false;
         }
-        _gpuState.SetRecoveryNotice($"显卡设备丢失，正在尝试重建渲染设备（第 {attempt} 次）…");
+        _gpuState.SetRecoveryNotice(UiText.Format($"显卡设备丢失，正在尝试重建渲染设备（第 {attempt} 次）…"));
         MVoxelLog.Warn($"检测到Vulkan设备丢失，重建渲染设备（第 {attempt} 次）");
         VulkanWindowContext? context = null;
         VulkanImGuiRenderer? renderer = null;
@@ -233,7 +233,7 @@ internal sealed partial class ImGuiEditorWindow
             _thumbnailCache = thumbnails;
             _assetBrowser.Thumbnails = thumbnails;
             _gpuState.PublishRecoveredDevice(context.PresentSuccessCount);
-            _gpuState.SetRecoveryNotice("显卡设备已重建，等待首帧呈现确认…");
+            _gpuState.SetRecoveryNotice(UiText.Get("显卡设备已重建，等待首帧呈现确认…"));
             _exportQueueStatus.ResetForDevice();
             context = null;
             renderer = null;
@@ -268,11 +268,11 @@ internal sealed partial class ImGuiEditorWindow
             _imguiRenderer = null;
             _thumbnailCache = null;
             _assetBrowser.Thumbnails = null;
-            _gpuState.SetRecoveryNotice($"渲染设备重建失败（第 {attempt} 次），正在重试…");
+            _gpuState.SetRecoveryNotice(UiText.Format($"渲染设备重建失败（第 {attempt} 次），正在重试…"));
             RefreshGpuCompatibilityFields();
             MVoxelLog.Error($"重建Vulkan渲染设备失败（第 {attempt} 次）", exception);
             if (_gpuState.DeviceRecoveryAttempts >= GpuRenderState.MaxDeviceRecoveryAttempts)
-                EnterUnrecoverableGpuState("显卡设备丢失，自动重建渲染设备次数已耗尽");
+                EnterUnrecoverableGpuState(UiText.Get("显卡设备丢失，自动重建渲染设备次数已耗尽"));
             return false;
         }
     }
@@ -286,10 +286,10 @@ internal sealed partial class ImGuiEditorWindow
         var lines = new List<string>(4);
         if (!string.IsNullOrEmpty(_gpuState.DeviceNotice)) lines.Add(_gpuState.DeviceNotice);
         if (_gpuState.Scene.State is GpuPipelineState.WaitingRetry or GpuPipelineState.Failed)
-            lines.Add("场景显卡预览：" + _gpuState.Scene.Describe(nowMs));
+            lines.Add(UiText.Get("场景显卡预览：") + _gpuState.Scene.Describe(nowMs));
         if (_gpuState.Render.State is GpuPipelineState.WaitingRetry or GpuPipelineState.Failed)
-            lines.Add("渲染显卡预览：" + _gpuState.Render.Describe(nowMs));
-        if (_exportQueueStatus.Paused) lines.Add("导出已暂停：" + _exportQueueStatus.Reason);
+            lines.Add(UiText.Get("渲染显卡预览：") + _gpuState.Render.Describe(nowMs));
+        if (_exportQueueStatus.Paused) lines.Add(UiText.Get("导出已暂停：") + _exportQueueStatus.Reason);
         if (lines.Count == 0) return;
         var viewport = ImGui.GetMainViewport();
         var width = MathF.Min(760F, MathF.Max(320F, viewport.WorkSize.X - 64F));
@@ -312,9 +312,9 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.PopStyleColor();
             if (_exportQueueStatus.Paused)
             {
-                if (ImGui.SmallButton("重试##gpuExportRetry")) RetryPausedExport();
+                if (ImGui.SmallButton(UiText.Get("重试##gpuExportRetry"))) RetryPausedExport();
                 ImGui.SameLine();
-                var cancelLabel = _activeExport is not null ? "取消当前任务##gpuExportCancel" : "取消等待任务##gpuExportCancel";
+                var cancelLabel = _activeExport is not null ? UiText.Get("取消当前任务##gpuExportCancel") : UiText.Get("取消等待任务##gpuExportCancel");
                 if (ImGui.SmallButton(cancelLabel)) CancelPausedExport();
             }
         }
@@ -428,7 +428,7 @@ internal sealed partial class ImGuiEditorWindow
                 }
 
                 report(new BlockingOperationProgress(
-                    $"正在读取对象体素：{Path.GetFileNameWithoutExtension(entry.Key.Path)}（{done}/{totalGroups}）…",
+                    UiText.Format($"正在读取对象体素：{Path.GetFileNameWithoutExtension(entry.Key.Path)}（{done}/{totalGroups}）…"),
                     .22F + .60F * done / totalGroups, true));
             });
         }
@@ -507,7 +507,7 @@ internal sealed partial class ImGuiEditorWindow
     private static VoxelWorld ResolveAssetSegment(ModelLoadKey key, LargeWorldFormat.NativeObjectDocument document)
     {
         var segment = document.Objects.SingleOrDefault(item => string.Equals(item.ObjectId, key.SourceSegment, StringComparison.Ordinal))
-            ?? throw new InvalidDataException($"体素资产对象不存在：{key.SourceSegment}");
+            ?? throw new InvalidDataException(UiText.Format($"体素资产对象不存在：{key.SourceSegment}"));
         return ResolveAssetSegment(key, segment);
     }
 
@@ -527,7 +527,7 @@ internal sealed partial class ImGuiEditorWindow
         Scene.SceneDocument? scene = overrideScene;
         if (scene is null && File.Exists(path))
         {
-            using var scenePhase = StartupTimeline.Begin("预读·读取场景文档");
+            using var scenePhase = StartupTimeline.Begin(UiText.Get("预读·读取场景文档"));
             try { scene = Scene.SceneSerializer.Load(path); }
             catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException) { }
         }
@@ -539,7 +539,7 @@ internal sealed partial class ImGuiEditorWindow
         var proceduralVoxelsUpdated = false;
         if (scene is not null)
         {
-            using var decodePhase = StartupTimeline.Begin("预读·解码体素模型");
+            using var decodePhase = StartupTimeline.Begin(UiText.Get("预读·解码体素模型"));
             originsUpdated = SyncReferencedSegmentOrigins(project, scene, out var originFailed);
             failed |= originFailed;
             var keys = GetObjectModelLoadKeys(project, scene).ToDictionary(item => item.ObjectId, item => item.Key);
@@ -570,7 +570,7 @@ internal sealed partial class ImGuiEditorWindow
                     }
 
                     if (!keys.TryGetValue(item.Id, out var key))
-                        throw new InvalidDataException($"模型资产不存在：{data.Model}");
+                        throw new InvalidDataException(UiText.Format($"模型资产不存在：{data.Model}"));
                     requests.Add(new ModelRequest(item.Id, item.Name, key));
                 }
                 catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
@@ -610,14 +610,14 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
         cancellation.ThrowIfCancellationRequested();
-        report(new BlockingOperationProgress("正在合成可见对象…", .84F, true));
+        report(new BlockingOperationProgress(UiText.Get("正在合成可见对象…"), .84F, true));
         var store = new ObjectVoxelStore();
         store.RestoreReferences(worlds);
         VoxelWorld? composed = null;
         RuntimeMaterialMap? materialMap = null;
         VoxelWorld? viewComposed = null;
         Dictionary<ChunkCoord64, StableId>? viewChunkOwners = null;
-        using (StartupTimeline.Begin("预读·合成世界"))
+        using (StartupTimeline.Begin(UiText.Get("预读·合成世界")))
         {
             // 编辑用世界与场景视图世界都要，两者互不依赖：前者含图层隐藏的对象供编辑，
             // 后者按场景视图的最终语义（全遮罩、编辑可见性、运行时材质重映射）合成。
@@ -641,7 +641,7 @@ internal sealed partial class ImGuiEditorWindow
                 composed = store.Compose(scene, uint.MaxValue, false, cancellation);
                 if (map is not null)
                 {
-                    using var viewPhase = StartupTimeline.Begin("预读·合成视图世界");
+                    using var viewPhase = StartupTimeline.Begin(UiText.Get("预读·合成视图世界"));
                     viewChunkOwners = new Dictionary<ChunkCoord64, StableId>();
                     viewComposed = store.Compose(scene, uint.MaxValue, true, cancellation,
                         (objectId, value) => RemapRuntimeMaterial(map.SlotsByObject, map.Materials, objectId, value),
@@ -650,11 +650,11 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
 
-        report(new BlockingOperationProgress("正在计算场景边界…", .88F, true));
+        report(new BlockingOperationProgress(UiText.Get("正在计算场景边界…"), .88F, true));
         var minimum = default(VoxelCoord64);
         var maximum = default(VoxelCoord64);
         bool hasBounds;
-        using (StartupTimeline.Begin("预读·计算场景边界"))
+        using (StartupTimeline.Begin(UiText.Get("预读·计算场景边界")))
         {
             hasBounds = composed is not null && composed.TryGetBounds(out minimum, out maximum);
         }
@@ -706,7 +706,7 @@ internal sealed partial class ImGuiEditorWindow
     private void LoadWorldForProject(ProjectHandle project,
         PreloadedModels? preload = null)
     {
-        using var loadPhase = StartupTimeline.Begin("打开·装载工作世界");
+        using var loadPhase = StartupTimeline.Begin(UiText.Get("打开·装载工作世界"));
         _voxelHistory.Clear();
         _layerOwnership.Clear();
         _selectedVoxel = null;
@@ -1021,7 +1021,7 @@ internal sealed partial class ImGuiEditorWindow
 
         VoxelWorld composed;
         Dictionary<ChunkCoord64, StableId>? owners;
-        using (StartupTimeline.Begin("组合世界"))
+        using (StartupTimeline.Begin(UiText.Get("组合世界")))
         {
             var composeWatch = System.Diagnostics.Stopwatch.StartNew();
             owners = new Dictionary<ChunkCoord64, StableId>();
@@ -1532,20 +1532,20 @@ internal sealed partial class ImGuiEditorWindow
         var world = GetRenderWorld(uint.MaxValue, sceneVisibility: true);
         if (!TryGetSceneSliceBounds(world, out var min, out var max))
         {
-            ImGui.TextDisabled("场景中没有体素");
+            ImGui.TextDisabled(UiText.Get("场景中没有体素"));
             return;
         }
 
         ImGui.SetNextItemWidth(72F);
-        if (ImGui.Combo("轴##SceneSliceAxis", ref _sceneSliceAxis, "X\0Y\0Z\0", 3)) _sceneSliceWorld = null;
+        if (ImGui.Combo(UiText.Get("轴##SceneSliceAxis"), ref _sceneSliceAxis, "X\0Y\0Z\0", 3)) _sceneSliceWorld = null;
         ImGui.SameLine();
         var keepGreater = _sceneSliceKeepGreater;
-        if (ImGui.Checkbox("保留正侧##SceneSliceSide", ref keepGreater))
+        if (ImGui.Checkbox(UiText.Get("保留正侧##SceneSliceSide"), ref keepGreater))
         {
             _sceneSliceKeepGreater = keepGreater;
             _sceneSliceWorld = null;
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("保留坐标大于或等于切面位置的一侧");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("保留坐标大于或等于切面位置的一侧"));
 
         var minimum = _sceneSliceAxis switch { 0 => min.X, 1 => min.Y, _ => min.Z };
         var maximum = _sceneSliceAxis switch { 0 => max.X, 1 => max.Y, _ => max.Z };
@@ -1554,7 +1554,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_sceneSliceCoordinate < low || _sceneSliceCoordinate > high)
             _sceneSliceCoordinate = (int)Math.Clamp(minimum + (maximum - minimum) / 2, int.MinValue, int.MaxValue);
         ImGui.SetNextItemWidth(Math.Max(120F, ImGui.GetContentRegionAvail().X - 90F));
-        if (low < high && ImGui.SliderInt("切面位置##SceneSlicePosition", ref _sceneSliceCoordinate, low, high))
+        if (low < high && ImGui.SliderInt(UiText.Get("切面位置##SceneSlicePosition"), ref _sceneSliceCoordinate, low, high))
             _sceneSliceWorld = null;
     }
 
@@ -1563,7 +1563,7 @@ internal sealed partial class ImGuiEditorWindow
 
         if (_worldLoadFailed)
         {
-            SetStatus("体素资产未完整加载，已阻止保存覆盖；请修复资产路径或重新打开项目");
+            SetStatus(UiText.Get("体素资产未完整加载，已阻止保存覆盖；请修复资产路径或重新打开项目"));
             return false;
         }
         try
@@ -1583,7 +1583,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            SetStatus($"保存失败：{exception.Message}");
+            SetStatus(UiText.Format($"保存失败：{exception.Message}"));
             return false;
         }
     }
@@ -1627,14 +1627,14 @@ internal sealed partial class ImGuiEditorWindow
         var graph = new Scene.SceneGraph(document);
         var modelObject = document.Objects.FirstOrDefault(item =>
             item.Components.Any(SceneComponentTypes.IsVoxelModel));
-        modelObject ??= graph.Add("体素世界", transform: TransformComponent.FromGrid(GridTransform.Identity));
+        modelObject ??= graph.Add(UiText.Get("体素世界"), transform: TransformComponent.FromGrid(GridTransform.Identity));
         var modelComponent = modelObject.Components.FirstOrDefault(component =>
             SceneComponentTypes.IsVoxelModel(component));
         var data = new
         {
             model = assetRelativePath,
             voxelCount = _world.OccupiedVoxelCount,
-            part = "场景模型",
+            part = UiText.Get("场景模型"),
         };
         if (modelComponent is null)
         {
@@ -1700,7 +1700,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         MarkSceneDocumentDirty();
         LoadObjectVoxelWorlds(_project);
-        SetStatus($"已导入原生v4对象片段：{document.Objects.Count}个对象");
+        SetStatus(UiText.Format($"已导入原生v4对象片段：{document.Objects.Count}个对象"));
     }
 
     private Dictionary<int, MaterialSlotBinding> ImportNativeMaterials(ProjectHandle project, MaterialExchangeMetadata metadata)
@@ -1716,7 +1716,7 @@ internal sealed partial class ImGuiEditorWindow
         foreach (var binding in bindings.OrderBy(item => item.Key))
         {
             if (!metadata.Definitions.TryGetValue(binding.Value, out var source)) continue;
-            var baseName = string.IsNullOrWhiteSpace(source.Name) ? $"导入材质{binding.Key}" : source.Name;
+            var baseName = string.IsNullOrWhiteSpace(source.Name) ? UiText.Format($"导入材质{binding.Key}") : source.Name;
             var fileName = UniqueAssetFileName(directory, baseName, ".material");
             var absolute = Path.Combine(directory, fileName);
             var material = MaterialAsset.Parse(JsonSerializer.Serialize(source));
@@ -1733,13 +1733,13 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_project is null)
         {
-            SetStatus("请先打开项目再打开体素数据");
+            SetStatus(UiText.Get("请先打开项目再打开体素数据"));
             return;
         }
         var absolute = Path.GetFullPath(Path.Combine(_project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!File.Exists(absolute))
         {
-            SetStatus($"体素数据文件不存在：{relativePath}");
+            SetStatus(UiText.Format($"体素数据文件不存在：{relativePath}"));
             return;
         }
 
@@ -1774,7 +1774,7 @@ internal sealed partial class ImGuiEditorWindow
                 LargeWorldFormat.Write(importedPath, _world);
                 AssetMetaStore.EnsureMeta(importedPath);
                 workingRelativePath = "Worlds/" + importedName;
-                SetStatus($"已将外部 {extension} 导入为体素数据：{workingRelativePath}");
+                SetStatus(UiText.Format($"已将外部 {extension} 导入为体素数据：{workingRelativePath}"));
             }
             else
             {
@@ -1808,11 +1808,11 @@ internal sealed partial class ImGuiEditorWindow
             _pipeline?.ResetAccumulation();
             _accumulationSignature = string.Empty;
             FrameCameraOnWorld();
-            SetStatus($"已打开体素数据：{Path.GetFileName(workingRelativePath)}（{_world.OccupiedVoxelCount:N0} 体素）");
+            SetStatus(UiText.Format($"已打开体素数据：{Path.GetFileName(workingRelativePath)}（{_world.OccupiedVoxelCount:N0} 体素）"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
         {
-            SetStatus($"打开体素数据失败：{exception.Message}");
+            SetStatus(UiText.Format($"打开体素数据失败：{exception.Message}"));
         }
     }
 
@@ -1941,7 +1941,7 @@ internal sealed partial class ImGuiEditorWindow
             .Append(',').Append(settings.SceneBackgroundColor.X).Append(',').Append(settings.SceneBackgroundColor.Y)
             .Append(',').Append(settings.SceneBackgroundColor.Z);
         if (_timelinePreviewScene is not null && ReferenceEquals(_sceneDocument, _timelinePreviewScene))
-            buffer.Append("|时间轴预览:").Append(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_timelinePreviewScene));
+            buffer.Append(UiText.Get("|时间轴预览:")).Append(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_timelinePreviewScene));
         if (GetActiveRenderCameraObject() is null)
         {
             buffer.Append("|scene:")
@@ -2082,13 +2082,13 @@ internal sealed partial class ImGuiEditorWindow
         if (sceneHealth.State == GpuPipelineState.Failed) return false;
         if (sceneHealth.State == GpuPipelineState.WaitingRetry && nowMs < sceneHealth.NextRetryAtMs) return false;
         // 失败阶段按当前真正执行到的步骤记录，提交失败不能被误记为工作集准备失败
-        var stage = "编译场景预览管线";
+        var stage = UiText.Get("编译场景预览管线");
         try
         {
             if (_scenePipeline is null)
             {
                 sceneHealth.BeginAttempt(_gpuState.DeviceGeneration);
-                using (StartupTimeline.Begin("首帧·创建预览管线"))
+                using (StartupTimeline.Begin(UiText.Get("首帧·创建预览管线")))
                 {
                     _scenePipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer);
                     // 重建时重传当前材质表，工作集在后续同步中重新上传
@@ -2097,7 +2097,7 @@ internal sealed partial class ImGuiEditorWindow
                 _strokeRegionSignature = 0;
             }
 
-            stage = "准备工作集";
+            stage = UiText.Get("准备工作集");
             var pipeline = _scenePipeline;
             if (pipeline.SyncTotalCells != 0 && _initialSceneWorksetTask is { IsCompleted: true })
             {
@@ -2154,7 +2154,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 _sceneSettleDiagLogged = true;
                 MVoxelLog.Info($"松手窗口实例显示：显示几何={showGeometry}，实例对象={_dragInstanceObjectId}，" +
-                    $"静态世界={_dragInstanceStaticWorld is not null}，对象世界={_dragInstanceObjectWorld is not null}");
+                    UiText.Format($"静态世界={_dragInstanceStaticWorld is not null}，对象世界={_dragInstanceObjectWorld is not null}"));
             }
 
             var settleApplied = TryApplySceneSettle(pipeline, settings.SceneLod);
@@ -2308,17 +2308,17 @@ internal sealed partial class ImGuiEditorWindow
             var performanceMark = PerformanceMark();
             var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             var renderWatch = System.Diagnostics.Stopwatch.StartNew();
-            stage = "提交场景预览";
+            stage = UiText.Get("提交场景预览");
             if (!pipeline.RenderSceneView(settings, frame, width, height))
-                throw new InvalidOperationException("显卡场景预览提交失败");
+                throw new InvalidOperationException(UiText.Get("显卡场景预览提交失败"));
             renderWatch.Stop();
             if (coreWatch.Elapsed.TotalMilliseconds >= 80.0)
             {
                 MVoxelLog.Warn($"场景帧分解：总计 {coreWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
-                    $"取世界 {worldMs:0.0}ms，同步 {syncMs:0.0}ms，" +
-                    $"发光面 {depositsMs - syncMs - worldMs:0.0}ms，" +
-                    $"渲染提交 {renderWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
-                    $"切换完成 {settleApplied}，实例显示 {dragInstance}");
+                    UiText.Format($"取世界 {worldMs:0.0}ms，同步 {syncMs:0.0}ms，") +
+                    UiText.Format($"发光面 {depositsMs - syncMs - worldMs:0.0}ms，") +
+                    UiText.Format($"渲染提交 {renderWatch.Elapsed.TotalMilliseconds:0.0}ms，") +
+                    UiText.Format($"切换完成 {settleApplied}，实例显示 {dragInstance}"));
             }
             StartupTimeline.Mark(StartupTimeline.MilestonePreviewFrame);
             RecordViewportFrame(_sceneViewportPerformance, pipeline, renderWatch.Elapsed.TotalMilliseconds,
@@ -2356,9 +2356,9 @@ internal sealed partial class ImGuiEditorWindow
         var health = _gpuState.Scene;
         var stage = overrideStage ?? health.State switch
         {
-            GpuPipelineState.Compiling => "编译场景预览管线",
-            GpuPipelineState.PreparingWorkset => "准备工作集",
-            _ => "提交场景预览",
+            GpuPipelineState.Compiling => UiText.Get("编译场景预览管线"),
+            GpuPipelineState.PreparingWorkset => UiText.Get("准备工作集"),
+            _ => UiText.Get("提交场景预览"),
         };
         var nowMs = Environment.TickCount64;
         var shouldLog = health.RecordFailure(stage, exception.Message, nowMs, _gpuState.DeviceGeneration);
@@ -2427,7 +2427,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_pipeline is null) InitializeVoxelPipeline();
         if (_pipeline is not { } pipeline) return false;
         // 失败阶段按当前真正执行到的步骤记录，提交失败不能被误记为工作集准备失败
-        var stage = "编译渲染管线";
+        var stage = UiText.Get("编译渲染管线");
         try
         {
             if (pipeline.IsInitializing)
@@ -2438,7 +2438,7 @@ internal sealed partial class ImGuiEditorWindow
             if (pipeline.InitializationError is { } initializationError)
                 throw new InvalidOperationException(initializationError);
             // 编译完成后进入工作集准备与首次上传阶段，失败阶段据此区分
-            stage = "准备工作集";
+            stage = UiText.Get("准备工作集");
             renderHealth.MarkPreparingWorkset(_gpuState.DeviceGeneration);
             pipeline.SetSceneLights(CollectSceneLights(GetActiveRenderCullingMask()));
             var pathFrameWatch = System.Diagnostics.Stopwatch.StartNew();
@@ -2546,7 +2546,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 var relief = previewSettings.CreateNavigationPreview();
                 MVoxelLog.Info($"转视角采样降级：阴影采样 {relief.ShadowSamples}，" +
-                    $"反射遮挡 {relief.GlassReflectionOcclusion:0.00}，反射分段 {relief.GlassReflectionBounces}");
+                    UiText.Format($"反射遮挡 {relief.GlassReflectionOcclusion:0.00}，反射分段 {relief.GlassReflectionBounces}"));
             }
             _navigationWasActive = cameraNavigating;
             // 相机交互也按完整视口像素渲染，不能通过缩小图像再放大换帧率。
@@ -2603,10 +2603,10 @@ internal sealed partial class ImGuiEditorWindow
                 var performanceMark = PerformanceMark();
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                 var renderWatch = System.Diagnostics.Stopwatch.StartNew();
-                stage = "提交渲染预览";
+                stage = UiText.Get("提交渲染预览");
                 if (!pipeline.RenderSceneView(realtimeSettings, realtimeFrame, width, height))
                 {
-                    throw new InvalidOperationException("显卡渲染提交失败");
+                    throw new InvalidOperationException(UiText.Get("显卡渲染提交失败"));
                 }
                 if (_capturePath is not null) _captureRendered = true;
 
@@ -2651,7 +2651,7 @@ internal sealed partial class ImGuiEditorWindow
             // 首帧和路径追踪状态都必须直接驱动当前渲染提交。
             var wantTrace = (firstSubmit || effective.PathTracingEnabled) &&
                             pipeline.AccumulatedSamples < renderSettings.PathMaxAccumulatedSamples;
-            stage = "提交渲染预览";
+            stage = UiText.Get("提交渲染预览");
             if (wantTrace)
             {
                 pipeline.GpuProfilingEnabled = pipeline.GpuTimingSupported;
@@ -2663,7 +2663,7 @@ internal sealed partial class ImGuiEditorWindow
                 var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                 var performanceMark = PerformanceMark();
                 var renderWatch = System.Diagnostics.Stopwatch.StartNew();
-                stage = "提交渲染预览";
+                stage = UiText.Get("提交渲染预览");
                 var submitted = pipeline.RenderPathView(renderSettings, state, width, height);
                 renderWatch.Stop();
                 pathSubmitMs = pathFrameWatch.Elapsed.TotalMilliseconds;
@@ -2675,17 +2675,17 @@ internal sealed partial class ImGuiEditorWindow
                         _pathViewForceSoftware = true;
                         pipeline.HardwareRayTracingPreferred = false;
                         MVoxelLog.Warn($"渲染视图回退软件求交：路径追踪提交失败，" +
-                            $"设备 {_renderSettings.ForceComputePath}，请把本条与前后日志一起反馈");
+                            UiText.Format($"设备 {_renderSettings.ForceComputePath}，请把本条与前后日志一起反馈"));
                         return false;
                     }
-                    throw new InvalidOperationException("显卡路径追踪提交失败");
+                    throw new InvalidOperationException(UiText.Get("显卡路径追踪提交失败"));
                 }
 
                 if (renderWatch.Elapsed.TotalMilliseconds >= 250.0)
                 {
                     MVoxelLog.Warn($"渲染视图单帧偏慢：{renderWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
-                        $"硬件求交 {pipeline.UsingHardwareRayTracing}，累计样本 {pipeline.AccumulatedSamples}，" +
-                        $"尺寸 {width}x{height}");
+                        UiText.Format($"硬件求交 {pipeline.UsingHardwareRayTracing}，累计样本 {pipeline.AccumulatedSamples}，") +
+                        UiText.Format($"尺寸 {width}x{height}"));
                 }
                 if (_capturePath is not null) _captureRendered = true;
 
@@ -2698,7 +2698,7 @@ internal sealed partial class ImGuiEditorWindow
             }
             else if (!pipeline.Present(renderSettings, state, width, height))
             {
-                throw new InvalidOperationException("显卡渲染呈现失败");
+                throw new InvalidOperationException(UiText.Get("显卡渲染呈现失败"));
             }
 
             _lastRenderGpuSubmitMs = nowMs;
@@ -2713,11 +2713,11 @@ internal sealed partial class ImGuiEditorWindow
             if (pathFrameWatch.Elapsed.TotalMilliseconds >= 30.0)
             {
                 MVoxelLog.Info($"渲染视图帧分解：总计 {pathFrameWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
-                    $"同步 {pathSyncMs:0.0}ms，表面数据 {pathDepositMs - pathSyncMs:0.0}ms，" +
-                    $"取景 {pathFrameStateMs - pathDepositMs:0.0}ms，" +
-                    $"提交 {pathSubmitMs - pathFrameStateMs:0.0}ms，" +
-                    $"绘制 {pathFrameWatch.Elapsed.TotalMilliseconds - pathSubmitMs:0.0}ms，" +
-                    $"采样 {pipeline.AccumulatedSamples}");
+                    UiText.Format($"同步 {pathSyncMs:0.0}ms，表面数据 {pathDepositMs - pathSyncMs:0.0}ms，") +
+                    UiText.Format($"取景 {pathFrameStateMs - pathDepositMs:0.0}ms，") +
+                    UiText.Format($"提交 {pathSubmitMs - pathFrameStateMs:0.0}ms，") +
+                    UiText.Format($"绘制 {pathFrameWatch.Elapsed.TotalMilliseconds - pathSubmitMs:0.0}ms，") +
+                    UiText.Format($"采样 {pipeline.AccumulatedSamples}"));
             }
 
             return true;
@@ -2747,9 +2747,9 @@ internal sealed partial class ImGuiEditorWindow
         var health = _gpuState.Render;
         var stage = overrideStage ?? health.State switch
         {
-            GpuPipelineState.Compiling => "编译渲染管线",
-            GpuPipelineState.PreparingWorkset => "准备工作集",
-            _ => "提交渲染预览",
+            GpuPipelineState.Compiling => UiText.Get("编译渲染管线"),
+            GpuPipelineState.PreparingWorkset => UiText.Get("准备工作集"),
+            _ => UiText.Get("提交渲染预览"),
         };
         var shouldLog = health.RecordFailure(stage, exception.Message, Environment.TickCount64, _gpuState.DeviceGeneration);
         DisposeRenderPipeline();
@@ -2923,8 +2923,8 @@ internal sealed partial class ImGuiEditorWindow
                     }
                 }
                 SetStatus(_selectedVoxel is { } picked
-                    ? $"已选择体素 ({picked.Coordinate.X}, {picked.Coordinate.Y}, {picked.Coordinate.Z})"
-                    : "未点中体素");
+                    ? UiText.Format($"已选择体素 ({picked.Coordinate.X}, {picked.Coordinate.Y}, {picked.Coordinate.Z})")
+                    : UiText.Get("未点中体素"));
             }
 
             return;
@@ -3010,10 +3010,10 @@ internal sealed partial class ImGuiEditorWindow
     {
         var tools = new (string Label, EditorTool Tool)[]
         {
-            ("画笔", EditorTool.Draw),
-            ("橡皮擦", EditorTool.Erase),
-            ("换色", EditorTool.Recolor),
-            ("框选填充", EditorTool.Box),
+            (UiText.Get("画笔"), EditorTool.Draw),
+            (UiText.Get("橡皮擦"), EditorTool.Erase),
+            (UiText.Get("换色"), EditorTool.Recolor),
+            (UiText.Get("框选填充"), EditorTool.Box),
         };
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var width = MathF.Max(ImGui.GetFontSize() * 3.1F,
@@ -3131,7 +3131,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (hit is not { } recolorHit)
             {
-                SetStatus(erase ? "未命中可擦除的体素" : "换色需要点中已有方块");
+                SetStatus(erase ? UiText.Get("未命中可擦除的体素") : UiText.Get("换色需要点中已有方块"));
                 _brushPreview = null;
                 return true;
             }
@@ -3153,14 +3153,14 @@ internal sealed partial class ImGuiEditorWindow
                 return true;
             }
 
-            SetStatus("射线未命中模型或网格平面，请调整视角后绘制");
+            SetStatus(UiText.Get("射线未命中模型或网格平面，请调整视角后绘制"));
             _brushPreview = null;
             return true;
         }
 
         if (hit is null)
         {
-            if (erase) SetStatus("未命中可擦除的体素");
+            if (erase) SetStatus(UiText.Get("未命中可擦除的体素"));
 
             _brushPreview = null;
             return true;
@@ -3496,7 +3496,7 @@ internal sealed partial class ImGuiEditorWindow
     private void CommitStroke(IReadOnlyList<VoxelCoord64> cells, bool erase, StableId? targetId)
     {
         if (cells.Count == 0) return;
-        CommitCells(erase ? "擦除体素" : "绘制体素", cells, CurrentBrushValue(erase), targetId);
+        CommitCells(erase ? UiText.Get("擦除体素") : UiText.Get("绘制体素"), cells, CurrentBrushValue(erase), targetId);
     }
 
     /// <summary>
@@ -3523,10 +3523,10 @@ internal sealed partial class ImGuiEditorWindow
         if (cells.Count == 0) return;
         if (_project is null)
         {
-            SetStatus("请先新建或打开项目");
+            SetStatus(UiText.Get("请先新建或打开项目"));
             return;
         }
-        if (_voxelEditTargetId is null) { SetStatus("请先在模型组件中进入绘制模式"); return; }
+        if (_voxelEditTargetId is null) { SetStatus(UiText.Get("请先在模型组件中进入绘制模式")); return; }
         var primaryId = GetVoxelWorldObject()?.Id;
         var objects = _sceneDocument?.Objects ?? [];
         targetId ??= ResolveVoxelEditTarget(null);
@@ -3535,7 +3535,7 @@ internal sealed partial class ImGuiEditorWindow
             !IsSceneObjectAncestorsVisible(target, objects.ToDictionary(item => item.Id)) ||
             !target.Components.Any(component => SceneComponentTypes.IsVoxelModel(component) && component.Enabled))
         {
-            SetStatus("编辑目标不可见或模型组件未启用；请显示目标对象及其图层后再编辑");
+            SetStatus(UiText.Get("编辑目标不可见或模型组件未启用；请显示目标对象及其图层后再编辑"));
             return;
         }
         // 缩放状态下继续雕刻时，先把当前尺寸定为新的 1x 基准，
@@ -3545,11 +3545,11 @@ internal sealed partial class ImGuiEditorWindow
             ObjectEditCallback(target.Id, changedCells: cells));
         if (command.ChangedCellCount == 0)
         {
-            SetStatus("此操作没有改变方块，撤销历史保持不变");
+            SetStatus(UiText.Get("此操作没有改变方块，撤销历史保持不变"));
             return;
         }
         _voxelHistory.Execute(command);
-        SetStatus($"{name} · {target.Name} · {command.ChangedCellCount:N0} 格（可撤销）");
+        SetStatus(UiText.Format($"{name} · {target.Name} · {command.ChangedCellCount:N0} 格（可撤销）"));
 
         _pipeline?.ResetAccumulation();
         MarkSceneDocumentDirty();
@@ -3562,13 +3562,13 @@ internal sealed partial class ImGuiEditorWindow
         _sceneDocument ??= new SceneDocument { Name = "主场景" };
         var sceneDocument = _sceneDocument;
         var firstModel = GetVoxelWorldObject() is null;
-        var name = "体素模型";
+        var name = UiText.Get("体素模型");
         for (var suffix = 2; sceneDocument.Objects.Any(item => item.Name == name); suffix++)
-            name = $"体素模型 {suffix}";
+            name = UiText.Format($"体素模型 {suffix}");
         var model = new SceneGraph(sceneDocument).Add(name,
             transform: TransformComponent.FromGrid(GridTransform.Identity));
         var relative = firstModel ? "Assets/Worlds/主世界.mvmodel" : $"Assets/Worlds/模型_{model.Id}.mvmodel";
-        model.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, 0, "手动创建", name));
+        model.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, 0, UiText.Get("手动创建"), name));
         _objectVoxels.GetOrCreate(model.Id);
         if (!firstModel) _layerOwnership[model.Id] = new HashSet<VoxelCoord64>();
         _selectedSceneObjectId = model.Id;
@@ -3577,7 +3577,7 @@ internal sealed partial class ImGuiEditorWindow
         _voxelEditTargetId = null;
         _showModelingTools = true;
         MarkSceneDocumentDirty();
-        SetStatus($"已创建 {name}，可在网格上绘制；Ctrl+S 保存项目");
+        SetStatus(UiText.Format($"已创建 {name}，可在网格上绘制；Ctrl+S 保存项目"));
     }
 
     /// <summary>
@@ -3594,7 +3594,7 @@ internal sealed partial class ImGuiEditorWindow
             _toolDragTargetId = null;
             _toolDragForceLine = false;
             _brushPreview = null;
-            SetStatus("已取消绘制");
+            SetStatus(UiText.Get("已取消绘制"));
             return true;
         }
         var destroy = ResolveBrushErase(_activeTool, leftAction, ImGuiMouseButton.Left, IsShiftPressed());
@@ -3669,8 +3669,8 @@ internal sealed partial class ImGuiEditorWindow
                 ? VoxelEditingTools.LineCells(anchor, to)
                 : VoxelEditingTools.BoxCells(anchor, to, hollow: _activeTool == EditorTool.Box && _hollowBox);
             CommitCells(lineShape
-                ? (_toolDragErase ? "擦除直线" : "绘制直线")
-                : (_toolDragErase ? "擦除长方体" : "绘制长方体"), cells, CurrentBrushValue(_toolDragErase),
+                ? (_toolDragErase ? UiText.Get("擦除直线") : UiText.Get("绘制直线"))
+                : (_toolDragErase ? UiText.Get("擦除长方体") : UiText.Get("绘制长方体")), cells, CurrentBrushValue(_toolDragErase),
                 _toolDragTargetId);
             _toolDragAnchor = null;
             _toolDragCurrent = null;
@@ -3720,7 +3720,7 @@ internal sealed partial class ImGuiEditorWindow
         var hit = PickVoxel(mouse, origin, size, camera);
         if (hit is null)
         {
-            SetStatus("填充需要点中已有体素");
+            SetStatus(UiText.Get("填充需要点中已有体素"));
             return true;
         }
 
@@ -3733,11 +3733,11 @@ internal sealed partial class ImGuiEditorWindow
             _pendingFloodValue = value;
             _pendingFloodTargetId = targetId;
             _pendingFloodOpen = true;
-            SetStatus($"填充区域达到 {MaximumFloodCells:N0} 格上限，等待二次确认");
+            SetStatus(UiText.Format($"填充区域达到 {MaximumFloodCells:N0} 格上限，等待二次确认"));
             return true;
         }
 
-        CommitCells(destroy ? "擦除填充" : "洪水填充", cells, value, targetId);
+        CommitCells(destroy ? UiText.Get("擦除填充") : UiText.Get("洪水填充"), cells, value, targetId);
         return true;
     }
 
@@ -3764,7 +3764,7 @@ internal sealed partial class ImGuiEditorWindow
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             MVoxelLog.Error("材质表加载失败", exception);
-            SetStatus($"材质表加载失败：{exception.Message}");
+            SetStatus(UiText.Format($"材质表加载失败：{exception.Message}"));
         }
     }
 
@@ -3792,76 +3792,76 @@ internal sealed partial class ImGuiEditorWindow
             }
             catch (Exception exception) when (exception is IOException or System.Text.Json.JsonException or InvalidDataException)
             {
-                SetStatus($"材质文件读取失败：{exception.Message}");
+                SetStatus(UiText.Format($"材质文件读取失败：{exception.Message}"));
                 return true;
             }
         }
 
         var material = _editingMaterial!;
         ImGui.PushID(path);
-        ImGui.Text("材质");
+        ImGui.Text(UiText.Get("材质"));
         ImGui.Separator();
         ImGui.TextWrapped(Path.GetFileName(path));
         var name = material.Name;
-        if (ImGui.InputText("名称", ref name, 48, ImGuiInputTextFlags.AutoSelectAll)) material.Name = name;
+        if (ImGui.InputText(UiText.Get("名称"), ref name, 48, ImGuiInputTextFlags.AutoSelectAll)) material.Name = name;
 
-        DrawFollowableSlider("粗糙度", "粗糙度##mat", 0.01F, 1F, material.Roughness, value => material.Roughness = value);
-        DrawFollowableSlider("金属度", "金属度##mat", 0F, 1F, material.Metallic, value => material.Metallic = value);
-        DrawFollowableSlider("发光倍率", "发光倍率##mat", 0F, 32F, material.EmissiveScale, value => material.EmissiveScale = value);
+        DrawFollowableSlider(UiText.Get("粗糙度"), UiText.Get("粗糙度##mat"), 0.01F, 1F, material.Roughness, value => material.Roughness = value);
+        DrawFollowableSlider(UiText.Get("金属度"), UiText.Get("金属度##mat"), 0F, 1F, material.Metallic, value => material.Metallic = value);
+        DrawFollowableSlider(UiText.Get("发光倍率"), UiText.Get("发光倍率##mat"), 0F, 32F, material.EmissiveScale, value => material.EmissiveScale = value);
         var useVoxelOpacity = material.Opacity is null;
-        if (ImGui.Checkbox("不透明度跟随体素 Alpha", ref useVoxelOpacity))
+        if (ImGui.Checkbox(UiText.Get("不透明度跟随体素 Alpha"), ref useVoxelOpacity))
             material.Opacity = useVoxelOpacity ? null : 0.25F;
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("跟随体素 Alpha，0 更清澈、1 吸收更强；需保存材质生效");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("跟随体素 Alpha，0 更清澈、1 吸收更强；需保存材质生效"));
         if (!useVoxelOpacity)
         {
             var opacity = material.Opacity ?? 0.25F;
-            SetSettingsSliderWidth("不透明度##mat");
-            if (ImGui.SliderFloat("不透明度##mat", ref opacity, 0F, 1F, "%.2f")) material.Opacity = opacity;
+            SetSettingsSliderWidth(UiText.Get("不透明度##mat"));
+            if (ImGui.SliderFloat(UiText.Get("不透明度##mat"), ref opacity, 0F, 1F, "%.2f")) material.Opacity = opacity;
         }
-        DrawFollowableSlider("体积散射", "体积散射##mat", 0F, 1F, material.VolumeScattering, value => material.VolumeScattering = value);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("介质内部雾状亮度，默认 0.15；清澈玻璃接近 0");
-        DrawFollowableSlider("雾化密度", "雾化密度##mat", 0F, 8F, material.HazeDensity, value => material.HazeDensity = value);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("额外消光，0 无雾化，数值越大越浓，默认 0");
+        DrawFollowableSlider(UiText.Get("体积散射"), UiText.Get("体积散射##mat"), 0F, 1F, material.VolumeScattering, value => material.VolumeScattering = value);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("介质内部雾状亮度，默认 0.15；清澈玻璃接近 0"));
+        DrawFollowableSlider(UiText.Get("雾化密度"), UiText.Get("雾化密度##mat"), 0F, 8F, material.HazeDensity, value => material.HazeDensity = value);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("额外消光，0 无雾化，数值越大越浓，默认 0"));
         var scatterBase = material.ScatteringColor ?? new Rgba32(255, 255, 255);
         var scatterColor = new System.Numerics.Vector3(scatterBase.R / 255F, scatterBase.G / 255F, scatterBase.B / 255F);
         var followScatter = material.ScatteringColor is null;
-        if (ImGui.Checkbox("散射色跟随体素基础色", ref followScatter))
+        if (ImGui.Checkbox(UiText.Get("散射色跟随体素基础色"), ref followScatter))
             material.ScatteringColor = followScatter ? null : scatterBase;
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("雾体受光后的颜色，需配合体积散射与雾化密度才明显");
-        if (!followScatter && ImGui.ColorEdit3("散射色", ref scatterColor))
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("雾体受光后的颜色，需配合体积散射与雾化密度才明显"));
+        if (!followScatter && ImGui.ColorEdit3(UiText.Get("散射色"), ref scatterColor))
             material.ScatteringColor = new Rgba32(
                 (byte)Math.Round(Math.Clamp(scatterColor.X, 0F, 1F) * 255F),
                 (byte)Math.Round(Math.Clamp(scatterColor.Y, 0F, 1F) * 255F),
                 (byte)Math.Round(Math.Clamp(scatterColor.Z, 0F, 1F) * 255F));
-        DrawFollowableSlider("吸收步长", "吸收步长##mat", 0F, 8F, material.AbsorptionStep, value => material.AbsorptionStep = value);
-        DrawFollowableSlider("折射率", "折射率##mat", 1F, 2.5F, material.Ior, value => material.Ior = value);
+        DrawFollowableSlider(UiText.Get("吸收步长"), UiText.Get("吸收步长##mat"), 0F, 8F, material.AbsorptionStep, value => material.AbsorptionStep = value);
+        DrawFollowableSlider(UiText.Get("折射率"), UiText.Get("折射率##mat"), 1F, 2.5F, material.Ior, value => material.Ior = value);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("1 表示不偏折；水约 1.33，玻璃约 1.5，钻石约 2.4");
-        DrawFollowableSlider("镜面强度", "镜面强度##mat", 0F, 1F, material.Specular, value => material.Specular = value);
+            ImGui.SetTooltip(UiText.Get("1 表示不偏折；水约 1.33，玻璃约 1.5，钻石约 2.4"));
+        DrawFollowableSlider(UiText.Get("镜面强度"), UiText.Get("镜面强度##mat"), 0F, 1F, material.Specular, value => material.Specular = value);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("菲涅尔 F0 倍率，0 为哑光，1 为标准值");
+            ImGui.SetTooltip(UiText.Get("菲涅尔 F0 倍率，0 为哑光，1 为标准值"));
 
         var absorption = material.AbsorptionColor ?? new Rgba32(0, 0, 0);
         var absorptionColor = new System.Numerics.Vector3(absorption.R / 255F, absorption.G / 255F, absorption.B / 255F);
         var followAbsorption = material.AbsorptionColor is null;
-        if (ImGui.Checkbox("吸收色跟随体素基础色", ref followAbsorption))
+        if (ImGui.Checkbox(UiText.Get("吸收色跟随体素基础色"), ref followAbsorption))
             material.AbsorptionColor = followAbsorption ? null : absorption;
-        if (!followAbsorption && ImGui.ColorEdit3("吸收色", ref absorptionColor))
+        if (!followAbsorption && ImGui.ColorEdit3(UiText.Get("吸收色"), ref absorptionColor))
             material.AbsorptionColor = new Rgba32(
                 (byte)Math.Round(Math.Clamp(absorptionColor.X, 0F, 1F) * 255F),
                 (byte)Math.Round(Math.Clamp(absorptionColor.Y, 0F, 1F) * 255F),
                 (byte)Math.Round(Math.Clamp(absorptionColor.Z, 0F, 1F) * 255F));
 
-        ImGui.TextDisabled("当前场景引用");
+        ImGui.TextDisabled(UiText.Get("当前场景引用"));
         if (_sceneDocument is null)
         {
-            ImGui.TextDisabled("未打开场景");
+            ImGui.TextDisabled(UiText.Get("未打开场景"));
         }
         else
         {
             var relativeMaterialPath = Path.GetRelativePath(_project!.AssetsPath, path).Replace('\\', '/');
             var references = AssetReferences.FindReferencingObjects(_sceneDocument, relativeMaterialPath);
-            if (references.Count == 0) ImGui.TextDisabled("当前场景没有引用");
+            if (references.Count == 0) ImGui.TextDisabled(UiText.Get("当前场景没有引用"));
             foreach (var reference in references)
             {
                 ImGui.PushID(reference.Id.ToString());
@@ -3872,27 +3872,27 @@ internal sealed partial class ImGuiEditorWindow
                     FocusHierarchyObject(reference);
                 }
                 ImGui.SameLine();
-                ImGui.TextDisabled("模型组件");
+                ImGui.TextDisabled(UiText.Get("模型组件"));
                 ImGui.PopID();
             }
         }
         ImGui.Spacing();
-        if (ImGui.Button("保存材质", UiScale.Size(120F, 30F)))
+        if (UiScale.Button(UiText.Get("保存材质"), 120F, 30F))
         {
             try
             {
                 material.Save(path);
                 ReloadMaterialTable();
-                SetStatus($"材质已保存并生效：{material.Name}");
+                SetStatus(UiText.Format($"材质已保存并生效：{material.Name}"));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                SetStatus($"材质保存失败：{exception.Message}");
+                SetStatus(UiText.Format($"材质保存失败：{exception.Message}"));
             }
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("重新读取"))
+        if (ImGui.Button(UiText.Get("重新读取")))
         {
             _editingMaterial = null;
             _editingMaterialPath = string.Empty;
@@ -3914,31 +3914,31 @@ internal sealed partial class ImGuiEditorWindow
         var path = Path.GetFullPath(Path.Combine(_project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!File.Exists(path)) return false;
 
-        ImGui.Text("环境贴图");
+        ImGui.Text(UiText.Get("环境贴图"));
         ImGui.Separator();
         ImGui.TextWrapped(Path.GetFileName(path));
-        ImGui.TextDisabled($"格式  {Path.GetExtension(path).ToUpperInvariant()[1..]}    大小  {new FileInfo(path).Length / 1024F:0.0} KB");
-        if (ImGui.Button("设为环境贴图", UiScale.Size(150F, 30F)))
+        ImGui.TextDisabled(UiText.Format($"格式  {Path.GetExtension(path).ToUpperInvariant()[1..]}    大小  {new FileInfo(path).Length / 1024F:0.0} KB"));
+        if (UiScale.Button(UiText.Get("设为环境贴图"), 150F, 30F))
         {
             try
             {
                 var pixels = Voxels.RadianceImage.Decode(path, out var envWidth, out var envHeight);
                 _historyEnvironment = new HistoryEnvironment(pixels, envWidth, envHeight);
                 _pipeline?.SetEnvironment(pixels, envWidth, envHeight);
-                SetStatus($"环境贴图已生效：{envWidth}×{envHeight}");
+                SetStatus(UiText.Format($"环境贴图已生效：{envWidth}×{envHeight}"));
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
-                SetStatus($"环境贴图加载失败：{exception.Message}");
+                SetStatus(UiText.Format($"环境贴图加载失败：{exception.Message}"));
             }
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("清除环境贴图", UiScale.Size(120F, 30F)))
+        if (UiScale.Button(UiText.Get("清除环境贴图"), 120F, 30F))
         {
             _historyEnvironment = new HistoryEnvironment([], 0, 0);
             _pipeline?.SetEnvironment([], 0, 0);
-            SetStatus("已恢复程序化天空");
+            SetStatus(UiText.Get("已恢复程序化天空"));
         }
 
         return true;
@@ -3951,7 +3951,7 @@ internal sealed partial class ImGuiEditorWindow
         float? current, Action<float> apply)
     {
         var follow = current is null;
-        if (ImGui.Checkbox(followLabel + "跟随全局##follow", ref follow))
+        if (ImGui.Checkbox(followLabel + UiText.Get("跟随全局##follow"), ref follow))
         {
             if (!follow) apply(Math.Clamp(current ?? (minimum + maximum) * 0.5F, minimum, maximum));
             else apply(float.NaN);
@@ -4065,7 +4065,7 @@ internal sealed partial class ImGuiEditorWindow
         EndSceneMouseCapture();
         EndEditorHistory(force: true);
         var command = forward ? _voxelHistory.PeekRedo() : _voxelHistory.PeekUndo();
-        if (command is null) { SetStatus(forward ? "没有可重做的操作" : "没有可撤销的操作"); return false; }
+        if (command is null) { SetStatus(forward ? UiText.Get("没有可重做的操作") : UiText.Get("没有可撤销的操作")); return false; }
         if (command is IHistoryWarning warning && warning.GetWarning(forward) is { } message)
         {
             _historyConfirmation = (command, forward, message);
@@ -4082,17 +4082,17 @@ internal sealed partial class ImGuiEditorWindow
     private bool ExecuteHistory(IEditorCommand command, bool forward)
     {
         if (!ReferenceEquals(command, forward ? _voxelHistory.PeekRedo() : _voxelHistory.PeekUndo()))
-        { SetStatus("历史已变化，请重新选择操作"); return false; }
+        { SetStatus(UiText.Get("历史已变化，请重新选择操作")); return false; }
         try
         {
             if (!(forward ? _voxelHistory.Redo() : _voxelHistory.Undo())) return false;
-            SetStatus($"已{(forward ? "重做" : "撤销")}：{command.Name}（剩余 {(forward ? _voxelHistory.RedoCount : _voxelHistory.UndoCount)} 步）");
+            SetStatus(UiText.Format($"已{(forward ? UiText.Get("重做") : UiText.Get("撤销"))}：{command.Name}（剩余 {(forward ? _voxelHistory.RedoCount : _voxelHistory.UndoCount)} 步）"));
             return true;
         }
         catch (Exception exception)
         {
             MVoxelLog.Error("撤销/重做失败，历史记录已保留", exception);
-            SetStatus($"操作未完成，历史记录已保留：{exception.Message}");
+            SetStatus(UiText.Format($"操作未完成，历史记录已保留：{exception.Message}"));
             return false;
         }
     }
@@ -4256,31 +4256,31 @@ internal sealed partial class ImGuiEditorWindow
         if (_pendingFloodCells is null) return;
         if (_pendingFloodOpen)
         {
-            ImGui.OpenPopup("洪水填充达到上限##flood_confirm");
+            ImGui.OpenPopup(UiText.Get("洪水填充达到上限##flood_confirm"));
             _pendingFloodOpen = false;
         }
 
         var cellCount = _pendingFloodCells.Count;
         ImGui.SetNextWindowSize(new Vector2(420F, 0F));
-        if (CenteredModal.Begin("洪水填充达到上限##flood_confirm", ref _pendingFloodOpen,
+        if (CenteredModal.Begin(UiText.Get("洪水填充达到上限##flood_confirm"), ref _pendingFloodOpen,
                 ImGuiWindowFlags.AlwaysAutoResize))
         {
-            ImGui.Text($"填充区域达到 {MaximumFloodCells:N0} 格安全上限，结果已被截断。");
-            ImGui.Text($"已收集 {cellCount:N0} 格，是否应用截断结果？");
-            if (ImGui.Button("应用截断结果"))
+            ImGui.Text(UiText.Format($"填充区域达到 {MaximumFloodCells:N0} 格安全上限，结果已被截断。"));
+            ImGui.Text(UiText.Format($"已收集 {cellCount:N0} 格，是否应用截断结果？"));
+            if (ImGui.Button(UiText.Get("应用截断结果")))
             {
-                CommitCells("洪水填充（截断）", _pendingFloodCells, _pendingFloodValue, _pendingFloodTargetId);
+                CommitCells(UiText.Get("洪水填充（截断）"), _pendingFloodCells, _pendingFloodValue, _pendingFloodTargetId);
                 _pendingFloodCells = null;
                 _pendingFloodTargetId = null;
                 ImGui.CloseCurrentPopup();
             }
 
             ImGui.SameLine();
-            if (ImGui.Button("取消"))
+            if (ImGui.Button(UiText.Get("取消")))
             {
                 _pendingFloodCells = null;
                 _pendingFloodTargetId = null;
-                SetStatus("已取消本次填充，未改动任何体素");
+                SetStatus(UiText.Get("已取消本次填充，未改动任何体素"));
                 ImGui.CloseCurrentPopup();
             }
 
@@ -4306,14 +4306,14 @@ internal sealed partial class ImGuiEditorWindow
                 _sampledBrushColor = null;
                 var picked = _palette[index];
                 _brushEmissive = false;
-                SetStatus($"画笔颜色 #{index} · RGB({picked.R},{picked.G},{picked.B}) · A{picked.A}");
+                SetStatus(UiText.Format($"画笔颜色 #{index} · RGB({picked.R},{picked.G},{picked.B}) · A{picked.A}"));
             }
 
             ImGui.PopID();
             if (ImGui.IsItemHovered())
             {
                 var swatch = _palette[index];
-                ImGui.SetTooltip($"颜色 {index} · RGB({swatch.R}, {swatch.G}, {swatch.B}) · A {swatch.A}");
+                ImGui.SetTooltip(UiText.Format($"颜色 {index} · RGB({swatch.R}, {swatch.G}, {swatch.B}) · A {swatch.A}"));
             }
             var position = ImGui.GetItemRectMin();
             var color = _palette[index];
@@ -4347,13 +4347,13 @@ internal sealed partial class ImGuiEditorWindow
         if (_pipeline is not { IsAvailable: true })
         {
             var message = _pipeline?.GpuWorksetUploaded == true
-                ? "显卡体素工作集已上传，显卡绘制管线仍在初始化，当前使用 CPU 预览。"
-                : "显卡体素工作集尚未上传，当前使用 CPU 预览。";
+                ? UiText.Get("显卡体素工作集已上传，显卡绘制管线仍在初始化，当前使用 CPU 预览。")
+                : UiText.Get("显卡体素工作集尚未上传，当前使用 CPU 预览。");
             ImGui.TextColored(ToColor(EditorPalette.Error), message);
             if (!string.IsNullOrEmpty(_pipelineStatus)) ImGui.TextWrapped(_pipelineStatus);
         }
 
-        if (ImGui.Button("恢复默认参数", UiScale.Size(138F, 30F)))
+        if (UiScale.Button(UiText.Get("恢复默认参数"), 138F, 30F))
         {
             var defaults = new RenderSettings();
             if (_project is null)
@@ -4370,23 +4370,23 @@ internal sealed partial class ImGuiEditorWindow
             SyncSettingsToggles(settings);
             _pipeline?.ResetAccumulation();
             _accumulationSignature = string.Empty;
-            SetStatus("已恢复默认渲染参数");
+            SetStatus(UiText.Get("已恢复默认渲染参数"));
         }
 
         // 视口性能只有一项，做成顶部常驻开关，避免单独占一个只剩一行的折叠分组
         ImGui.SameLine();
-        Toggle("自动性能优化", ref _settingsToggleAutoPerformance,
+        Toggle(UiText.Get("自动性能优化"), ref _settingsToggleAutoPerformance,
             value => settings.AutoPerformanceScaling = value);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("仅限制大型场景视口的实时 AO 与阴影采样，不降低分辨率或导出质量");
+            ImGui.SetTooltip(UiText.Get("仅限制大型场景视口的实时 AO 与阴影采样，不降低分辨率或导出质量"));
 
-        DrawRenderSettingsAccordion("lighting", "光照与阴影", () => DrawLightingSection(settings));
-        DrawRenderSettingsAccordion("palette", "基础色与色相", () => DrawPaletteSection(settings));
-        DrawRenderSettingsAccordion("color", "色彩输出", () => DrawPostSection(settings));
-        DrawRenderSettingsAccordion("path", "路径追踪", () => DrawPathTraceSection(settings));
-        DrawRenderSettingsAccordion("material", "全局材质", () => DrawGlobalMaterialSection(settings));
-        DrawRenderSettingsAccordion("camera", "相机", () => DrawCameraSection(settings));
-        DrawRenderSettingsAccordion("lod", "距离 LOD", () => DrawLodSection(
+        DrawRenderSettingsAccordion("lighting", UiText.Get("光照与阴影"), () => DrawLightingSection(settings));
+        DrawRenderSettingsAccordion("palette", UiText.Get("基础色与色相"), () => DrawPaletteSection(settings));
+        DrawRenderSettingsAccordion("color", UiText.Get("色彩输出"), () => DrawPostSection(settings));
+        DrawRenderSettingsAccordion("path", UiText.Get("路径追踪"), () => DrawPathTraceSection(settings));
+        DrawRenderSettingsAccordion("material", UiText.Get("全局材质"), () => DrawGlobalMaterialSection(settings));
+        DrawRenderSettingsAccordion("camera", UiText.Get("相机"), () => DrawCameraSection(settings));
+        DrawRenderSettingsAccordion("lod", UiText.Get("距离 LOD"), () => DrawLodSection(
             (_project is null ? _editorSettings.SceneRenderSettings : _projectSettings.SceneRenderSettings).SceneLod,
             settings.RenderLod));
         // 所有分组绘制完才清空定位请求，保证“独占展开”对同一次绘制里的每个分组都生效
@@ -4447,100 +4447,100 @@ internal sealed partial class ImGuiEditorWindow
 
     private void DrawLightingSection(RenderSettings settings)
     {
-        ImGui.SeparatorText("太阳与阴影");
-        if (ImGui.Checkbox("太阳平行光", ref settings.SunEnabled) && ReferenceEquals(settings, _renderSettings))
+        ImGui.SeparatorText(UiText.Get("太阳与阴影"));
+        if (ImGui.Checkbox(UiText.Get("太阳平行光"), ref settings.SunEnabled) && ReferenceEquals(settings, _renderSettings))
             _settingsToggleSun = settings.SunEnabled;
-        ImGui.Checkbox("强制使用 Compute 路径", ref settings.ForceComputePath);
+        ImGui.Checkbox(UiText.Get("强制使用 Compute 路径"), ref settings.ForceComputePath);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("忽略硬件光追，强制走 Compute 路径；切换后需重建渲染设备");
-        SliderFloat("方位角##sun", ref settings.SunAzimuthDegrees, 0F, 360F, "%.0f°");
-        SliderFloat("仰角##sun", ref settings.SunElevationDegrees, 2F, 90F, "%.0f°");
-        SliderFloat("强度##sun", ref settings.SunIntensity, 0F, 6F, "%.2f");
-        DrawColorSlider("颜色##sun", ref settings.SunColor);
-        SliderFloat("阴影柔和度（半影锥）##sun", ref settings.ShadowSoftness, 0F, 0.3F, "%.3f");
+            ImGui.SetTooltip(UiText.Get("忽略硬件光追，强制走 Compute 路径；切换后需重建渲染设备"));
+        SliderFloat(UiText.Get("方位角##sun"), ref settings.SunAzimuthDegrees, 0F, 360F, "%.0f°");
+        SliderFloat(UiText.Get("仰角##sun"), ref settings.SunElevationDegrees, 2F, 90F, "%.0f°");
+        SliderFloat(UiText.Get("强度##sun"), ref settings.SunIntensity, 0F, 6F, "%.2f");
+        DrawColorSlider(UiText.Get("颜色##sun"), ref settings.SunColor);
+        SliderFloat(UiText.Get("阴影柔和度（半影锥）##sun"), ref settings.ShadowSoftness, 0F, 0.3F, "%.3f");
         int sunMethod = (int)settings.SunShadowMethod;
-        if (ImGui.Combo("太阳阴影方案", ref sunMethod, "出片优先：渐进采样\0实时平衡：半影重建\0稳定预览：PCSS 阴影贴图\0"))
+        if (ImGui.Combo(UiText.Get("太阳阴影方案"), ref sunMethod, UiText.Get("出片优先：渐进采样\0实时平衡：半影重建\0稳定预览：PCSS 阴影贴图\0")))
             settings.SunShadowMethod = (SunShadowMethod)sunMethod;
         if (ImGui.IsItemHovered())
         {
-            string description = "实时与路径追踪共用；PCSS 使用缓存太阳深度图，细节受贴图精度限制";
+            string description = UiText.Get("实时与路径追踪共用；PCSS 使用缓存太阳深度图，细节受贴图精度限制");
             if (ReferenceEquals(settings, _renderSettings) && _pipeline?.SunShadowFallbackReason is { Length: > 0 } reason)
                 description += "\n" + reason;
             ImGui.SetTooltip(description);
         }
-        SliderInt("太阳阴影质量##sun", ref settings.ShadowSamples, 1, 8);
+        SliderInt(UiText.Get("太阳阴影质量##sun"), ref settings.ShadowSamples, 1, 8);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("太阳采样或 PCSS 搜索过滤数量，越高越细，GPU 开销也越大");
+            ImGui.SetTooltip(UiText.Get("太阳采样或 PCSS 搜索过滤数量，越高越细，GPU 开销也越大"));
         if (settings.SunShadowMethod == SunShadowMethod.Progressive)
         {
-            SliderInt("实时太阳累积帧数", ref settings.SunAccumulationFrames, 1, 512);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("实时视口静止收敛的累积帧数，相机与场景变化后重新累积");
+            SliderInt(UiText.Get("实时太阳累积帧数"), ref settings.SunAccumulationFrames, 1, 512);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("实时视口静止收敛的累积帧数，相机与场景变化后重新累积"));
         }
         if (settings.SunShadowMethod == SunShadowMethod.ShadowMap)
         {
             int resolution = settings.SunShadowMapResolution <= 512 ? 0 : settings.SunShadowMapResolution <= 1024 ? 1 : 2;
-            if (ImGui.Combo("太阳阴影贴图精度", ref resolution, "512\01024\02048\0"))
+            if (ImGui.Combo(UiText.Get("太阳阴影贴图精度"), ref resolution, "512\01024\02048\0"))
                 settings.SunShadowMapResolution = 512 << resolution;
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("只调整太阳深度图精度，不改变视口或模型精度");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("只调整太阳深度图精度，不改变视口或模型精度"));
         }
-        if (ImGui.CollapsingHeader("环境柔光"))
+        if (ImGui.CollapsingHeader(UiText.Get("环境柔光")))
         {
-            ImGui.Checkbox("启用环境柔光", ref settings.SoftFillEnabled);
+            ImGui.Checkbox(UiText.Get("启用环境柔光"), ref settings.SoftFillEnabled);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("对应 MagicaVoxel Area 灯的相机朝向柔光板，用来照亮室内中段");
-            SliderFloat("柔光强度", ref settings.SoftFillIntensity, 0F, 32F, "%.2f");
+                ImGui.SetTooltip(UiText.Get("对应 MagicaVoxel Area 灯的相机朝向柔光板，用来照亮室内中段"));
+            SliderFloat(UiText.Get("柔光强度"), ref settings.SoftFillIntensity, 0F, 32F, "%.2f");
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("补光板辐射强度，MagicaVoxel 参考值为 7");
-            DrawColorSlider("柔光颜色", ref settings.SoftFillColor);
-            SliderFloat("柔光板尺寸", ref settings.SoftFillSize, 0.1F, 3F, "%.2f");
+                ImGui.SetTooltip(UiText.Get("补光板辐射强度，MagicaVoxel 参考值为 7"));
+            DrawColorSlider(UiText.Get("柔光颜色"), ref settings.SoftFillColor);
+            SliderFloat(UiText.Get("柔光板尺寸"), ref settings.SoftFillSize, 0.1F, 3F, "%.2f");
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("半边长相对场景包围盒的倍率，越大阴影越柔");
-            SliderFloat("柔光板距离", ref settings.SoftFillDistance, 0.1F, 4F, "%.2f");
+                ImGui.SetTooltip(UiText.Get("半边长相对场景包围盒的倍率，越大阴影越柔"));
+            SliderFloat(UiText.Get("柔光板距离"), ref settings.SoftFillDistance, 0.1F, 4F, "%.2f");
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("到相机的距离相对包围盒的倍率，越大越像远距离柔光");
+                ImGui.SetTooltip(UiText.Get("到相机的距离相对包围盒的倍率，越大越像远距离柔光"));
         }
-        if (ImGui.CollapsingHeader("接触阴影 AO"))
+        if (ImGui.CollapsingHeader(UiText.Get("接触阴影 AO")))
         {
-            if (ImGui.Checkbox("角点环境光遮蔽", ref settings.AmbientOcclusionEnabled) && ReferenceEquals(settings, _renderSettings))
+            if (ImGui.Checkbox(UiText.Get("角点环境光遮蔽"), ref settings.AmbientOcclusionEnabled) && ReferenceEquals(settings, _renderSettings))
                 _settingsToggleAo = settings.AmbientOcclusionEnabled;
-            SliderFloat("AO 强度", ref settings.AoStrength, 0F, 1F, "%.2f");
-            SliderFloat("AO 对比", ref settings.AoPower, 0.3F, 3F, "%.2f");
-            SliderInt("AO 邻域精度", ref settings.AoSamples, 4, 64);
+            SliderFloat(UiText.Get("AO 强度"), ref settings.AoStrength, 0F, 1F, "%.2f");
+            SliderFloat(UiText.Get("AO 对比"), ref settings.AoPower, 0.3F, 3F, "%.2f");
+            SliderInt(UiText.Get("AO 邻域精度"), ref settings.AoSamples, 4, 64);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("解析邻域遮蔽查询，任何档位都无噪点；档位越高范围越宽");
-            SliderFloat("体素间接光强度", ref settings.VoxelIndirectLightStrength, 0F, 4F, "%.2f");
-            SliderInt("体素间接光精度", ref settings.VoxelIndirectLightSamples, 1, 32);
+                ImGui.SetTooltip(UiText.Get("解析邻域遮蔽查询，任何档位都无噪点；档位越高范围越宽"));
+            SliderFloat(UiText.Get("体素间接光强度"), ref settings.VoxelIndirectLightStrength, 0F, 4F, "%.2f");
+            SliderInt(UiText.Get("体素间接光精度"), ref settings.VoxelIndirectLightSamples, 1, 32);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("邻域一次反弹精度档位，调高不会引入噪点");
-            SliderFloat("探针体积GI强度", ref settings.ProbeVolumeGiStrength, 0F, 4F, "%.2f");
+                ImGui.SetTooltip(UiText.Get("邻域一次反弹精度档位，调高不会引入噪点"));
+            SliderFloat(UiText.Get("探针体积GI强度"), ref settings.ProbeVolumeGiStrength, 0F, 4F, "%.2f");
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("烘焙探针的三线性辐照度补光权重，依赖探针体积烘焙数据");
-            SliderFloat("实时历史平滑", ref settings.RealtimeTemporalWeight, 0F, 0.98F, "%.2f");
+                ImGui.SetTooltip(UiText.Get("烘焙探针的三线性辐照度补光权重，依赖探针体积烘焙数据"));
+            SliderFloat(UiText.Get("实时历史平滑"), ref settings.RealtimeTemporalWeight, 0F, 0.98F, "%.2f");
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("实时光照为确定性估计，默认 0 不读写历史；保留给时间抗锯齿");
+                ImGui.SetTooltip(UiText.Get("实时光照为确定性估计，默认 0 不读写历史；保留给时间抗锯齿"));
         }
 
     }
 
     private void DrawPaletteSection(RenderSettings settings)
     {
-        ImGui.SeparatorText("基础色与色相");
-        Toggle("调色盘着色", ref _settingsTogglePalette, value => settings.PaletteShading = value);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("体素使用纯色，基础色来自当前调色盘");
-        SliderFloat("饱和度", ref settings.Saturation, 0F, 2.5F, "%.2f");
-        SliderFloat("色相偏移", ref settings.HueShiftDegrees, 0F, 360F, "%.0f°");
-        SliderFloat("对比度", ref settings.ColorContrast, 0.3F, 2.5F, "%.2f");
-        SliderFloat("明度", ref settings.Brightness, 0.2F, 2F, "%.2f");
-        Toggle("色相环动画", ref _settingsToggleHueCycle, value => settings.HueCycle = value);
-        SliderFloat("色相环速度##cycle", ref settings.HueCycleSpeed, 0F, 90F, "%.0f°/秒");
+        ImGui.SeparatorText(UiText.Get("基础色与色相"));
+        Toggle(UiText.Get("调色盘着色"), ref _settingsTogglePalette, value => settings.PaletteShading = value);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("体素使用纯色，基础色来自当前调色盘"));
+        SliderFloat(UiText.Get("饱和度"), ref settings.Saturation, 0F, 2.5F, "%.2f");
+        SliderFloat(UiText.Get("色相偏移"), ref settings.HueShiftDegrees, 0F, 360F, "%.0f°");
+        SliderFloat(UiText.Get("对比度"), ref settings.ColorContrast, 0.3F, 2.5F, "%.2f");
+        SliderFloat(UiText.Get("明度"), ref settings.Brightness, 0.2F, 2F, "%.2f");
+        Toggle(UiText.Get("色相环动画"), ref _settingsToggleHueCycle, value => settings.HueCycle = value);
+        SliderFloat(UiText.Get("色相环速度##cycle"), ref settings.HueCycleSpeed, 0F, 90F, UiText.Get("%.0f°/秒"));
     }
 
     private void DrawBrushProperties()
     {
-        var shape = _brushShape == VoxelBrushShape.Cube ? "立方" : "球";
-        if (ImGui.BeginCombo("形状", shape))
+        var shape = _brushShape == VoxelBrushShape.Cube ? UiText.Get("立方") : UiText.Get("球");
+        if (ImGui.BeginCombo(UiText.Get("形状"), shape))
         {
-            foreach (var (label, value) in new[] { ("立方", VoxelBrushShape.Cube), ("球", VoxelBrushShape.Sphere) })
+            foreach (var (label, value) in new[] { (UiText.Get("立方"), VoxelBrushShape.Cube), (UiText.Get("球"), VoxelBrushShape.Sphere) })
             {
                 if (ImGui.Selectable(label, _brushShape == value)) _brushShape = value;
             }
@@ -4548,119 +4548,119 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.EndCombo();
         }
 
-        SliderInt("半径（1=单格）", ref _brushRadius, 1, 8);
+        SliderInt(UiText.Get("半径（1=单格）"), ref _brushRadius, 1, 8);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"当前笔刷包围尺寸：{_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} 格；轮廓只标出中心格");
+            ImGui.SetTooltip(UiText.Format($"当前笔刷包围尺寸：{_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} 格；轮廓只标出中心格"));
         if (_activeTool == EditorTool.Box)
         {
-            ImGui.Checkbox("空心长方体", ref _hollowBox);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("只绘制边界，厚度为一格");
+            ImGui.Checkbox(UiText.Get("空心长方体"), ref _hollowBox);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("只绘制边界，厚度为一格"));
         }
-        if (ImGui.Checkbox("自发光笔刷（提灯）", ref _brushEmissive))
+        if (ImGui.Checkbox(UiText.Get("自发光笔刷（提灯）"), ref _brushEmissive))
         {
-            SetStatus(_brushEmissive ? "新绘制的体素将带自发光标记" : "新绘制的体素为普通颜色");
+            SetStatus(_brushEmissive ? UiText.Get("新绘制的体素将带自发光标记") : UiText.Get("新绘制的体素为普通颜色"));
         }
 
     }
 
     private void DrawPostSection(RenderSettings settings)
     {
-        ImGui.SeparatorText("色调映射");
+        ImGui.SeparatorText(UiText.Get("色调映射"));
         var tone = (int)settings.Tone;
-        if (ImGui.Combo("色调曲线", ref tone, "线性截断\0Reinhard\0ACES（Narkowicz）\0Filmic（HV）\0", 4))
+        if (ImGui.Combo(UiText.Get("色调曲线"), ref tone, UiText.Get("线性截断\0Reinhard\0ACES（Narkowicz）\0Filmic（HV）\0"), 4))
         {
             settings.Tone = (ToneCurve)Math.Clamp(tone, 0, 3);
         }
 
-        SliderFloat("曝光（EV）", ref settings.Exposure, -4F, 4F, "%.2f");
+        SliderFloat(UiText.Get("曝光（EV）"), ref settings.Exposure, -4F, 4F, "%.2f");
         SliderFloat("Gamma", ref settings.Gamma, 1.0F, 3.5F, "%.2f");
-        SliderFloat("白平衡色温（K）", ref settings.WhiteBalance, 2000F, 12000F, "%.0f K");
-        SliderFloat("暗角", ref settings.Vignette, 0F, 1F, "%.2f");
-        Toggle("输出抖动（消除色带）", ref _settingsToggleDither, value => settings.Dither = value);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("用输出抖动打散色阶，消除渐变中的色带");
+        SliderFloat(UiText.Get("白平衡色温（K）"), ref settings.WhiteBalance, 2000F, 12000F, "%.0f K");
+        SliderFloat(UiText.Get("暗角"), ref settings.Vignette, 0F, 1F, "%.2f");
+        Toggle(UiText.Get("输出抖动（消除色带）"), ref _settingsToggleDither, value => settings.Dither = value);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("用输出抖动打散色阶，消除渐变中的色带"));
     }
 
     private void DrawPathTraceSection(RenderSettings settings)
     {
-        ImGui.SeparatorText("渐进式路径追踪");
-        Toggle("启用路径追踪渲染", ref _settingsTogglePath, value =>
+        ImGui.SeparatorText(UiText.Get("渐进式路径追踪"));
+        Toggle(UiText.Get("启用路径追踪渲染"), ref _settingsTogglePath, value =>
         {
             settings.PathTracingEnabled = value;
         });
-        SliderInt("每帧样本数", ref settings.PathSamplesPerFrame, 1, 8);
-        SliderInt("累积样本上限", ref settings.PathMaxAccumulatedSamples, 64, 8192, "%d spp");
-        SliderFloat("内部分辨率倍率", ref settings.ResolutionScale, 0.25F, 1F, "%.2f×");
+        SliderInt(UiText.Get("每帧样本数"), ref settings.PathSamplesPerFrame, 1, 8);
+        SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 64, 8192, "%d spp");
+        SliderFloat(UiText.Get("内部分辨率倍率"), ref settings.ResolutionScale, 0.25F, 1F, "%.2f×");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("路径追踪视口分辨率倍率，1.00× 为完整窗口分辨率");
-        SliderInt("最大弹射次数", ref settings.MaxBounces, 1, 12);
-        SliderFloat("光线终止阈值（RR）", ref settings.RussianRouletteThreshold, 0.0005F, 0.05F, "%.4f");
+            ImGui.SetTooltip(UiText.Get("路径追踪视口分辨率倍率，1.00× 为完整窗口分辨率"));
+        SliderInt(UiText.Get("最大弹射次数"), ref settings.MaxBounces, 1, 12);
+        SliderFloat(UiText.Get("光线终止阈值（RR）"), ref settings.RussianRouletteThreshold, 0.0005F, 0.05F, "%.4f");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("路径权重低于此值时提前终止，并做无偏存活判定");
-        SliderFloat("辐射度截断（消防萤火虫）", ref settings.RadianceClamp, 1F, 200F, "%.1f");
-        Toggle("快速降噪（渲染视图）", ref _settingsTogglePathDenoise, value => settings.PathDenoising = value);
-        SliderFloat("降噪强度", ref settings.PathDenoiseStrength, 0F, 1F, "%.2f");
+            ImGui.SetTooltip(UiText.Get("路径权重低于此值时提前终止，并做无偏存活判定"));
+        SliderFloat(UiText.Get("辐射度截断（消防萤火虫）"), ref settings.RadianceClamp, 1F, 200F, "%.1f");
+        Toggle(UiText.Get("快速降噪（渲染视图）"), ref _settingsTogglePathDenoise, value => settings.PathDenoising = value);
+        SliderFloat(UiText.Get("降噪强度"), ref settings.PathDenoiseStrength, 0F, 1F, "%.2f");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("保边缘邻域滤波，不增加路径样本，导出画面也使用");
+            ImGui.SetTooltip(UiText.Get("保边缘邻域滤波，不增加路径样本，导出画面也使用"));
     }
 
     private void DrawGlobalMaterialSection(RenderSettings settings)
     {
-        ImGui.SeparatorText("全局材质（GGX）");
-        SliderFloat("粗糙度（GGX）", ref settings.PathRoughness, 0.01F, 1F, "%.3f");
-        SliderFloat("金属度", ref settings.PathMetalness, 0F, 1F, "%.2f");
-        SliderFloat("介电基础反射 F0", ref settings.PathSpecularF0, 0F, 0.2F, "%.3f");
-        SliderFloat("半透明吸收浓度", ref settings.TransmissiveAbsorption, 0F, 6F, "%.2f");
-        ImGui.Checkbox("薄板玻璃近似", ref settings.ThinGlassApproximation);
+        ImGui.SeparatorText(UiText.Get("全局材质（GGX）"));
+        SliderFloat(UiText.Get("粗糙度（GGX）"), ref settings.PathRoughness, 0.01F, 1F, "%.3f");
+        SliderFloat(UiText.Get("金属度"), ref settings.PathMetalness, 0F, 1F, "%.2f");
+        SliderFloat(UiText.Get("介电基础反射 F0"), ref settings.PathSpecularF0, 0F, 0.2F, "%.3f");
+        SliderFloat(UiText.Get("半透明吸收浓度"), ref settings.TransmissiveAbsorption, 0F, 6F, "%.2f");
+        ImGui.Checkbox(UiText.Get("薄板玻璃近似"), ref settings.ThinGlassApproximation);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("壁厚不超过阈值的透明薄壳只做透射与吸收，避免体素化薄壳产生棱镜条纹");
-        SliderFloat("薄板厚度上限##thin", ref settings.ThinGlassMaxThickness, 0F, 8F, "%.1f 格");
+            ImGui.SetTooltip(UiText.Get("壁厚不超过阈值的透明薄壳只做透射与吸收，避免体素化薄壳产生棱镜条纹"));
+        SliderFloat(UiText.Get("薄板厚度上限##thin"), ref settings.ThinGlassMaxThickness, 0F, 8F, UiText.Get("%.1f 格"));
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("沿入射方向穿过的同种介质不超过此长度就按薄板处理，0 表示关闭判定");
-        ImGui.SeparatorText("玻璃反射与透射阴影");
-        ImGui.Checkbox("玻璃反射追踪场景", ref settings.GlassSceneReflection);
+            ImGui.SetTooltip(UiText.Get("沿入射方向穿过的同种介质不超过此长度就按薄板处理，0 表示关闭判定"));
+        ImGui.SeparatorText(UiText.Get("玻璃反射与透射阴影"));
+        ImGui.Checkbox(UiText.Get("玻璃反射追踪场景"), ref settings.GlassSceneReflection);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("玻璃反射真实场景，未命中时回退天空");
-        SliderFloat("玻璃太阳高光强度", ref settings.GlassGlintIntensity, 0F, 24F, "%.1f");
+            ImGui.SetTooltip(UiText.Get("玻璃反射真实场景，未命中时回退天空"));
+        SliderFloat(UiText.Get("玻璃太阳高光强度"), ref settings.GlassGlintIntensity, 0F, 24F, "%.1f");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("玻璃界面反射太阳的强度倍率，默认 6");
-        ImGui.Checkbox("透射阴影染色", ref settings.GlassTransmissionShadow);
+            ImGui.SetTooltip(UiText.Get("玻璃界面反射太阳的强度倍率，默认 6"));
+        ImGui.Checkbox(UiText.Get("透射阴影染色"), ref settings.GlassTransmissionShadow);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("太阳穿过半透明体素时按 Beer 吸收累积颜色，得到带色阴影");
-        SliderFloat("透射阴影强度", ref settings.GlassTransmissionShadowStrength, 0F, 1F, "%.2f");
+            ImGui.SetTooltip(UiText.Get("太阳穿过半透明体素时按 Beer 吸收累积颜色，得到带色阴影"));
+        SliderFloat(UiText.Get("透射阴影强度"), ref settings.GlassTransmissionShadowStrength, 0F, 1F, "%.2f");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("0 完全透光，1 按实际透射率衰减");
-        SliderInt("玻璃反射分段数", ref settings.GlassReflectionBounces, 1, 3, "%d 段");
+            ImGui.SetTooltip(UiText.Get("0 完全透光，1 按实际透射率衰减"));
+        SliderInt(UiText.Get("玻璃反射分段数"), ref settings.GlassReflectionBounces, 1, 3, UiText.Get("%d 段"));
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("1 只反射一次，2 段以上可继续反射到金属面");
-        ImGui.Checkbox("反射包含发光体", ref settings.GlassReflectionEmissive);
+            ImGui.SetTooltip(UiText.Get("1 只反射一次，2 段以上可继续反射到金属面"));
+        ImGui.Checkbox(UiText.Get("反射包含发光体"), ref settings.GlassReflectionEmissive);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("玻璃反射到灯面时带上灯光颜色，关闭则按天空近似");
-        SliderFloat("反射环境光权重", ref settings.GlassReflectionAmbient, 0F, 2F, "%.2f");
+            ImGui.SetTooltip(UiText.Get("玻璃反射到灯面时带上灯光颜色，关闭则按天空近似"));
+        SliderFloat(UiText.Get("反射环境光权重"), ref settings.GlassReflectionAmbient, 0F, 2F, "%.2f");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("反射点环境光强度，默认 0.5；调低让反射更暗");
-        SliderFloat("反射遮挡权重", ref settings.GlassReflectionOcclusion, 0F, 1F, "%.2f");
+            ImGui.SetTooltip(UiText.Get("反射点环境光强度，默认 0.5；调低让反射更暗"));
+        SliderFloat(UiText.Get("反射遮挡权重"), ref settings.GlassReflectionOcclusion, 0F, 1F, "%.2f");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("按半球遮挡比例压暗反射点的环境光");
-        ImGui.Checkbox("拖动视角时降低采样", ref settings.NavigationSamplingRelief);
+            ImGui.SetTooltip(UiText.Get("按半球遮挡比例压暗反射点的环境光"));
+        ImGui.Checkbox(UiText.Get("拖动视角时降低采样"), ref settings.NavigationSamplingRelief);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("转视角时临时降低阴影、反射射线与抗锯齿采样，光照和分辨率不变，松手恢复完整质量");
-        SliderFloat("自发光强度（灯）", ref settings.EmissiveIntensity, 0F, 40F, "%.1f");
-        Toggle("自发光体素参与光照", ref _settingsToggleEmissive, value => settings.EmissiveVoxels = value);
-        ImGui.Checkbox("发光面直接采样", ref settings.EmissiveDirectSampling);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("主动采样暴露的发光面，并与反弹命中做 MIS 合并");
-        ImGui.Checkbox("光源树重要性采样", ref settings.EmissiveLightTree);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("超过 32 个发光面时按光源功率与距离采样");
-        Toggle("太阳直接光采样", ref _settingsToggleMis, value => settings.SunDirectLighting = value);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("控制路径追踪是否直接采样太阳；本地光源与自发光体素不受影响");
+            ImGui.SetTooltip(UiText.Get("转视角时临时降低阴影、反射射线与抗锯齿采样，光照和分辨率不变，松手恢复完整质量"));
+        SliderFloat(UiText.Get("自发光强度（灯）"), ref settings.EmissiveIntensity, 0F, 40F, "%.1f");
+        Toggle(UiText.Get("自发光体素参与光照"), ref _settingsToggleEmissive, value => settings.EmissiveVoxels = value);
+        ImGui.Checkbox(UiText.Get("发光面直接采样"), ref settings.EmissiveDirectSampling);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("主动采样暴露的发光面，并与反弹命中做 MIS 合并"));
+        ImGui.Checkbox(UiText.Get("光源树重要性采样"), ref settings.EmissiveLightTree);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("超过 32 个发光面时按光源功率与距离采样"));
+        Toggle(UiText.Get("太阳直接光采样"), ref _settingsToggleMis, value => settings.SunDirectLighting = value);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("控制路径追踪是否直接采样太阳；本地光源与自发光体素不受影响"));
     }
 
     private void DrawCameraSection(RenderSettings settings)
     {
-        ImGui.SeparatorText("渲染相机");
-        SliderFloat("视场角 FOV##path", ref settings.CameraFovDegrees, 20F, 120F, "%.0f°");
-        Toggle("景深", ref _settingsToggleDof, value => settings.DepthOfField = value);
-        SliderFloat("光圈半径##dof", ref settings.ApertureRadius, 0F, 0.5F, "%.3f");
-        SliderFloat("对焦距离##dof", ref settings.FocusDistance, 1F, 256F, "%.1f");
+        ImGui.SeparatorText(UiText.Get("渲染相机"));
+        SliderFloat(UiText.Get("视场角 FOV##path"), ref settings.CameraFovDegrees, 20F, 120F, "%.0f°");
+        Toggle(UiText.Get("景深"), ref _settingsToggleDof, value => settings.DepthOfField = value);
+        SliderFloat(UiText.Get("光圈半径##dof"), ref settings.ApertureRadius, 0F, 0.5F, "%.3f");
+        SliderFloat(UiText.Get("对焦距离##dof"), ref settings.FocusDistance, 1F, 256F, "%.1f");
     }
 
     /// <summary>
@@ -4671,8 +4671,8 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="renderLod">渲染窗口的 LOD 配置，取自渲染窗口设置</param>
     private void DrawLodSection(VoxelLodSettings sceneLod, VoxelLodSettings renderLod)
     {
-        ImGui.TextDisabled("按模型对象独立分档，同一模型的所有区块使用同一级。");
-        DrawLodGroup("场景窗口", sceneLod);
+        ImGui.TextDisabled(UiText.Get("按模型对象独立分档，同一模型的所有区块使用同一级。"));
+        DrawLodGroup(UiText.Get("场景窗口"), sceneLod);
         DrawLodGroup("渲染窗口", renderLod);
         SyncAutoBakeLod();
     }
@@ -4683,13 +4683,13 @@ internal sealed partial class ImGuiEditorWindow
     private static void DrawLodGroup(string label, VoxelLodSettings lod)
     {
         var enabled = lod.Enabled;
-        if (ImGui.Checkbox($"{label}启用 LOD##lodEnabled{label}", ref enabled))
+        if (ImGui.Checkbox(UiText.Format($"{label}启用 LOD##lodEnabled{label}"), ref enabled))
         {
             lod.Enabled = enabled;
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("按每个模型到相机的距离分档简化体素，同一模型整体切换级数");
+            ImGui.SetTooltip(UiText.Get("按每个模型到相机的距离分档简化体素，同一模型整体切换级数"));
 
         if (!enabled)
         {
@@ -4697,22 +4697,22 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var levels = lod.LevelCount;
-        if (ImGui.SliderInt($"{label}级数##lodCount{label}", ref levels, 1, VoxelLodSettings.MaximumLevels))
+        if (ImGui.SliderInt(UiText.Format($"{label}级数##lodCount{label}"), ref levels, 1, VoxelLodSettings.MaximumLevels))
         {
             lod.LevelCount = levels;
             lod.ClampAll();
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("第 0 级为完整细节，第 k 级按 2^k 网格折叠成代表体素");
+            ImGui.SetTooltip(UiText.Get("第 0 级为完整细节，第 k 级按 2^k 网格折叠成代表体素"));
 
         for (var index = 0; index < Math.Max(lod.LevelCount - 1, 0); index++)
         {
             var value = index < lod.Distances.Length ? lod.Distances[index] : 64F * (index + 1);
-            var sliderLabel = $"{label}第 {index + 1} 级起始距离##lodDist{label}{index}";
+            var sliderLabel = UiText.Format($"{label}第 {index + 1} 级起始距离##lodDist{label}{index}");
             SetSettingsSliderWidth(sliderLabel);
             if (ImGui.DragFloat(sliderLabel, ref value,
-                    1F, VoxelLodSettings.MinimumDistance, 100_000F, "%.0f 格"))
+                    1F, VoxelLodSettings.MinimumDistance, 100_000F, UiText.Get("%.0f 格")))
             {
                 var distances = (float[])lod.Distances.Clone();
                 Array.Resize(ref distances, Math.Max(distances.Length, Math.Max(lod.LevelCount - 1, 0)));
@@ -4723,13 +4723,13 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var baked = lod.Baked;
-        if (ImGui.Checkbox($"{label}预烘焙##lodBaked{label}", ref baked))
+        if (ImGui.Checkbox(UiText.Format($"{label}预烘焙##lodBaked{label}"), ref baked))
         {
             lod.Baked = baked;
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("勾选后把代表体素烘焙进体素数据来源文件，保存时生成；关闭时只在渲染时即时粗化");
+            ImGui.SetTooltip(UiText.Get("勾选后把代表体素烘焙进体素数据来源文件，保存时生成；关闭时只在渲染时即时粗化"));
     }
 
     private static void SliderFloat(string label, ref float value, float minimum, float maximum, string format)

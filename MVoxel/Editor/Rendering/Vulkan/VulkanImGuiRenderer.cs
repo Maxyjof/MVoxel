@@ -86,7 +86,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(pixels);
         if (width <= 0 || height <= 0 || pixels.Length != checked(width * height * 4))
         {
-            throw new ArgumentException("Vulkan 纹理像素尺寸不匹配", nameof(pixels));
+            throw new ArgumentException(UiText.Get("Vulkan 纹理像素尺寸不匹配"), nameof(pixels));
         }
 
         var (image, memory) = CreateTextureImage(pixels, (uint)width, (uint)height);
@@ -107,7 +107,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
     {
         if (imageView.Handle == 0)
         {
-            throw new ArgumentException("Vulkan 外部图像视图为空", nameof(imageView));
+            throw new ArgumentException(UiText.Get("Vulkan 外部图像视图为空"), nameof(imageView));
         }
 
         var textureSet = AllocateDescriptorSet(_textureDescriptorSetLayout);
@@ -132,7 +132,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
         // 当前设备完成，避免资源切换时出现 Vulkan use-after-free/设备丢失。
         var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
         _api.DeviceWaitIdle(_device);
-        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer", $"注销纹理 0x{textureId:X}", waitMark);
+        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer", UiText.Format($"注销纹理 0x{textureId:X}"), waitMark);
         var descriptorSet = texture.TextureSet;
         _api.FreeDescriptorSets(_device, _descriptorPool, 1, in descriptorSet);
         if (texture.OwnsImage)
@@ -237,7 +237,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
         _disposed = true;
         var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
         _api.DeviceWaitIdle(_device);
-        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer", "ImGui 渲染器销毁", waitMark);
+        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer", UiText.Get("ImGui 渲染器销毁"), waitMark);
         _api.DestroyPipeline(_device, _pipeline, null);
         _api.DestroyPipelineLayout(_device, _pipelineLayout, null);
         foreach (var texture in _textures.Values)
@@ -270,8 +270,8 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
     {
         void* vertexMapped = null;
         void* indexMapped = null;
-        Check(_api.MapMemory(_device, _vertexMemory, 0, vertexBytes, 0, &vertexMapped), "映射 ImGui 顶点缓冲");
-        Check(_api.MapMemory(_device, _indexMemory, 0, indexBytes, 0, &indexMapped), "映射 ImGui 索引缓冲");
+        Check(_api.MapMemory(_device, _vertexMemory, 0, vertexBytes, 0, &vertexMapped), UiText.Get("映射 ImGui 顶点缓冲"));
+        Check(_api.MapMemory(_device, _indexMemory, 0, indexBytes, 0, &indexMapped), UiText.Get("映射 ImGui 索引缓冲"));
         try
         {
             byte* vertexTarget = (byte*)vertexMapped;
@@ -336,13 +336,13 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
         if (nextVertexCapacity > MaximumDrawBufferCapacity || nextIndexCapacity > MaximumDrawBufferCapacity)
         {
             throw new InvalidOperationException(
-                $"ImGui 绘制数据超过 Vulkan 上传缓冲区上限（顶点 {vertexBytes:N0} 字节，索引 {indexBytes:N0} 字节）");
+                UiText.Format($"ImGui 绘制数据超过 Vulkan 上传缓冲区上限（顶点 {vertexBytes:N0} 字节，索引 {indexBytes:N0} 字节）"));
         }
 
         var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
         _api.DeviceWaitIdle(_device);
         RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer",
-            $"绘制缓冲扩容 顶点 {_vertexCapacity}→{nextVertexCapacity} 字节，索引 {_indexCapacity}→{nextIndexCapacity} 字节", waitMark);
+            UiText.Format($"绘制缓冲扩容 顶点 {_vertexCapacity}→{nextVertexCapacity} 字节，索引 {_indexCapacity}→{nextIndexCapacity} 字节"), waitMark);
         VkBuffer replacementVertex = default;
         DeviceMemory replacementVertexMemory = default;
         VkBuffer replacementIndex = default;
@@ -436,14 +436,14 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
         MemoryRequirements requirements = default;
         _api.GetImageMemoryRequirements(_device, image, &requirements);
         DeviceMemory memory = AllocateMemory(requirements, MemoryPropertyFlags.DeviceLocalBit);
-        Check(_api.BindImageMemory(_device, image, memory, 0), "绑定 ImGui 字体图像内存");
+        Check(_api.BindImageMemory(_device, image, memory, 0), UiText.Get("绑定 ImGui 字体图像内存"));
         (VkBuffer stagingBuffer, DeviceMemory stagingMemory) = CreateBuffer(
             (ulong)pixels.Length,
             BufferUsageFlags.TransferSrcBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
         void* mapped = null;
         Check(_api.MapMemory(_device, stagingMemory, 0, (ulong)pixels.Length, 0, &mapped),
-            "映射 Vulkan 纹理暂存缓冲");
+            UiText.Get("映射 Vulkan 纹理暂存缓冲"));
         fixed (byte* source = pixels)
         {
             System.Buffer.MemoryCopy(source, mapped, pixels.Length, pixels.Length);
@@ -525,7 +525,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
     private Image CreateImage(ImageCreateInfo createInfo)
     {
         Image image = default;
-        Check(_api.CreateImage(_device, &createInfo, null, &image), "创建 Vulkan 图像");
+        Check(_api.CreateImage(_device, &createInfo, null, &image), UiText.Get("创建 Vulkan 图像"));
         return image;
     }
 
@@ -543,7 +543,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
             SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
         };
         ImageView view = default;
-        Check(_api.CreateImageView(_device, &createInfo, null, &view), "创建 Vulkan 纹理图像视图");
+        Check(_api.CreateImageView(_device, &createInfo, null, &view), UiText.Get("创建 Vulkan 纹理图像视图"));
         return view;
     }
 
@@ -565,7 +565,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
             MaxLod = 1F
         };
         Sampler sampler = default;
-        Check(_api.CreateSampler(_device, &createInfo, null, &sampler), "创建 ImGui 字体采样器");
+        Check(_api.CreateSampler(_device, &createInfo, null, &sampler), UiText.Get("创建 ImGui 字体采样器"));
         return sampler;
     }
 
@@ -588,7 +588,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
             PBindings = &binding
         };
         DescriptorSetLayout layout = default;
-        Check(_api.CreateDescriptorSetLayout(_device, &createInfo, null, &layout), "创建 ImGui 描述符布局");
+        Check(_api.CreateDescriptorSetLayout(_device, &createInfo, null, &layout), UiText.Get("创建 ImGui 描述符布局"));
         return layout;
     }
 
@@ -613,7 +613,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
             PPoolSizes = poolSizes
         };
         DescriptorPool pool = default;
-        Check(_api.CreateDescriptorPool(_device, &createInfo, null, &pool), "创建 ImGui 描述符池");
+        Check(_api.CreateDescriptorPool(_device, &createInfo, null, &pool), UiText.Get("创建 ImGui 描述符池"));
         return pool;
     }
 
@@ -630,7 +630,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
             PSetLayouts = &layout
         };
         DescriptorSet descriptorSet = default;
-        Check(_api.AllocateDescriptorSets(_device, &allocateInfo, &descriptorSet), "分配 ImGui 描述符集");
+        Check(_api.AllocateDescriptorSets(_device, &allocateInfo, &descriptorSet), UiText.Get("分配 ImGui 描述符集"));
         return descriptorSet;
     }
 
@@ -697,7 +697,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
             PPushConstantRanges = &pushRange
         };
         PipelineLayout pipelineLayout = default;
-        Check(_api.CreatePipelineLayout(_device, &createInfo, null, &pipelineLayout), "创建 ImGui 管线布局");
+        Check(_api.CreatePipelineLayout(_device, &createInfo, null, &pipelineLayout), UiText.Get("创建 ImGui 管线布局"));
         return pipelineLayout;
     }
 
@@ -812,7 +812,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
                 BasePipelineHandle = default
             };
             Pipeline pipeline = default;
-            Check(_api.CreateGraphicsPipelines(_device, _context.PipelineCacheHandle, 1, in createInfo, null, out pipeline), "创建 ImGui Vulkan 图形管线");
+            Check(_api.CreateGraphicsPipelines(_device, _context.PipelineCacheHandle, 1, in createInfo, null, out pipeline), UiText.Get("创建 ImGui Vulkan 图形管线"));
             return pipeline;
         }
         finally
@@ -838,7 +838,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
                 PCode = code
             };
             ShaderModule module = default;
-            Check(_api.CreateShaderModule(_device, &createInfo, null, &module), "创建 Vulkan ShaderModule");
+            Check(_api.CreateShaderModule(_device, &createInfo, null, &module), UiText.Get("创建 Vulkan ShaderModule"));
             return module;
         }
     }
@@ -856,11 +856,11 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
             SharingMode = SharingMode.Exclusive
         };
         VkBuffer buffer = default;
-        Check(_api.CreateBuffer(_device, &createInfo, null, &buffer), "创建 ImGui Vulkan 缓冲区");
+        Check(_api.CreateBuffer(_device, &createInfo, null, &buffer), UiText.Get("创建 ImGui Vulkan 缓冲区"));
         MemoryRequirements requirements = default;
         _api.GetBufferMemoryRequirements(_device, buffer, &requirements);
         DeviceMemory memory = AllocateMemory(requirements, properties);
-        Check(_api.BindBufferMemory(_device, buffer, memory, 0), "绑定 ImGui Vulkan 缓冲区内存");
+        Check(_api.BindBufferMemory(_device, buffer, memory, 0), UiText.Get("绑定 ImGui Vulkan 缓冲区内存"));
         return (buffer, memory);
     }
 
@@ -886,7 +886,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
 
         if (index >= memoryProperties.MemoryTypeCount)
         {
-            throw new InvalidOperationException($"没有满足 Vulkan 内存属性的内存类型：{properties}");
+            throw new InvalidOperationException(UiText.Format($"没有满足 Vulkan 内存属性的内存类型：{properties}"));
         }
 
         MemoryAllocateInfo allocateInfo = new()
@@ -896,7 +896,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
             MemoryTypeIndex = index
         };
         DeviceMemory memory = default;
-        Check(_api.AllocateMemory(_device, &allocateInfo, null, &memory), "分配 ImGui Vulkan 内存");
+        Check(_api.AllocateMemory(_device, &allocateInfo, null, &memory), UiText.Get("分配 ImGui Vulkan 内存"));
         return memory;
     }
 
@@ -907,7 +907,7 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
     {
         if (result != Result.Success)
         {
-            throw new InvalidOperationException($"{operation}失败：{result}");
+            throw new InvalidOperationException(UiText.Format($"{operation}失败：{result}"));
         }
     }
 }

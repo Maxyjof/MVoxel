@@ -49,7 +49,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         catch (InvalidOperationException exception) when (_context?.IsDeviceLost != true &&
             (exception.Message.Contains("ErrorOutOfDeviceMemory", StringComparison.OrdinalIgnoreCase) ||
              exception.Message.Contains("ErrorOutOfHostMemory", StringComparison.OrdinalIgnoreCase) ||
-             exception.Message.Contains("没有满足体素工作集内存属性", StringComparison.Ordinal)))
+             exception.Message.Contains(UiText.Get("没有满足体素工作集内存属性"), StringComparison.Ordinal)))
         {
             _sunBufferFailedBytes = bytes;
             _sunBufferFailedAtMs = Environment.TickCount64;
@@ -100,7 +100,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         if (!TryEnsureSunDepthBuffer(checked((ulong)size * (ulong)size * sizeof(float))))
         {
             parameters[VoxelRenderParameters.SunMapRadius] = 0F;
-            SunShadowFallbackReason = "阴影贴图缓冲分配失败，当前使用直接太阳采样";
+            SunShadowFallbackReason = UiText.Get("阴影贴图缓冲分配失败，当前使用直接太阳采样");
             return;
         }
         if (oldCapacity != _sunDepthCapacity) UpdateComputeDescriptors();
@@ -149,7 +149,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         _api!.GetPhysicalDeviceProperties(_context!.PhysicalDevice, &properties);
         if (required > properties.Limits.MaxStorageBufferRange)
         {
-            SunShadowFallbackReason = "当前视口的半影重建缓冲超过设备上限，已回退直接太阳采样";
+            SunShadowFallbackReason = UiText.Get("当前视口的半影重建缓冲超过设备上限，已回退直接太阳采样");
             if (!_sunReconstructionLimitReported)
             {
                 MVoxel.Core.MVoxelLog.Warn($"太阳半影重建需 {required} 字节，超过设备存储缓冲上限 {properties.Limits.MaxStorageBufferRange}；保留全分辨率并使用太阳直接采样");
@@ -161,7 +161,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         var oldCapacity = _sunDepthCapacity;
         if (!TryEnsureSunDepthBuffer(required))
         {
-            SunShadowFallbackReason = "半影重建缓冲分配失败，当前使用直接太阳采样";
+            SunShadowFallbackReason = UiText.Get("半影重建缓冲分配失败，当前使用直接太阳采样");
             return;
         }
         if (oldCapacity != _sunDepthCapacity) UpdateComputeDescriptors();

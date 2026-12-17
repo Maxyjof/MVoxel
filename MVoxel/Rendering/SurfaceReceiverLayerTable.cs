@@ -28,7 +28,7 @@ internal sealed class SurfaceReceiverLayerTable
         while (slots < required)
         {
             if (slots > Array.MaxLength / (WordsPerSlot * 2))
-                throw new InvalidOperationException("表面接收图层表超出可分配容量");
+                throw new InvalidOperationException(UiText.Get("表面接收图层表超出可分配容量"));
             slots *= 2;
         }
         var words = new uint[checked(slots * WordsPerSlot)];
@@ -36,7 +36,7 @@ internal sealed class SurfaceReceiverLayerTable
         foreach (var (coordinate, layer) in layers)
         {
             if ((count++ & 4095) == 0) cancellation.ThrowIfCancellationRequested();
-            if (layer >= 32) throw new ArgumentOutOfRangeException(nameof(layers), "接收图层必须在 0–31 之间");
+            if (layer >= 32) throw new ArgumentOutOfRangeException(nameof(layers), UiText.Get("接收图层必须在 0–31 之间"));
             var x = checked((int)(coordinate.X - origin.X));
             var y = checked((int)(coordinate.Y - origin.Y));
             var z = checked((int)(coordinate.Z - origin.Z));

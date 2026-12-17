@@ -8,7 +8,7 @@ namespace MVoxel.Editor;
 /// </summary>
 internal sealed partial class ImGuiEditorWindow
 {
-    private readonly ViewportPerformanceLog _sceneViewportPerformance = new("场景窗口");
+    private readonly ViewportPerformanceLog _sceneViewportPerformance = new(UiText.Get("场景窗口"));
     private readonly ViewportPerformanceLog _renderViewportPerformance = new("渲染窗口");
     // 视口采样发生在绘制过程中，本帧的 UI / ImGui 耗时要到帧尾才测出，
     // 所以这里缓存上一帧的结果，避免汇总里永远是 0
@@ -74,7 +74,7 @@ internal sealed partial class ImGuiEditorWindow
             pipeline.LastUploadWaitMs, pipeline.WaitForComputeIdleTotalMs,
             window?.LastFrameFenceWaitMs ?? 0,
             pipeline.LastWorkgroupCount,
-            pipeline.HardwareShadowsActive ? "硬件 Ray Query" : $"软件 BVH（{pipeline.SoftwareBvhVariantName}）",
+            pipeline.HardwareShadowsActive ? UiText.Get("硬件 Ray Query") : UiText.Format($"软件 BVH（{pipeline.SoftwareBvhVariantName}）"),
             pipeline.RayFallbackReason,
             _project?.Manifest.Name ?? string.Empty,
             camera.Position.X, camera.Position.Y, camera.Position.Z,

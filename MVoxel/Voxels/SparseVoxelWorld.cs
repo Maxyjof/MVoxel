@@ -285,7 +285,7 @@ public sealed class SparseVoxelChunk
         // 索引换算是按 2 的幂写死的，改区块边长时必须同步这里的移位常量
         if (VoxelWorld.ChunkSize != 1 << ChunkShift)
         {
-            throw new InvalidOperationException("区块边长必须保持为 2 的幂，索引换算依赖这一点");
+            throw new InvalidOperationException(UiText.Get("区块边长必须保持为 2 的幂，索引换算依赖这一点"));
         }
     }
 }
@@ -415,7 +415,7 @@ public sealed class VoxelWorld
             if (contentVersion == ContentVersion && structureStamp == StructureStamp)
                 return new VoxelWorldSnapshot(contentVersion, structureStamp, voxels);
             if (attempt >= maxRetries)
-                throw new InvalidOperationException("体素世界在快照期间发生编辑，请稍后重试保存或导出。");
+                throw new InvalidOperationException(UiText.Get("体素世界在快照期间发生编辑，请稍后重试保存或导出。"));
         }
     }
 

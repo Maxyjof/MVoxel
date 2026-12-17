@@ -190,7 +190,7 @@ internal static class ProjectAssetCatalog
     internal static string DisplayPath(string relativePath)
     {
         if (string.IsNullOrWhiteSpace(relativePath)) return "资产";
-        return "资产 / " + string.Join(" / ", relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
+        return UiText.Get("资产 / ") + string.Join(" / ", relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(DisplayFolderName));
     }
 
@@ -201,21 +201,21 @@ internal static class ProjectAssetCatalog
     /// <returns>标签文本</returns>
     internal static string KindLabel(ProjectAssetKind kind) => kind switch
     {
-        ProjectAssetKind.Folder => "文件夹",
-        ProjectAssetKind.Scene => "场景",
-        ProjectAssetKind.VoxelModel => "体素数据",
-        ProjectAssetKind.Prefab => "预制体",
-        ProjectAssetKind.Material => "材质",
-        ProjectAssetKind.Palette => "调色盘",
-        ProjectAssetKind.Environment => "环境",
-        ProjectAssetKind.RenderPreset => "渲染预设",
-        ProjectAssetKind.Timeline => "时间轴",
-        ProjectAssetKind.AnimationClip => "动画片段",
-        ProjectAssetKind.Generator => "生成器",
-        ProjectAssetKind.Script => "脚本",
-        ProjectAssetKind.Document => "文档",
-        ProjectAssetKind.Image => "PNG 图像",
-        _ => "其他文件",
+        ProjectAssetKind.Folder => UiText.Get("文件夹"),
+        ProjectAssetKind.Scene => UiText.Get("场景"),
+        ProjectAssetKind.VoxelModel => UiText.Get("体素数据"),
+        ProjectAssetKind.Prefab => UiText.Get("预制体"),
+        ProjectAssetKind.Material => UiText.Get("材质"),
+        ProjectAssetKind.Palette => UiText.Get("调色盘"),
+        ProjectAssetKind.Environment => UiText.Get("环境"),
+        ProjectAssetKind.RenderPreset => UiText.Get("渲染预设"),
+        ProjectAssetKind.Timeline => UiText.Get("时间轴"),
+        ProjectAssetKind.AnimationClip => UiText.Get("动画片段"),
+        ProjectAssetKind.Generator => UiText.Get("生成器"),
+        ProjectAssetKind.Script => UiText.Get("脚本"),
+        ProjectAssetKind.Document => UiText.Get("文档"),
+        ProjectAssetKind.Image => UiText.Get("PNG 图像"),
+        _ => UiText.Get("其他文件"),
     };
 
     /// <summary>
@@ -224,15 +224,15 @@ internal static class ProjectAssetCatalog
     /// </summary>
     internal static string FolderDescription(string relativePath) => relativePath.Trim('/').ToLowerInvariant() switch
     {
-        "scenes" => "保存 .mvox 场景：对象层级、变换、相机、灯光与模型引用。",
-        "prefabs" => "保存 .prefab 预制体：可复用的对象子树和变体。通过层级右键创建。",
-        "worlds" => "保存 .mvmodel/.mvworld 体素数据；外部 .vox 文件也会在这里显示。",
-        "materials" => "保存 .material 材质槽覆盖，供渲染管线加载。",
-        "palettes" => "保存多个 .palette/.pal 调色盘；当前使用的调色盘在项目设置中指定。",
-        "environments" => "放置可被检视器加载的 .hdr/.exr 环境贴图。",
-        "renderpresets" => "保存 .mvrenderpreset/.mvrender 渲染参数，可在检视器中应用。",
-        "generators" => "保存 .mvgenerator 生成器脚本，可在生成器面板运行。",
-        "exports" => "渲染图像和外部导出结果目录，不作为场景输入资产。",
+        "scenes" => UiText.Get("保存 .mvox 场景：对象层级、变换、相机、灯光与模型引用。"),
+        "prefabs" => UiText.Get("保存 .prefab 预制体：可复用的对象子树和变体。通过层级右键创建。"),
+        "worlds" => UiText.Get("保存 .mvmodel/.mvworld 体素数据；外部 .vox 文件也会在这里显示。"),
+        "materials" => UiText.Get("保存 .material 材质槽覆盖，供渲染管线加载。"),
+        "palettes" => UiText.Get("保存多个 .palette/.pal 调色盘；当前使用的调色盘在项目设置中指定。"),
+        "environments" => UiText.Get("放置可被检视器加载的 .hdr/.exr 环境贴图。"),
+        "renderpresets" => UiText.Get("保存 .mvrenderpreset/.mvrender 渲染参数，可在检视器中应用。"),
+        "generators" => UiText.Get("保存 .mvgenerator 生成器脚本，可在生成器面板运行。"),
+        "exports" => UiText.Get("渲染图像和外部导出结果目录，不作为场景输入资产。"),
         _ => string.Empty,
     };
 
@@ -320,15 +320,15 @@ internal static class ProjectAssetCatalog
 
     private static string DisplayFolderName(string name) => name switch
     {
-        "Scenes" => "场景",
-        "Prefabs" => "预制体",
-        "Worlds" => "体素数据",
-        "Materials" => "材质",
-        "Palettes" => "调色盘",
-        "Environments" => "环境",
-        "RenderPresets" => "渲染预设",
-        "Generators" => "生成器",
-        "Exports" => "导出",
+        "Scenes" => UiText.Get("场景"),
+        "Prefabs" => UiText.Get("预制体"),
+        "Worlds" => UiText.Get("体素数据"),
+        "Materials" => UiText.Get("材质"),
+        "Palettes" => UiText.Get("调色盘"),
+        "Environments" => UiText.Get("环境"),
+        "RenderPresets" => UiText.Get("渲染预设"),
+        "Generators" => UiText.Get("生成器"),
+        "Exports" => UiText.Get("导出"),
         _ => name,
     };
 }

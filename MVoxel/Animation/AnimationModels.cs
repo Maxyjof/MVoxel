@@ -40,7 +40,7 @@ public sealed class AnimationKeyframe
 
 public sealed class AnimationClip
 {
-    public string Name { get; set; } = "动画片段";
+    public string Name { get; set; } = UiText.Get("动画片段");
     public int FrameRate { get; set; } = 30;
     public int LengthFrames { get; set; } = 60;
     public List<AnimationKeyframe> Keyframes { get; set; } = [];
@@ -48,7 +48,7 @@ public sealed class AnimationClip
 
     public void Normalize()
     {
-        Name ??= "动画片段";
+        Name ??= UiText.Get("动画片段");
         Keyframes ??= [];
         VisibleParameters ??= new HashSet<string>(StringComparer.Ordinal);
         FrameRate = Math.Clamp(FrameRate, 1, 240);

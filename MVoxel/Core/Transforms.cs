@@ -140,7 +140,7 @@ public readonly struct OrthogonalRotation : IEquatable<OrthogonalRotation>
         0 => M00, 1 => M01, 2 => M02,
         3 => M10, 4 => M11, 5 => M12,
         6 => M20, 7 => M21, 8 => M22,
-        _ => throw new ArgumentOutOfRangeException(nameof(row), "行号必须在 0–2 之间"),
+        _ => throw new ArgumentOutOfRangeException(nameof(row), UiText.Get("行号必须在 0–2 之间")),
     };
 
     /// <summary>

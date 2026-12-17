@@ -200,7 +200,7 @@ public sealed class PluginScriptRuntime : IDisposable
     public JsonElement Invoke(string automationId, JsonElement arguments, TimeSpan timeout)
     {
         if (!_automationOwners.TryGetValue(automationId, out var package))
-            throw new InvalidOperationException($"未找到已启用的自动化入口：{automationId}");
+            throw new InvalidOperationException(UiText.Format($"未找到已启用的自动化入口：{automationId}"));
         EnsureInvocationPermission(package, "automation.register", automationId);
         ValidatePluginPayload(arguments);
         var result = package.Entry.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)
@@ -229,7 +229,7 @@ public sealed class PluginScriptRuntime : IDisposable
     public JsonElement InvokeCommand(string commandId, JsonElement arguments, TimeSpan timeout)
     {
         if (!_commandOwners.TryGetValue(commandId, out var package))
-            throw new InvalidOperationException($"未找到已启用的编辑器命令：{commandId}");
+            throw new InvalidOperationException(UiText.Format($"未找到已启用的编辑器命令：{commandId}"));
         EnsureInvocationPermission(package, "editor.command", commandId);
         ValidatePluginPayload(arguments);
         var result = package.Entry.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)
@@ -288,7 +288,7 @@ host.RegisterComponent = host.registerComponent;
         engine.Execute(ToJavaScriptSource(File.ReadAllText(entry)));
         var function = engine.GetValue(functionName);
         if (function.IsUndefined() || function.IsNull())
-            throw new InvalidOperationException($"JavaScript 插件没有导出 {functionName} 函数");
+            throw new InvalidOperationException(UiText.Format($"JavaScript 插件没有导出 {functionName} 函数"));
         engine.Execute("const __mvoxelPayload = JSON.parse(__mvoxelArguments);");
         var result = engine.Invoke(functionName, id, engine.GetValue("__mvoxelPayload"));
         var value = result.IsNull() || result.IsUndefined() ? null : result.ToObject();
@@ -357,7 +357,7 @@ host.RegisterComponent = host.registerComponent;
         script.DoString(File.ReadAllText(entry), null, entry);
         var function = script.Globals.Get(functionName);
         if (function.Type != DataType.Function)
-            throw new InvalidOperationException($"Lua 插件没有导出 {functionName} 函数");
+            throw new InvalidOperationException(UiText.Format($"Lua 插件没有导出 {functionName} 函数"));
         var result = script.Call(function, DynValue.NewString(id), JsonToLua(script, arguments));
         return JsonSerializer.SerializeToElement(LuaToObject(result));
     }
@@ -393,7 +393,7 @@ host.RegisterComponent = host.registerComponent;
 
     private static object? LuaToObject(DynValue value, int depth = 0)
     {
-        if (depth > 32) throw new InvalidDataException("Lua 插件返回值嵌套过深或包含循环引用");
+        if (depth > 32) throw new InvalidDataException(UiText.Get("Lua 插件返回值嵌套过深或包含循环引用"));
         return value.Type switch
         {
             DataType.Nil or DataType.Void => null,
@@ -472,7 +472,7 @@ host.RegisterComponent = host.registerComponent;
         public bool SignalRuntimeException(ScriptRuntimeException ex) => false;
         public DebuggerAction GetAction(int ip, SourceRef sourceRef)
         {
-            if (IsPauseRequested()) throw new TimeoutException("Lua 脚本执行超时");
+            if (IsPauseRequested()) throw new TimeoutException(UiText.Get("Lua 脚本执行超时"));
             return new DebuggerAction();
         }
         public void SignalExecutionEnded() { }
@@ -530,7 +530,7 @@ host.RegisterComponent = host.registerComponent;
     private static void ValidatePluginPayload(JsonElement payload)
     {
         if (payload.GetRawText().Length > MaximumPluginJsonChars)
-            throw new InvalidDataException("插件参数或返回值过大");
+            throw new InvalidDataException(UiText.Get("插件参数或返回值过大"));
     }
 
     private static readonly HashSet<string> KnownPermissions = new(StringComparer.Ordinal)
@@ -564,7 +564,7 @@ host.RegisterComponent = host.registerComponent;
     /// </summary>
     private static string LimitPanelContent(string? content)
     {
-        if (content is { Length: > 4096 }) throw new InvalidDataException("插件面板文本不能超过 4096 个字符");
+        if (content is { Length: > 4096 }) throw new InvalidDataException(UiText.Get("插件面板文本不能超过 4096 个字符"));
         return content ?? string.Empty;
     }
 

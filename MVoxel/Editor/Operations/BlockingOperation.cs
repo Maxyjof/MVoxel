@@ -97,7 +97,7 @@ internal sealed class BlockingOperationRunner : IDisposable
             if (_snapshot is not { CanCancel: true } snapshot || _cancellation is null) return false;
             _snapshot = snapshot with
             {
-                Detail = "正在取消本次操作…",
+                Detail = UiText.Get("正在取消本次操作…"),
                 CanCancel = false,
                 CancelRequested = true,
             };
@@ -325,9 +325,9 @@ internal static class BlockingOperationDialog
                 ImGui.Dummy(new Vector2(0F, UiScale.Px(8F)));
                 ImGui.ProgressBar(Math.Clamp(progress, 0F, 1F), new Vector2(-1F, 18F), $"{progress * 100F:0}%");
                 ImGui.Dummy(new Vector2(0F, UiScale.Px(8F)));
-                if (canCancel && ImGui.Button("取消本次操作", UiScale.Size(126F, 32F))) requestCancel?.Invoke();
+                if (canCancel && UiScale.Button(UiText.Get("取消本次操作"), 126F, 32F)) requestCancel?.Invoke();
                 ImGui.SameLine();
-                ImGui.TextDisabled(cancelRequested ? "正在取消…" : canCancel ? "可继续等待，或取消。" : "当前步骤将安全完成。");
+                ImGui.TextDisabled(cancelRequested ? UiText.Get("正在取消…") : canCancel ? UiText.Get("可继续等待，或取消。") : UiText.Get("当前步骤将安全完成。"));
             }
 
             ImGui.EndPopup();

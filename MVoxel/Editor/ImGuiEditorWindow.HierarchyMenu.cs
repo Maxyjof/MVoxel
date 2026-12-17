@@ -15,7 +15,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_sceneDocument is null || GetSelectedSceneObject() is not { } target) return;
         if (target.Locked)
         {
-            SetStatus("对象已锁定，先解锁再删除");
+            SetStatus(UiText.Get("对象已锁定，先解锁再删除"));
             return;
         }
 
@@ -46,24 +46,24 @@ internal sealed partial class ImGuiEditorWindow
         MarkSceneDocumentDirty();
         RebuildObjectVoxelWorld();
         ResetAfterVoxelTransform();
-        SetStatus($"已删除 {removed.Count} 个对象");
+        SetStatus(UiText.Format($"已删除 {removed.Count} 个对象"));
     }
 
     private void DrawHierarchyCreateMenu(SceneObject? parent)
     {
         if (_sceneDocument is null) return;
-        if (ImGui.MenuItem("创建空对象")) CreateHierarchyObject("空对象", parent, false);
-        if (ImGui.MenuItem("创建体素模型")) CreateHierarchyObject("体素模型", parent, true);
-        if (ImGui.MenuItem("创建曲线渲染器")) CreateCurveRendererObject("曲线渲染器", parent);
-        if (ImGui.MenuItem("创建树生成器")) CreateTreeGeneratorObject("树生成器", parent);
-        if (ImGui.MenuItem("创建相机"))
+        if (ImGui.MenuItem(UiText.Get("创建空对象"))) CreateHierarchyObject(UiText.Get("空对象"), parent, false);
+        if (ImGui.MenuItem(UiText.Get("创建体素模型"))) CreateHierarchyObject(UiText.Get("体素模型"), parent, true);
+        if (ImGui.MenuItem(UiText.Get("创建曲线渲染器"))) CreateCurveRendererObject(UiText.Get("曲线渲染器"), parent);
+        if (ImGui.MenuItem(UiText.Get("创建树生成器"))) CreateTreeGeneratorObject(UiText.Get("树生成器"), parent);
+        if (ImGui.MenuItem(UiText.Get("创建相机")))
         {
-            var item = CreateHierarchyObject("相机", parent, false);
+            var item = CreateHierarchyObject(UiText.Get("相机"), parent, false);
             item.Components.Add(SceneComponentTypes.CreateCamera());
         }
-        if (ImGui.BeginMenu("光源"))
+        if (ImGui.BeginMenu(UiText.Get("光源")))
         {
-            foreach (var (name, shape) in new[] { ("点光源", LightShape.Point), ("聚光灯", LightShape.Spot), ("方向光", LightShape.Directional), ("面积灯", LightShape.Area) })
+            foreach (var (name, shape) in new[] { (UiText.Get("点光源"), LightShape.Point), (UiText.Get("聚光灯"), LightShape.Spot), (UiText.Get("方向光"), LightShape.Directional), (UiText.Get("面积灯"), LightShape.Area) })
                 if (ImGui.MenuItem(name))
                 {
                     var item = CreateHierarchyObject(name, parent, false);
@@ -81,7 +81,7 @@ internal sealed partial class ImGuiEditorWindow
             model ? TransformComponent.FromGrid(GridTransform.Identity) : TransformComponent.FromFree(FreeTransform.Identity));
         if (model)
         {
-            item.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, 0, "手动创建", name));
+            item.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, 0, UiText.Get("手动创建"), name));
             _objectVoxels.GetOrCreate(item.Id);
         }
         _selectedSceneObjectId = item.Id;

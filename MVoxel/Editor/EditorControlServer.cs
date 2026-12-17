@@ -68,14 +68,14 @@ internal sealed class EditorControlServer : IDisposable
                 try
                 {
                     var line = await reader.ReadLineAsync(_cancellation.Token);
-                    if (line is null || line.Length > MaximumRequestChars) throw new InvalidDataException("编辑器命令请求过大");
+                    if (line is null || line.Length > MaximumRequestChars) throw new InvalidDataException(UiText.Get("编辑器命令请求过大"));
                     if (string.IsNullOrWhiteSpace(line)) continue;
                     using var document = JsonDocument.Parse(line, RequestJsonOptions);
                     var completion = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
                     _pendingRequests.Enqueue(new PendingRequest(document.RootElement.Clone(), completion));
                     var result = await completion.Task.WaitAsync(TimeSpan.FromSeconds(30), _cancellation.Token);
                     var response = JsonSerializer.Serialize(new { ok = true, result });
-                    if (response.Length > MaximumResponseChars) throw new InvalidDataException("编辑器命令响应过大");
+                    if (response.Length > MaximumResponseChars) throw new InvalidDataException(UiText.Get("编辑器命令响应过大"));
                     await writer.WriteLineAsync(response);
                 }
                 catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)

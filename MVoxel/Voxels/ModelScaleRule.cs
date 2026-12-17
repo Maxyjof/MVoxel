@@ -99,7 +99,7 @@ public static class ModelScaleRule
                 out _, cancellation, null, OutputBudget);
             if (scaled.OccupiedVoxelCount == 0)
             {
-                error = "缩放后模型为空，请调整倍数";
+                error = UiText.Get("缩放后模型为空，请调整倍数");
                 return false;
             }
 

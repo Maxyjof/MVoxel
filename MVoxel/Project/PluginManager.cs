@@ -196,7 +196,7 @@ public static class PluginManager
         var root = Path.GetFullPath(packageInfo.RootDirectory);
         var entry = Path.GetFullPath(Path.Combine(root, packageInfo.Entry));
         if (!entry.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(entry))
-            throw new FileNotFoundException("插件脚本入口不存在", entry);
+            throw new FileNotFoundException(UiText.Get("插件脚本入口不存在"), entry);
         return entry;
     }
 
@@ -211,17 +211,17 @@ public static class PluginManager
         var packagePath = Path.Combine(source, "package.json");
         if (!File.Exists(packagePath)) throw new FileNotFoundException("插件目录缺少 package.json", packagePath);
         var package = JsonSerializer.Deserialize<EditorPluginPackage>(File.ReadAllText(packagePath), JsonOptions)
-            ?? throw new InvalidDataException("插件清单为空");
+            ?? throw new InvalidDataException(UiText.Get("插件清单为空"));
         Validate(package);
         if (package.Id is MvoxMcpPluginId or LuaSamplePluginId)
-            throw new InvalidDataException($"插件 ID 属于程序内置插件，不能安装同名插件：{package.Id}");
+            throw new InvalidDataException(UiText.Format($"插件 ID 属于程序内置插件，不能安装同名插件：{package.Id}"));
         var destination = Path.Combine(AppPaths.PluginDirectory, package.Id);
         var destinationFull = Path.GetFullPath(destination);
         if (string.Equals(destinationFull, source, StringComparison.OrdinalIgnoreCase))
             return CreateInstalledPackage(package, source);
         if (source.StartsWith(destinationFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
             destinationFull.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("插件安装源不能位于目标插件目录或其子目录内");
+            throw new InvalidDataException(UiText.Get("插件安装源不能位于目标插件目录或其子目录内"));
 
         var staging = destinationFull + ".staging-" + Guid.NewGuid().ToString("N");
         try
@@ -232,7 +232,7 @@ public static class PluginManager
                 var relative = Path.GetRelativePath(source, file);
                 var target = Path.GetFullPath(Path.Combine(staging, relative));
                 if (!target.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("插件文件路径超出插件目录");
+                    throw new InvalidDataException(UiText.Get("插件文件路径超出插件目录"));
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(file, target, true);
             }
@@ -253,12 +253,12 @@ public static class PluginManager
                     try
                     {
                         if (Directory.Exists(destinationFull))
-                            throw new IOException("目标目录已存在，无法自动恢复旧版本");
+                            throw new IOException(UiText.Get("目标目录已存在，无法自动恢复旧版本"));
                         Directory.Move(backup, destinationFull);
                     }
                     catch (Exception restoreException) when (restoreException is IOException or UnauthorizedAccessException)
                     {
-                        var message = $"插件更新失败且旧版本未能自动恢复；备份保留在：{backup}。恢复原因：{restoreException.Message}";
+                        var message = UiText.Format($"插件更新失败且旧版本未能自动恢复；备份保留在：{backup}。恢复原因：{restoreException.Message}");
                         MVoxelLog.Warn(message);
                         throw new IOException(message, new AggregateException(installException, restoreException));
                     }
@@ -306,25 +306,25 @@ public static class PluginManager
             throw new FileNotFoundException("插件目录缺少 package.json", source);
         var output = Path.GetFullPath(outputFile);
         if (output.StartsWith(Path.TrimEndingDirectorySeparator(source) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("插件分发包不能输出到插件源目录内");
+            throw new InvalidDataException(UiText.Get("插件分发包不能输出到插件源目录内"));
         var files = EnumeratePluginFiles(source).ToArray();
         if (files.Length + 1 > MaximumPackageEntries)
-            throw new InvalidDataException($"插件文件数量不能超过 {MaximumPackageEntries - 1}");
+            throw new InvalidDataException(UiText.Format($"插件文件数量不能超过 {MaximumPackageEntries - 1}"));
         long sourceBytes = 0;
         foreach (var file in files)
         {
             if (string.Equals(Path.GetRelativePath(source, file), ChecksumsFileName, StringComparison.OrdinalIgnoreCase)) continue;
             var size = new FileInfo(file).Length;
             if (size > MaximumPackageBytes - sourceBytes)
-                throw new InvalidDataException("插件文件总大小超过 1 GiB");
+                throw new InvalidDataException(UiText.Get("插件文件总大小超过 1 GiB"));
             sourceBytes += size;
         }
         var package = JsonSerializer.Deserialize<EditorPluginPackage>(File.ReadAllText(packagePath), JsonOptions)
-            ?? throw new InvalidDataException("插件清单为空");
+            ?? throw new InvalidDataException(UiText.Get("插件清单为空"));
         Validate(package);
         ResolveEntryPath(CreateInstalledPackage(package, source));
         var directory = Path.GetDirectoryName(output)
-            ?? throw new ArgumentException("输出路径必须包含目录", nameof(outputFile));
+            ?? throw new ArgumentException(UiText.Get("输出路径必须包含目录"), nameof(outputFile));
         Directory.CreateDirectory(directory);
         var temporary = output + ".tmp-" + Guid.NewGuid().ToString("N");
         var checksums = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -346,7 +346,7 @@ public static class PluginManager
                     while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
                     {
                         if (read > MaximumPackageBytes - writtenBytes)
-                            throw new InvalidDataException("插件文件总大小超过 1 GiB");
+                            throw new InvalidDataException(UiText.Get("插件文件总大小超过 1 GiB"));
                         writtenBytes += read;
                         hash.AppendData(buffer, 0, read);
                         outputStream.Write(buffer, 0, read);
@@ -355,7 +355,7 @@ public static class PluginManager
                 }
                 var checksumJson = JsonSerializer.Serialize(checksums, JsonOptions);
                 if (System.Text.Encoding.UTF8.GetByteCount(checksumJson) + 3L > MaximumPackageBytes - writtenBytes)
-                    throw new InvalidDataException("插件文件及校验清单总大小超过 1 GiB");
+                    throw new InvalidDataException(UiText.Get("插件文件及校验清单总大小超过 1 GiB"));
                 var manifest = archive.CreateEntry(ChecksumsFileName);
                 using var stream = manifest.Open();
                 using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8);
@@ -378,12 +378,12 @@ public static class PluginManager
         while (pending.TryPop(out var directory))
         {
             if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException($"插件目录不能包含链接：{directory}");
+                throw new InvalidDataException(UiText.Format($"插件目录不能包含链接：{directory}"));
             foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
             {
                 var attributes = File.GetAttributes(entry);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException($"插件目录不能包含链接：{entry}");
+                    throw new InvalidDataException(UiText.Format($"插件目录不能包含链接：{entry}"));
                 if ((attributes & FileAttributes.Directory) != 0) pending.Push(entry);
                 else yield return entry;
             }
@@ -399,19 +399,19 @@ public static class PluginManager
     public static EditorPluginPackage InstallFromPackage(string packageFile)
     {
         var full = Path.GetFullPath(packageFile);
-        if (!File.Exists(full)) throw new FileNotFoundException("插件分发包不存在", full);
+        if (!File.Exists(full)) throw new FileNotFoundException(UiText.Get("插件分发包不存在"), full);
         var staging = Path.Combine(Path.GetTempPath(), "MVoxel", "plugin-install-" + Guid.NewGuid().ToString("N"));
         try
         {
             using (var archive = ZipFile.OpenRead(full))
             {
                 if (archive.Entries.Count > MaximumPackageEntries)
-                    throw new InvalidDataException($"插件包条目数量不能超过 {MaximumPackageEntries}");
+                    throw new InvalidDataException(UiText.Format($"插件包条目数量不能超过 {MaximumPackageEntries}"));
                 long total = 0;
                 foreach (var entry in archive.Entries)
                 {
                     if (entry.Length > MaximumPackageBytes - total)
-                        throw new InvalidDataException("插件包解压大小超过 1 GiB");
+                        throw new InvalidDataException(UiText.Get("插件包解压大小超过 1 GiB"));
                     total += entry.Length;
                 }
                 Directory.CreateDirectory(staging);
@@ -421,13 +421,13 @@ public static class PluginManager
                 {
                     var relative = entry.FullName.Replace('\\', '/');
                     if (string.IsNullOrWhiteSpace(relative) || relative.StartsWith('/') || relative.Contains(':'))
-                        throw new InvalidDataException($"插件包路径无效：{entry.FullName}");
+                        throw new InvalidDataException(UiText.Format($"插件包路径无效：{entry.FullName}"));
                     var target = Path.GetFullPath(Path.Combine(staging, relative.Replace('/', Path.DirectorySeparatorChar)));
                     if (!target.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException($"插件包路径超出目录：{entry.FullName}");
+                        throw new InvalidDataException(UiText.Format($"插件包路径超出目录：{entry.FullName}"));
                     if (relative.EndsWith('/'))
                     {
-                        if (entry.Length != 0) throw new InvalidDataException("插件包目录条目包含数据");
+                        if (entry.Length != 0) throw new InvalidDataException(UiText.Get("插件包目录条目包含数据"));
                         Directory.CreateDirectory(target);
                         continue;
                     }
@@ -439,21 +439,21 @@ public static class PluginManager
                     while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
                     {
                         if (read > MaximumPackageBytes - extracted || read > entry.Length - entryBytes)
-                            throw new InvalidDataException("插件包实际解压大小超过限制或与声明不符");
+                            throw new InvalidDataException(UiText.Get("插件包实际解压大小超过限制或与声明不符"));
                         extracted += read;
                         entryBytes += read;
                         outputStream.Write(buffer, 0, read);
                     }
-                    if (entryBytes != entry.Length) throw new InvalidDataException("插件包条目大小与声明不符");
+                    if (entryBytes != entry.Length) throw new InvalidDataException(UiText.Get("插件包条目大小与声明不符"));
                 }
             }
             var checksumsPath = Path.Combine(staging, ChecksumsFileName);
-            if (!File.Exists(checksumsPath)) throw new InvalidDataException("插件分发包缺少校验清单");
+            if (!File.Exists(checksumsPath)) throw new InvalidDataException(UiText.Get("插件分发包缺少校验清单"));
             if (new FileInfo(checksumsPath).Length > 8 * 1024 * 1024)
-                throw new InvalidDataException("插件校验清单超过 8 MiB");
+                throw new InvalidDataException(UiText.Get("插件校验清单超过 8 MiB"));
             var checksums = JsonSerializer.Deserialize<Dictionary<string, string>>(
                 File.ReadAllText(checksumsPath), JsonOptions)
-                ?? throw new InvalidDataException("插件校验清单为空");
+                ?? throw new InvalidDataException(UiText.Get("插件校验清单为空"));
             var actualFiles = Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories)
                 .Select(file => Path.GetRelativePath(staging, file).Replace('\\', '/'))
                 .Where(relative => !string.Equals(relative, ChecksumsFileName, StringComparison.OrdinalIgnoreCase))
@@ -462,15 +462,15 @@ public static class PluginManager
             foreach (var (relative, expected) in checksums)
             {
                 if (relative.Contains('\\') || !listedFiles.Add(relative) || !actualFiles.Contains(relative))
-                    throw new InvalidDataException($"插件校验清单包含无效或重复路径：{relative}");
+                    throw new InvalidDataException(UiText.Format($"插件校验清单包含无效或重复路径：{relative}"));
                 var file = Path.GetFullPath(Path.Combine(staging, relative.Replace('/', Path.DirectorySeparatorChar)));
                 if (!file.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("插件分发包包含越界路径");
+                    throw new InvalidDataException(UiText.Get("插件分发包包含越界路径"));
                 if (!File.Exists(file) || !string.Equals(ComputeSha256(file), expected, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"插件文件校验失败：{relative}");
+                    throw new InvalidDataException(UiText.Format($"插件文件校验失败：{relative}"));
             }
             if (!actualFiles.SetEquals(listedFiles))
-                throw new InvalidDataException("插件分发包包含未列入校验清单的文件");
+                throw new InvalidDataException(UiText.Get("插件分发包包含未列入校验清单的文件"));
 
             return InstallFromDirectory(staging);
         }
@@ -517,9 +517,9 @@ public static class PluginManager
         {
             var manifest = JsonSerializer.Deserialize<PluginManifest>(File.ReadAllText(path), JsonOptions);
             if (manifest is null || manifest.Enabled is null || manifest.FormatVersion != 1)
-                throw new InvalidDataException($"插件启停清单为空、字段无效或版本不受支持：{path}");
+                throw new InvalidDataException(UiText.Format($"插件启停清单为空、字段无效或版本不受支持：{path}"));
             if (strict && manifest.Enabled.Any(item => !IsValidPluginId(item)))
-                throw new InvalidDataException($"插件启停清单包含无效 ID，未修改原文件：{path}");
+                throw new InvalidDataException(UiText.Format($"插件启停清单包含无效 ID，未修改原文件：{path}"));
             return manifest.Enabled
                 .Where(item => IsValidPluginId(item))
                 .Distinct(StringComparer.Ordinal)
@@ -527,7 +527,7 @@ public static class PluginManager
         }
         catch (JsonException exception)
         {
-            throw new InvalidDataException($"插件启停清单格式无效，保留原文件：{path}，原因：{exception.Message}", exception);
+            throw new InvalidDataException(UiText.Format($"插件启停清单格式无效，保留原文件：{path}，原因：{exception.Message}"), exception);
         }
     }
 
@@ -621,18 +621,18 @@ public static class PluginManager
     /// <returns>被删除的插件目录绝对路径</returns>
     public static string Uninstall(string pluginId, ProjectHandle? project = null)
     {
-        if (!IsValidPluginId(pluginId)) throw new InvalidDataException("插件 ID 无效");
+        if (!IsValidPluginId(pluginId)) throw new InvalidDataException(UiText.Get("插件 ID 无效"));
         if (pluginId is MvoxMcpPluginId or LuaSamplePluginId)
-            throw new InvalidOperationException("内置插件不能删除，只能在项目里停用");
+            throw new InvalidOperationException(UiText.Get("内置插件不能删除，只能在项目里停用"));
         var package = ListInstalled().FirstOrDefault(item => string.Equals(item.Id, pluginId, StringComparison.Ordinal))
-            ?? throw new FileNotFoundException("找不到要删除的插件", pluginId);
+            ?? throw new FileNotFoundException(UiText.Get("找不到要删除的插件"), pluginId);
         if (!string.Equals(package.Source, "installed", StringComparison.Ordinal))
-            throw new InvalidOperationException("内置插件不能删除");
+            throw new InvalidOperationException(UiText.Get("内置插件不能删除"));
         var root = Path.GetFullPath(AppPaths.PluginDirectory);
         var directory = Path.GetFullPath(package.RootDirectory);
         if (!string.Equals(directory, Path.Combine(root, pluginId), StringComparison.OrdinalIgnoreCase) ||
             !directory.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("插件目录不在编辑器插件目录内或与 ID 不一致，拒绝删除");
+            throw new InvalidOperationException(UiText.Get("插件目录不在编辑器插件目录内或与 ID 不一致，拒绝删除"));
 
         if (project is not null)
         {
@@ -670,13 +670,13 @@ public static class PluginManager
               packageInfo.Entry.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)) ||
             Path.IsPathRooted(packageInfo.Entry) || packageInfo.Entry.Contains("..", StringComparison.Ordinal))
         {
-            throw new InvalidDataException("插件 ID 或入口文件不符合安全要求");
+            throw new InvalidDataException(UiText.Get("插件 ID 或入口文件不符合安全要求"));
         }
         foreach (var dependency in packageInfo.Dependencies)
         {
             if (!IsValidPluginId(dependency.Key) || !IsValidVersionRange(dependency.Value) ||
                 string.Equals(dependency.Key, packageInfo.Id, StringComparison.Ordinal))
-                throw new InvalidDataException("插件依赖声明不符合安全要求");
+                throw new InvalidDataException(UiText.Get("插件依赖声明不符合安全要求"));
         }
     }
 
@@ -755,14 +755,14 @@ public static class PluginManager
     private static void Update(ProjectHandle project, string pluginId, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(project);
-        if (!IsValidPluginId(pluginId)) throw new ArgumentException("插件 ID 不合法", nameof(pluginId));
+        if (!IsValidPluginId(pluginId)) throw new ArgumentException(UiText.Get("插件 ID 不合法"), nameof(pluginId));
         var installed = ListInstalled().ToDictionary(item => item.Id, StringComparer.Ordinal);
 
         var current = ReadEnabled(project, strict: true).ToHashSet(StringComparer.Ordinal);
         if (enabled)
         {
             var packageInfo = installed.GetValueOrDefault(pluginId)
-                ?? throw new InvalidOperationException($"未找到编辑器级插件：{pluginId}");
+                ?? throw new InvalidOperationException(UiText.Format($"未找到编辑器级插件：{pluginId}"));
             Validate(packageInfo);
             AddDependencies(pluginId, installed, current, new HashSet<string>(StringComparer.Ordinal));
         }
@@ -771,7 +771,7 @@ public static class PluginManager
             var dependent = installed.Values.FirstOrDefault(item =>
                 current.Contains(item.Id) && item.Dependencies.ContainsKey(pluginId));
             if (dependent is not null)
-                throw new InvalidOperationException($"插件仍被已启用插件依赖：{dependent.Id}");
+                throw new InvalidOperationException(UiText.Format($"插件仍被已启用插件依赖：{dependent.Id}"));
             current.Remove(pluginId);
         }
         WritePluginState(project, current, installed);
@@ -819,15 +819,15 @@ public static class PluginManager
         ISet<string> visiting)
     {
         if (!installed.TryGetValue(pluginId, out var package))
-            throw new InvalidOperationException($"插件依赖未安装：{pluginId}");
+            throw new InvalidOperationException(UiText.Format($"插件依赖未安装：{pluginId}"));
         if (!visiting.Add(pluginId))
-            throw new InvalidOperationException($"插件依赖存在循环：{pluginId}");
+            throw new InvalidOperationException(UiText.Format($"插件依赖存在循环：{pluginId}"));
         foreach (var dependency in package.Dependencies)
         {
             if (!installed.TryGetValue(dependency.Key, out var dependencyPackage))
-                throw new InvalidOperationException($"插件依赖未安装：{dependency.Key}");
+                throw new InvalidOperationException(UiText.Format($"插件依赖未安装：{dependency.Key}"));
             if (!IsVersionSatisfied(dependencyPackage.Version, dependency.Value))
-                throw new InvalidOperationException($"插件依赖版本不满足：{dependency.Key} {dependency.Value}，实际为 {dependencyPackage.Version}");
+                throw new InvalidOperationException(UiText.Format($"插件依赖版本不满足：{dependency.Key} {dependency.Value}，实际为 {dependencyPackage.Version}"));
             AddDependencies(dependency.Key, installed, enabled, visiting);
         }
         visiting.Remove(pluginId);

@@ -81,7 +81,7 @@ internal sealed class VulkanDeviceProbe : IDisposable
             if (result != Result.Success)
             {
                 probe = null;
-                diagnostic = $"创建 Vulkan Instance 失败：{result}";
+                diagnostic = UiText.Format($"创建 Vulkan Instance 失败：{result}");
                 return false;
             }
 
@@ -92,12 +92,12 @@ internal sealed class VulkanDeviceProbe : IDisposable
                 {
                     runtime.Api.DestroyInstance(instance, null);
                     probe = null;
-                    diagnostic = "Vulkan Instance 创建成功，但没有找到物理设备";
+                    diagnostic = UiText.Get("Vulkan Instance 创建成功，但没有找到物理设备");
                     return false;
                 }
 
                 probe = new VulkanDeviceProbe(runtime, instance, devices);
-                diagnostic = $"已探测 {devices.Count} 个 Vulkan 物理设备";
+                diagnostic = UiText.Format($"已探测 {devices.Count} 个 Vulkan 物理设备");
                 return true;
             }
             catch
@@ -208,7 +208,7 @@ internal sealed class VulkanDeviceProbe : IDisposable
                     rayQueryFeatures.RayQuery,
                 (extensionNames.Contains(KhrBufferDeviceAddress.ExtensionName, StringComparer.Ordinal) ||
                     properties.ApiVersion >= Vk.Version12) && bufferDeviceAddressFeatures.BufferDeviceAddress,
-                $"已读取设备扩展 {extensionNames.Count} 项与光追 Feature 链"));
+                UiText.Format($"已读取设备扩展 {extensionNames.Count} 项与光追 Feature 链")));
         }
 
         return devices;
@@ -225,7 +225,7 @@ internal sealed class VulkanDeviceProbe : IDisposable
             length++;
         }
 
-        return Marshal.PtrToStringUTF8((nint)value, length) ?? "未命名 Vulkan 设备";
+        return Marshal.PtrToStringUTF8((nint)value, length) ?? UiText.Get("未命名 Vulkan 设备");
     }
 
     /// <summary>

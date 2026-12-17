@@ -48,29 +48,29 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawPaletteContentsCore()
     {
         EnsureModelBrushMaterialTarget();
-        ImGui.SeparatorText("画笔颜色");
+        ImGui.SeparatorText(UiText.Get("画笔颜色"));
         var color = _sampledBrushColor ?? _palette[Math.Clamp(_paletteIndex, 0, VoxelPalette.EntryCount - 1)];
-        ImGui.ColorButton("当前画笔颜色", new Vector4(color.R / 255F, color.G / 255F, color.B / 255F, color.A / 255F),
+        ImGui.ColorButton(UiText.Get("当前画笔颜色"), new Vector4(color.R / 255F, color.G / 255F, color.B / 255F, color.A / 255F),
             ImGuiColorEditFlags.NoTooltip, new Vector2(ImGui.GetFrameHeight() * 2F, ImGui.GetFrameHeight()));
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip($"新方块基础色：RGB({color.R}, {color.G}, {color.B})，Alpha {color.A}");
-        var label = _sampledBrushColor.HasValue ? "取样色" : $"色板 {_paletteIndex + 1}";
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Format($"新方块基础色：RGB({color.R}, {color.G}, {color.B})，Alpha {color.A}"));
+        var label = _sampledBrushColor.HasValue ? UiText.Get("取样色") : UiText.Format($"色板 {_paletteIndex + 1}");
         ContinueMaterialControl(ImGui.CalcTextSize(label).X);
         ImGui.TextUnformatted(label);
         var sampling = _screenColorSampling;
-        var sampleLabel = sampling ? "取消取色" : "取色";
+        var sampleLabel = sampling ? UiText.Get("取消取色") : UiText.Get("取色");
         ContinueMaterialControl(MaterialButtonWidth(sampleLabel));
         if (ImGui.Button(sampleLabel))
         {
             _screenColorSampling = !sampling;
             _screenColorSamplingArmed = false;
-            SetStatus(sampling ? "已取消取色" : "点击场景体素取原色，其他位置取显示颜色；Esc取消");
+            SetStatus(sampling ? UiText.Get("已取消取色") : UiText.Get("点击场景体素取原色，其他位置取显示颜色；Esc取消"));
         }
         DrawPaletteSelector();
         if (_project is not null)
         {
-            if (ImGui.SmallButton("编辑项目色板")) OpenSettings(1, 3);
+            if (ImGui.SmallButton(UiText.Get("编辑项目色板"))) OpenSettings(1, 3);
         }
-        ImGui.SeparatorText("画笔材质");
+        ImGui.SeparatorText(UiText.Get("画笔材质"));
         DrawBrushMaterialSelector();
         DrawBrushProperties();
     }
@@ -82,22 +82,22 @@ internal sealed partial class ImGuiEditorWindow
         if (component is null)
         {
             ImGui.BeginDisabled();
-            ImGui.Button("先选中模型组件", new Vector2(-1F, 0F));
+            ImGui.Button(UiText.Get("先选中模型组件"), new Vector2(-1F, 0F));
             ImGui.EndDisabled();
             return;
         }
         var selected = FindCurrentBrushMaterial();
-        var display = _brushMaterialSlot == 0 ? "槽0 · 默认材质" : $"槽{_brushMaterialSlot} · {selected?.Name}";
+        var display = _brushMaterialSlot == 0 ? UiText.Get("槽0 · 默认材质") : UiText.Format($"槽{_brushMaterialSlot} · {selected?.Name}");
         ImGui.SetNextItemWidth(StableContentWidth());
         if (ImGui.BeginCombo("##绘制材质", display))
         {
-            if (ImGui.Selectable("槽0 · 默认材质", _brushMaterialSlot == 0)) SetModelBrushMaterialSlot(0);
+            if (ImGui.Selectable(UiText.Get("槽0 · 默认材质"), _brushMaterialSlot == 0)) SetModelBrushMaterialSlot(0);
             foreach (var binding in (SceneComponentTypes.ReadVoxelModel(component).MaterialSlots ?? []).OrderBy(item => item.Slot))
             {
                 var asset = FindMaterialAsset(binding.MaterialAsset);
                 ImGui.PushID(binding.Slot);
                 ImGui.BeginDisabled(asset is null);
-                if (ImGui.Selectable($"槽{binding.Slot} · {asset?.Name ?? "资产缺失"}", _brushMaterialSlot == binding.Slot))
+                if (ImGui.Selectable(UiText.Format($"槽{binding.Slot} · {asset?.Name ?? UiText.Get("资产缺失")}"), _brushMaterialSlot == binding.Slot))
                     SetModelBrushMaterialSlot((ushort)binding.Slot);
                 ImGui.EndDisabled();
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(binding.MaterialAsset);
@@ -105,14 +105,14 @@ internal sealed partial class ImGuiEditorWindow
             }
             ImGui.EndCombo();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("本模型的本地槽位，仅用于新方块；切换模型后恢复槽0");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("本模型的本地槽位，仅用于新方块；切换模型后恢复槽0"));
         selected = FindCurrentBrushMaterial();
-        if (selected is not null && !IsEmbeddedStageMaterial(selected) && ImGui.Button("打开材质检查器")) OpenMaterialInspector(selected);
+        if (selected is not null && !IsEmbeddedStageMaterial(selected) && ImGui.Button(UiText.Get("打开材质检查器"))) OpenMaterialInspector(selected);
     }
 
     private void DrawModelMaterialSlotsCore(SceneObject modelObject)
     {
-        if (!ImGui.CollapsingHeader("材质槽位", ImGuiTreeNodeFlags.SpanAvailWidth)) return;
+        if (!ImGui.CollapsingHeader(UiText.Get("材质槽位"), ImGuiTreeNodeFlags.SpanAvailWidth)) return;
         var component = modelObject.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel);
         if (component is null) return;
         var data = SceneComponentTypes.ReadVoxelModel(component);
@@ -121,8 +121,8 @@ internal sealed partial class ImGuiEditorWindow
             ? world.EnumerateOccupied().GroupBy(item => (int)item.Value.MaterialSlot).ToDictionary(group => group.Key, group => group.Count())
             : new Dictionary<int, int>();
         ImGui.PushID($"model-materials-{modelObject.Id}");
-        ImGui.TextUnformatted("槽0 · 默认材质");
-        var defaultCount = $"{usage.GetValueOrDefault(0):N0}个方块";
+        ImGui.TextUnformatted(UiText.Get("槽0 · 默认材质"));
+        var defaultCount = UiText.Format($"{usage.GetValueOrDefault(0):N0}个方块");
         ContinueMaterialControl(ImGui.CalcTextSize(defaultCount).X);
         ImGui.TextDisabled(defaultCount);
         var requestDelete = false;
@@ -134,12 +134,12 @@ internal sealed partial class ImGuiEditorWindow
             var count = usage.GetValueOrDefault(slot);
             ImGui.PushID(slot);
             ImGui.Separator();
-            ImGui.TextUnformatted($"槽{slot}");
-            var countLabel = $"{count:N0}个方块";
+            ImGui.TextUnformatted(UiText.Format($"槽{slot}"));
+            var countLabel = UiText.Format($"{count:N0}个方块");
             ContinueMaterialControl(ImGui.CalcTextSize(countLabel).X);
             ImGui.TextDisabled(countLabel);
             ImGui.SetNextItemWidth(StableContentWidth());
-            var slotLabel = material is null && bound ? "资产缺失 · 诊断外观" : material?.Name ?? (bound ? "资产缺失" : "未绑定");
+            var slotLabel = material is null && bound ? UiText.Get("资产缺失 · 诊断外观") : material?.Name ?? (bound ? UiText.Get("资产缺失") : UiText.Get("未绑定"));
             if (ImGui.BeginCombo("##slot-asset", slotLabel))
             {
                 DrawMaterialAssetChoices(candidate =>
@@ -149,15 +149,15 @@ internal sealed partial class ImGuiEditorWindow
                 }, binding.MaterialAsset);
                 ImGui.EndCombo();
             }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(bound ? $"{binding.MaterialAsset}\n替换共享资产引用" : "体素保留此编号，但组件没有绑定");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(bound ? UiText.Format($"{binding.MaterialAsset}\n替换共享资产引用") : UiText.Get("体素保留此编号，但组件没有绑定"));
             material = bindings.TryGetValue(slot, out var current) ? FindMaterialAsset(current.MaterialAsset) : null;
             if (material is not null)
             {
-                if (!IsEmbeddedStageMaterial(material) && ImGui.SmallButton("打开材质检查器")) OpenMaterialInspector(material);
-                ContinueMaterialControl(MaterialButtonWidth("删除槽位"));
+                if (!IsEmbeddedStageMaterial(material) && ImGui.SmallButton(UiText.Get("打开材质检查器"))) OpenMaterialInspector(material);
+                ContinueMaterialControl(MaterialButtonWidth(UiText.Get("删除槽位")));
             }
             ImGui.BeginDisabled(!bindings.ContainsKey(slot));
-            if (ImGui.SmallButton("删除槽位"))
+            if (ImGui.SmallButton(UiText.Get("删除槽位")))
             {
                 if (count == 0)
                 {
@@ -173,31 +173,31 @@ internal sealed partial class ImGuiEditorWindow
             }
             ImGui.EndDisabled();
             if (!bound && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("未绑定资产的槽位没有可删除的引用");
+                ImGui.SetTooltip(UiText.Get("未绑定资产的槽位没有可删除的引用"));
             ImGui.PopID();
         }
         ImGui.Separator();
         ImGui.SetNextItemWidth(StableContentWidth());
-        if (ImGui.BeginCombo("##add-material-slot", "添加材质槽位…"))
+        if (ImGui.BeginCombo("##add-material-slot", UiText.Get("添加材质槽位…")))
         {
             DrawMaterialAssetChoices(candidate =>
             {
                 var slot = Enumerable.Range(1, ushort.MaxValue).FirstOrDefault(value => !bindings.ContainsKey(value) && !usage.ContainsKey(value));
-                if (slot == 0) { SetStatus("此模型没有未绑定且未被体素占用的可用槽位"); return; }
+                if (slot == 0) { SetStatus(UiText.Get("此模型没有未绑定且未被体素占用的可用槽位")); return; }
                 bindings[slot] = new MaterialSlotBinding(slot, RelativeMaterialAssetPath(candidate));
                 SaveModelMaterialBindings(modelObject, component, data, bindings);
             }, null);
             ImGui.EndCombo();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("添加槽位时会跳过仍被体素占用的编号");
-        if (requestDelete) ImGui.OpenPopup("删除材质槽位");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("添加槽位时会跳过仍被体素占用的编号"));
+        if (requestDelete) ImGui.OpenPopup(UiText.Get("删除材质槽位"));
         DrawDeleteMaterialSlotConfirmation(modelObject, component, usage);
         ImGui.PopID();
     }
 
     private void DrawDeleteMaterialSlotConfirmation(SceneObject modelObject, ComponentRecord component, Dictionary<int, int> usage)
     {
-        if (!CenteredModal.Begin("删除材质槽位", ImGuiWindowFlags.AlwaysAutoResize)) return;
+        if (!CenteredModal.Begin(UiText.Get("删除材质槽位"), ImGuiWindowFlags.AlwaysAutoResize)) return;
         if (_materialDeleteTarget != modelObject.Id)
         {
             ImGui.CloseCurrentPopup();
@@ -205,9 +205,9 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetFontSize() * 26F);
-        ImGui.TextWrapped($"槽{_materialDeleteSlot}被{usage.GetValueOrDefault(_materialDeleteSlot):N0}个方块使用。继续删除只移除组件绑定，保留体素原编号，并在列表显示为未绑定。");
+        ImGui.TextWrapped(UiText.Format($"槽{_materialDeleteSlot}被{usage.GetValueOrDefault(_materialDeleteSlot):N0}个方块使用。继续删除只移除组件绑定，保留体素原编号，并在列表显示为未绑定。"));
         ImGui.PopTextWrapPos();
-        if (ImGui.Button("删除并保留编号"))
+        if (ImGui.Button(UiText.Get("删除并保留编号")))
         {
             //确认时读取当前组件，避免覆盖同帧的其他槽位操作
             var data = SceneComponentTypes.ReadVoxelModel(component);
@@ -216,8 +216,8 @@ internal sealed partial class ImGuiEditorWindow
             _materialDeleteTarget = null;
             ImGui.CloseCurrentPopup();
         }
-        ContinueMaterialControl(MaterialButtonWidth("取消"));
-        if (ImGui.Button("取消"))
+        ContinueMaterialControl(MaterialButtonWidth(UiText.Get("取消")));
+        if (ImGui.Button(UiText.Get("取消")))
         {
             _materialDeleteTarget = null;
             ImGui.CloseCurrentPopup();
@@ -229,7 +229,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_project is null || !_brushMaterials.Any())
         {
-            ImGui.TextDisabled("请先在资产面板创建材质资产");
+            ImGui.TextDisabled(UiText.Get("请先在资产面板创建材质资产"));
             return;
         }
         foreach (var asset in _brushMaterials)

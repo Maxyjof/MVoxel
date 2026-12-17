@@ -53,21 +53,21 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_project is null)
         {
-            SetStatus("请先打开项目再编辑生成器");
+            SetStatus(UiText.Get("请先打开项目再编辑生成器"));
             return;
         }
 
         if (_generatorDirty && !discardCurrentDraft)
         {
             _showGeneratorPanel = true;
-            SetStatus("生成器源码尚未保存，请先保存或恢复已保存版本");
+            SetStatus(UiText.Get("生成器源码尚未保存，请先保存或恢复已保存版本"));
             return;
         }
 
         var absolutePath = ResolveGeneratorAssetPath(relativePath);
         if (absolutePath is null)
         {
-            SetStatus($"生成器资产路径无效：{relativePath}");
+            SetStatus(UiText.Format($"生成器资产路径无效：{relativePath}"));
             return;
         }
 
@@ -86,11 +86,11 @@ internal sealed partial class ImGuiEditorWindow
             _generatorDirty = false;
             DescribeGeneratorForUi(asset);
             _showGeneratorPanel = true;
-            SetStatus($"已打开生成器：{Path.GetFileName(absolutePath)}");
+            SetStatus(UiText.Format($"已打开生成器：{Path.GetFileName(absolutePath)}"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            _generatorMessage = $"打开生成器失败：{exception.Message}";
+            _generatorMessage = UiText.Format($"打开生成器失败：{exception.Message}");
             _generatorMessageError = true;
             _showGeneratorPanel = true;
             SetStatus(_generatorMessage);
@@ -106,14 +106,14 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_project is null)
         {
-            SetStatus("请先打开项目再创建生成器");
+            SetStatus(UiText.Get("请先打开项目再创建生成器"));
             return null;
         }
 
         if (_generatorDirty)
         {
             _showGeneratorPanel = true;
-            SetStatus("生成器源码尚未保存，请先保存或恢复已保存版本");
+            SetStatus(UiText.Get("生成器源码尚未保存，请先保存或恢复已保存版本"));
             return null;
         }
 
@@ -124,7 +124,7 @@ internal sealed partial class ImGuiEditorWindow
         var index = 1;
         do
         {
-            var name = templateName ?? "生成器";
+            var name = templateName ?? UiText.Get("生成器");
             relativePath = $"Generators/{name}{index}.mvgenerator";
             absolutePath = Path.Combine(directory, $"{name}{index}.mvgenerator");
             index++;
@@ -142,13 +142,13 @@ internal sealed partial class ImGuiEditorWindow
             };
             asset.Save(absolutePath);
             HandleAssetChanged(new ProjectAssetChange(relativePath, relativePath));
-            SetStatus($"已创建生成器：{Path.GetFileName(absolutePath)}");
+            SetStatus(UiText.Format($"已创建生成器：{Path.GetFileName(absolutePath)}"));
             OpenGeneratorAsset(relativePath);
             return relativePath;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            SetStatus($"创建生成器失败：{exception.Message}");
+            SetStatus(UiText.Format($"创建生成器失败：{exception.Message}"));
             return null;
         }
     }
@@ -197,7 +197,7 @@ internal sealed partial class ImGuiEditorWindow
 
             _generatorParameters.Clear();
             foreach (var (key, value) in refreshed) _generatorParameters[key] = value;
-            _generatorMessage = $"已加载生成器“{_generatorDefinition.Name}”，{_generatorDefinition.Parameters.Count} 个参数";
+            _generatorMessage = UiText.Format($"已加载生成器“{_generatorDefinition.Name}”，{_generatorDefinition.Parameters.Count} 个参数");
             _generatorMessageError = false;
         }
         catch (Exception exception)
@@ -205,7 +205,7 @@ internal sealed partial class ImGuiEditorWindow
             _generatorDefinition = null;
             _generatorDescribedSource = null;
             _generatorParameters.Clear();
-            _generatorMessage = $"生成器声明解析失败：{exception.Message}";
+            _generatorMessage = UiText.Format($"生成器声明解析失败：{exception.Message}");
             _generatorMessageError = true;
         }
     }
@@ -219,7 +219,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_applyPreset && _layoutPreset == LayoutPreset.Generator) ImGui.SetNextWindowFocus();
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize * .5F, ImGuiCond.FirstUseEver, new Vector2(.5F, .5F));
         ImGui.SetNextWindowSize(new Vector2(560F, 620F), ImGuiCond.FirstUseEver);
-        if (!BeginToolWindow("生成器##生成器面板", ImGuiWindowFlags.NoCollapse, () => _showGeneratorPanel = false))
+        if (!BeginToolWindow(UiText.Get("生成器##生成器面板"), ImGuiWindowFlags.NoCollapse, () => _showGeneratorPanel = false))
         {
             ImGui.End();
             return;
@@ -241,12 +241,12 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_project is null)
         {
-            ImGui.TextDisabled("打开项目后可在 Assets/Generators 中创建和运行生成器");
+            ImGui.TextDisabled(UiText.Get("打开项目后可在 Assets/Generators 中创建和运行生成器"));
             return;
         }
 
         var currentLabel = _generatorRelativePath is null
-            ? "未选择生成器"
+            ? UiText.Get("未选择生成器")
             : Path.GetFileName(_generatorRelativePath);
         ImGui.SetNextItemWidth(220F);
         if (ImGui.BeginCombo("##生成器选择", currentLabel))
@@ -263,28 +263,28 @@ internal sealed partial class ImGuiEditorWindow
             }
             else
             {
-                ImGui.TextDisabled("Generators 目录还没有生成器");
+                ImGui.TextDisabled(UiText.Get("Generators 目录还没有生成器"));
             }
 
             ImGui.EndCombo();
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("新建 JS")) CreateGeneratorAsset(GeneratorAsset.JavaScriptLanguage);
+        if (ImGui.Button(UiText.Get("新建 JS"))) CreateGeneratorAsset(GeneratorAsset.JavaScriptLanguage);
         ImGui.SameLine();
-        if (ImGui.Button("新建 Lua")) CreateGeneratorAsset(GeneratorAsset.LuaLanguage);
+        if (ImGui.Button(UiText.Get("新建 Lua"))) CreateGeneratorAsset(GeneratorAsset.LuaLanguage);
         ImGui.SameLine();
-        if (ImGui.Button("内置脚本")) ImGui.OpenPopup("内置生成器模板");
-        if (ImGui.BeginPopup("内置生成器模板"))
+        if (ImGui.Button(UiText.Get("内置脚本"))) ImGui.OpenPopup(UiText.Get("内置生成器模板"));
+        if (ImGui.BeginPopup(UiText.Get("内置生成器模板")))
         {
             foreach (var template in BuiltInGenerators.All)
                 if (ImGui.MenuItem(template.Name))
                     CreateGeneratorAsset(GeneratorAsset.JavaScriptLanguage, template.Name, template.Source);
             ImGui.EndPopup();
         }
-        if (ImGui.Button("保存源码")) SaveGeneratorSource();
+        if (ImGui.Button(UiText.Get("保存源码"))) SaveGeneratorSource();
         ImGui.SameLine();
-        if (ImGui.Button("重新读取声明"))
+        if (ImGui.Button(UiText.Get("重新读取声明")))
         {
             if (_generatorAsset is not null)
             {
@@ -296,9 +296,9 @@ internal sealed partial class ImGuiEditorWindow
         if (_generatorDirty)
         {
             ImGui.SameLine();
-            ImGui.TextColored(new Vector4(1F, 0.72F, 0.3F, 1F), "未保存");
+            ImGui.TextColored(new Vector4(1F, 0.72F, 0.3F, 1F), UiText.Get("未保存"));
             ImGui.SameLine();
-            if (ImGui.Button("恢复已保存版本") && _generatorRelativePath is not null)
+            if (ImGui.Button(UiText.Get("恢复已保存版本")) && _generatorRelativePath is not null)
                 OpenGeneratorAsset(_generatorRelativePath, discardCurrentDraft: true);
         }
     }
@@ -313,12 +313,12 @@ internal sealed partial class ImGuiEditorWindow
         if (_generatorAsset is null)
         {
             ImGui.BeginChild("##生成器源码空态", new Vector2(-1F, editorHeight), ImGuiChildFlags.Borders);
-            ImGui.TextDisabled("从左上角下拉选择生成器，或新建 JavaScript / Lua 生成器");
+            ImGui.TextDisabled(UiText.Get("从左上角下拉选择生成器，或新建 JavaScript / Lua 生成器"));
             ImGui.EndChild();
             return;
         }
 
-        ImGui.TextDisabled(_generatorAsset.Language == GeneratorAsset.LuaLanguage ? "Lua 源码" : "JavaScript 源码");
+        ImGui.TextDisabled(_generatorAsset.Language == GeneratorAsset.LuaLanguage ? UiText.Get("Lua 源码") : UiText.Get("JavaScript 源码"));
         var source = _generatorSource;
         if (ImGui.InputTextMultiline("##生成器源码", ref source, GeneratorSourceCapacity,
                 new Vector2(-1F, editorHeight), ImGuiInputTextFlags.AllowTabInput))
@@ -337,13 +337,13 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.BeginChild("##生成器参数区", new Vector2(-1F, -ImGui.GetFrameHeightWithSpacing() * 2F), ImGuiChildFlags.Borders);
         if (_generatorDefinition is null)
         {
-            ImGui.TextDisabled("源码中的 generator.define 声明无法解析，保存前请修正");
+            ImGui.TextDisabled(UiText.Get("源码中的 generator.define 声明无法解析，保存前请修正"));
             ImGui.EndChild();
             return;
         }
 
-        ImGui.TextUnformatted($"参数（{_generatorDefinition.Name}）");
-        if (_generatorDefinition.Parameters.Count == 0) ImGui.TextDisabled("该生成器没有声明参数");
+        ImGui.TextUnformatted(UiText.Format($"参数（{_generatorDefinition.Name}）"));
+        if (_generatorDefinition.Parameters.Count == 0) ImGui.TextDisabled(UiText.Get("该生成器没有声明参数"));
         foreach (var parameter in _generatorDefinition.Parameters)
         {
             var label = string.IsNullOrWhiteSpace(parameter.Label) ? parameter.Id : parameter.Label!;
@@ -355,12 +355,12 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.EndChild();
         var declarationCurrent = string.Equals(_generatorSource, _generatorDescribedSource, StringComparison.Ordinal);
         if (!declarationCurrent) ImGui.BeginDisabled();
-        if (ImGui.Button("运行并应用到当前世界", new Vector2(-1F, 0F))) RunGenerator();
+        if (ImGui.Button(UiText.Get("运行并应用到当前世界"), new Vector2(-1F, 0F))) RunGenerator();
         if (!declarationCurrent)
         {
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("源码已更改，请先重新读取声明或保存源码");
+                ImGui.SetTooltip(UiText.Get("源码已更改，请先重新读取声明或保存源码"));
         }
     }
 
@@ -490,14 +490,14 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_generatorAsset is null || _generatorRelativePath is null)
         {
-            SetStatus("没有可保存的生成器");
+            SetStatus(UiText.Get("没有可保存的生成器"));
             return;
         }
 
         var absolutePath = ResolveGeneratorAssetPath(_generatorRelativePath);
         if (absolutePath is null)
         {
-            SetStatus("生成器资产路径无效，已取消保存");
+            SetStatus(UiText.Get("生成器资产路径无效，已取消保存"));
             return;
         }
 
@@ -508,11 +508,11 @@ internal sealed partial class ImGuiEditorWindow
             _generatorDirty = false;
             DescribeGeneratorForUi(_generatorAsset);
             HandleAssetChanged(new ProjectAssetChange(_generatorRelativePath, _generatorRelativePath));
-            SetStatus($"生成器源码已保存：{Path.GetFileName(absolutePath)}");
+            SetStatus(UiText.Format($"生成器源码已保存：{Path.GetFileName(absolutePath)}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            _generatorMessage = $"保存生成器失败：{exception.Message}";
+            _generatorMessage = UiText.Format($"保存生成器失败：{exception.Message}");
             _generatorMessageError = true;
             SetStatus(_generatorMessage);
         }
@@ -526,7 +526,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_generatorAsset is null || _generatorDefinition is null ||
             !string.Equals(_generatorSource, _generatorDescribedSource, StringComparison.Ordinal))
         {
-            _generatorMessage = "请先打开并修正生成器声明再运行";
+            _generatorMessage = UiText.Get("请先打开并修正生成器声明再运行");
             _generatorMessageError = true;
             return;
         }
@@ -539,14 +539,14 @@ internal sealed partial class ImGuiEditorWindow
                 Source = _generatorSource,
             };
             var targetId = ResolveVoxelEditTarget(null);
-            if (targetId is null) { SetStatus("请先选择体素模型"); return; }
+            if (targetId is null) { SetStatus(UiText.Get("请先选择体素模型")); return; }
             var targetWorld = _objectVoxels.GetOrCreate(targetId.Value);
             var staged = GeneratorRunner.Run(asset, targetWorld, _generatorParameters, TimeSpan.FromSeconds(10));
             var command = new VoxelStrokeCommand(
-                $"运行生成器：{_generatorDefinition.Name}", targetWorld, staged, ObjectEditCallback(targetId.Value));
+                UiText.Format($"运行生成器：{_generatorDefinition.Name}"), targetWorld, staged, ObjectEditCallback(targetId.Value));
             if (command.ChangedCellCount == 0)
             {
-                _generatorMessage = "生成器运行完成，但没有产生任何变化";
+                _generatorMessage = UiText.Get("生成器运行完成，但没有产生任何变化");
                 _generatorMessageError = false;
                 SetStatus(_generatorMessage);
                 return;
@@ -556,13 +556,13 @@ internal sealed partial class ImGuiEditorWindow
             MarkSceneDocumentDirty();
             _pipeline?.ResetAccumulation();
             _accumulationSignature = string.Empty;
-            _generatorMessage = $"已应用 {command.ChangedCellCount} 个体素，可 Ctrl+Z 整体撤销";
+            _generatorMessage = UiText.Format($"已应用 {command.ChangedCellCount} 个体素，可 Ctrl+Z 整体撤销");
             _generatorMessageError = false;
             SetStatus(_generatorMessage);
         }
         catch (Exception exception)
         {
-            _generatorMessage = $"生成器运行失败：{exception.Message}";
+            _generatorMessage = UiText.Format($"生成器运行失败：{exception.Message}");
             _generatorMessageError = true;
             SetStatus(_generatorMessage);
         }

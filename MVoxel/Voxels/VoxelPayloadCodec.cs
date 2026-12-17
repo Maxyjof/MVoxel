@@ -160,7 +160,7 @@ internal static class VoxelPayloadCodec
         var shift = 0;
         while (true)
         {
-            if (shift > 63) throw new InvalidDataException("生成体素坐标差值过长");
+            if (shift > 63) throw new InvalidDataException(UiText.Get("生成体素坐标差值过长"));
             var current = reader.ReadByte();
             result |= (ulong)(current & 0x7F) << shift;
             if ((current & 0x80) == 0) break;

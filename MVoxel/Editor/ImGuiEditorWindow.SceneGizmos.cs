@@ -244,7 +244,7 @@ internal sealed partial class ImGuiEditorWindow
             }
             else
             {
-                _dragPrewarmStaticError = finished.Exception?.GetBaseException().Message ?? "未知原因";
+                _dragPrewarmStaticError = finished.Exception?.GetBaseException().Message ?? UiText.Get("未知原因");
                 MVoxelLog.Warn($"拖动静态世界预热失败：{_dragPrewarmStaticError}");
             }
         }
@@ -831,7 +831,7 @@ internal sealed partial class ImGuiEditorWindow
 
             if (SceneProjection.Project(center, origin, size, camera, out var labelScreen, out _))
                 drawList.AddText(labelScreen + new Vector2(8F, -18F), AlphaColor(color, .9F),
-                    editing ? "探针体积（编辑中）" : "探针体积");
+                    editing ? UiText.Get("探针体积（编辑中）") : UiText.Get("探针体积"));
         }
     }
 
@@ -1633,8 +1633,8 @@ internal sealed partial class ImGuiEditorWindow
                 : null;
         var staticMs = watch.Elapsed.TotalMilliseconds;
         MVoxelLog.Info($"拖动实例准备：对象世界 {objectMs:0.0}ms（{_dragInstanceObjectWorld?.OccupiedVoxelCount ?? 0:N0} 格，缓存命中={objectCacheHit}），" +
-            $"静态世界 {staticMs:0.0}ms（{_dragInstanceStaticWorld?.OccupiedVoxelCount ?? 0:N0} 格，预热命中={reusePrewarmedStatic}），" +
-            $"预建工作集 {(_dragInstanceStaticPrepared is null ? "无" : "有")}");
+            UiText.Format($"静态世界 {staticMs:0.0}ms（{_dragInstanceStaticWorld?.OccupiedVoxelCount ?? 0:N0} 格，预热命中={reusePrewarmedStatic}），") +
+            UiText.Format($"预建工作集 {(_dragInstanceStaticPrepared is null ? UiText.Get("无") : UiText.Get("有"))}"));
         _dragInstanceObjectId = sceneObject.Id;
     }
 
@@ -1650,7 +1650,7 @@ internal sealed partial class ImGuiEditorWindow
         MarkSceneDocumentDirty();
         _pickVersion++;
         _pipeline?.ResetAccumulation();
-        SetStatus($"移动中：{cells.X}, {cells.Y}, {cells.Z}");
+        SetStatus(UiText.Format($"移动中：{cells.X}, {cells.Y}, {cells.Z}"));
     }
 
     private void UpdateGridDragPreview(SceneObject sceneObject, Vector2 mouse, Vector2 origin,
@@ -1671,7 +1671,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_dragInstanceObjectWorld is not null) InvalidateComposedWorldCache();
         _pickVersion++;
         _pipeline?.ResetAccumulation();
-        SetStatus($"移动中：{cells.X}, {cells.Y}, {cells.Z}");
+        SetStatus(UiText.Format($"移动中：{cells.X}, {cells.Y}, {cells.Z}"));
     }
 
     private VoxelCoord64 ComputeGridDragCells(Vector2 mouse, Vector2 origin, Vector2 size, SceneCamera camera)
@@ -1744,7 +1744,7 @@ internal sealed partial class ImGuiEditorWindow
         MoveModelObjectByGrid(sceneObject, cells);
         StartSceneSettle();
         MVoxelLog.Info($"拖动结束提交：总计 {watch.Elapsed.TotalMilliseconds:0.0}ms，" +
-            $"平移体素 {watch.Elapsed.TotalMilliseconds - moveStart:0.0}ms，位移 {cells.X},{cells.Y},{cells.Z}");
+            UiText.Format($"平移体素 {watch.Elapsed.TotalMilliseconds - moveStart:0.0}ms，位移 {cells.X},{cells.Y},{cells.Z}"));
     }
 
     // 松手后的工作集切换：后台建好新工作集，期间继续用拖动实例显示，建好后只上传一次
@@ -1843,7 +1843,7 @@ internal sealed partial class ImGuiEditorWindow
             }
             _pendingDrawModeObjectId = sceneObject.Id;
             _pendingDrawModeToolBaseline = _activeTool;
-            SetStatus("正在等待松手重算完成，随后进入绘制模式");
+            SetStatus(UiText.Get("正在等待松手重算完成，随后进入绘制模式"));
             MVoxelLog.Info($"进入绘制模式已排队，等待松手重算完成：对象={sceneObject.Name}");
             return;
         }
@@ -1958,8 +1958,8 @@ internal sealed partial class ImGuiEditorWindow
         {
             _sceneGizmoDragRange = false;
             MarkSceneDocumentDirty();
-            SetStatus($"光照范围已调整为 {SceneComponentTypes.ReadLight(
-                selected.Components.First(SceneComponentTypes.IsLight)).Range:0.##}");
+            SetStatus(UiText.Format($"光照范围已调整为 {SceneComponentTypes.ReadLight(
+                selected.Components.First(SceneComponentTypes.IsLight)).Range:0.##}"));
             return;
         }
 
@@ -2045,24 +2045,24 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_worldLoadFailed)
         {
-            SetStatus("场景体素尚未安全加载，不能镜像模型");
+            SetStatus(UiText.Get("场景体素尚未安全加载，不能镜像模型"));
             return;
         }
         if (sceneObject.Transform.Mode != TransformMode.Grid ||
             !TryGetObjectCellBounds(sceneObject, out var minimum, out var maximum))
         {
-            SetStatus("当前模型没有可镜像的体素");
+            SetStatus(UiText.Get("当前模型没有可镜像的体素"));
             return;
         }
         if (!IsAtBaseScale(sceneObject))
         {
-            SetStatus("请先将模型缩放恢复为 1，再进行镜像");
+            SetStatus(UiText.Get("请先将模型缩放恢复为 1，再进行镜像"));
             return;
         }
         //把局部轴换算成对象朝向下的世界轴：取旋转矩阵里该局部轴对应的那一列
         var rotation = sceneObject.Transform.Grid.Rotation;
         var worldAxis = rotation[0, localAxis] != 0 ? 0 : rotation[1, localAxis] != 0 ? 1 : 2;
-        var command = _objectVoxels.CreateTransform(sceneObject.Id, "镜像模型", coordinate => worldAxis switch
+        var command = _objectVoxels.CreateTransform(sceneObject.Id, UiText.Get("镜像模型"), coordinate => worldAxis switch
         {
             0 => new VoxelCoord64(minimum.X + maximum.X - coordinate.X, coordinate.Y, coordinate.Z),
             1 => new VoxelCoord64(coordinate.X, minimum.Y + maximum.Y - coordinate.Y, coordinate.Z),
@@ -2078,7 +2078,7 @@ internal sealed partial class ImGuiEditorWindow
         InvalidateScaleBase(sceneObject.Id);
         MarkSceneDocumentDirty();
         ResetAfterVoxelTransform();
-        SetStatus(enabled ? $"已镜像模型的 {AxisName(localAxis)} 轴" : $"已取消模型的 {AxisName(localAxis)} 轴镜像");
+        SetStatus(enabled ? UiText.Format($"已镜像模型的 {AxisName(localAxis)} 轴") : UiText.Format($"已取消模型的 {AxisName(localAxis)} 轴镜像"));
     }
 
     /// <summary>把轴序号换成 X/Y/Z 文案</summary>
@@ -2109,7 +2109,7 @@ internal sealed partial class ImGuiEditorWindow
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var before = sceneObject.Transform.Grid;
         var after = new GridTransform(before.Position + delta, before.Rotation);
-        var command = _objectVoxels.CreateTranslation(sceneObject.Id, "移动模型", delta,
+        var command = _objectVoxels.CreateTranslation(sceneObject.Id, UiText.Get("移动模型"), delta,
             forward =>
             {
                 sceneObject.Transform.SetGrid(forward ? after : before);
@@ -2129,8 +2129,8 @@ internal sealed partial class ImGuiEditorWindow
         ResetAfterVoxelTransform();
         if (buildMs + executeMs >= 8.0)
             MVoxelLog.Info($"平移模型耗时：命令构建 {buildMs:0.0}ms，执行与重建 {executeMs:0.0}ms，" +
-                $"GC 停顿 {gcPause:0.0}ms（第2代回收 {gen2} 次），位移 {delta.X},{delta.Y},{delta.Z}");
-        SetStatus($"已移动模型：{delta.X}, {delta.Y}, {delta.Z}");
+                UiText.Format($"GC 停顿 {gcPause:0.0}ms（第2代回收 {gen2} 次），位移 {delta.X},{delta.Y},{delta.Z}"));
+        SetStatus(UiText.Format($"已移动模型：{delta.X}, {delta.Y}, {delta.Z}"));
     }
 
     /// <summary>按世界轴把模型绕自身包围盒中心旋转 90 度</summary>
@@ -2162,7 +2162,7 @@ internal sealed partial class ImGuiEditorWindow
             var changes = generatedWorld.EnumerateOccupied()
                 .ToDictionary(cell => cell.Coordinate, _ => default(VoxelValue));
             foreach (var cell in rotated.EnumerateOccupied()) changes[cell.Coordinate] = cell.Value;
-            _voxelHistory.Execute(new VoxelStrokeCommand("旋转生成体素", generatedWorld,
+            _voxelHistory.Execute(new VoxelStrokeCommand(UiText.Get("旋转生成体素"), generatedWorld,
                 changes.Select(cell => (cell.Key, cell.Value)), forward =>
                 {
                     sceneObject.Transform.SetGrid(forward ? afterGrid : beforeGrid);
@@ -2171,7 +2171,7 @@ internal sealed partial class ImGuiEditorWindow
                 }));
             MarkSceneDocumentDirty();
             RebuildObjectVoxelWorld();
-            SetStatus("已旋转生成体素 90 度（参数不变，重新生成会恢复原朝向）");
+            SetStatus(UiText.Get("已旋转生成体素 90 度（参数不变，重新生成会恢复原朝向）"));
             return;
         }
 
@@ -2179,7 +2179,7 @@ internal sealed partial class ImGuiEditorWindow
             return;
         MarkSceneDocumentDirty();
         ResetAfterVoxelTransform();
-        SetStatus("已旋转模型 90 度");
+        SetStatus(UiText.Get("已旋转模型 90 度"));
     }
 
     private void RotateSceneObject(SceneObject sceneObject, int axisIndex)

@@ -32,443 +32,443 @@ internal sealed partial class ImGuiEditorWindow
 
     private static readonly CommandParameter[] TargetIdOrName =
     [
-        Param("id", "string", false, "对象标识，优先使用"),
-        Param("name", "string", false, "对象名称，id 缺省时按名称精确匹配"),
+        Param("id", "string", false, UiText.Get("对象标识，优先使用")),
+        Param("name", "string", false, UiText.Get("对象名称，id 缺省时按名称精确匹配")),
     ];
 
     /// <summary>全部可调用命令的登记表，editor.commands 原样返回</summary>
     private static readonly EditorCommandEntry[] CommandTable =
     [
-        new("scene.list", "场景", "列出场景对象", "按文档顺序列出全部对象的父子关系、可见性、图层与模型摘要", []),
-        new("scene.create", "场景", "新建对象", "在场景根或指定父级下新建对象",
-            [Param("name", "string", true, "对象名称"), Param("parentId", "string", false, "父对象标识，缺省挂到场景根"),
-             Param("visible", "boolean", false, "是否可见，默认 true")]),
-        new("scene.rename", "场景", "重命名对象", "按 id 或名称修改对象显示名",
-            [.. TargetIdOrName, Param("newName", "string", true, "新名称")]),
-        new("scene.delete", "场景", "删除对象", "删除对象及其全部子对象",
+        new("scene.list", UiText.Get("场景"), UiText.Get("列出场景对象"), UiText.Get("按文档顺序列出全部对象的父子关系、可见性、图层与模型摘要"), []),
+        new("scene.create", UiText.Get("场景"), UiText.Get("新建对象"), UiText.Get("在场景根或指定父级下新建对象"),
+            [Param("name", "string", true, UiText.Get("对象名称")), Param("parentId", "string", false, UiText.Get("父对象标识，缺省挂到场景根")),
+             Param("visible", "boolean", false, UiText.Get("是否可见，默认 true"))]),
+        new("scene.rename", UiText.Get("场景"), UiText.Get("重命名对象"), UiText.Get("按 id 或名称修改对象显示名"),
+            [.. TargetIdOrName, Param("newName", "string", true, UiText.Get("新名称"))]),
+        new("scene.delete", UiText.Get("场景"), UiText.Get("删除对象"), UiText.Get("删除对象及其全部子对象"),
             [.. TargetIdOrName]),
-        new("scene.setParent", "场景", "改变父级", "把对象挂到新父级或移回场景根",
-            [.. TargetIdOrName, Param("parentId", "string", false, "新父对象标识，null 或省略表示场景根")]),
-        new("scene.setVisible", "场景", "设置可见性", "隐藏或显示对象",
-            [.. TargetIdOrName, Param("visible", "boolean", true, "是否可见")]),
-        new("scene.setLocked", "场景", "设置锁定", "锁定后对象不可在界面中选中编辑",
-            [.. TargetIdOrName, Param("locked", "boolean", true, "是否锁定")]),
-        new("scene.setLayer", "场景", "设置图层", "把对象移到指定图层",
-            [.. TargetIdOrName, Param("layer", "integer", true, "图层索引，从 0 开始")]),
-        new("scene.setTransform", "场景", "设置变换", "设置对象的自由变换位置与欧拉旋转（度）",
-            [.. TargetIdOrName, Param("position", "number[3]", false, "世界位置 x/y/z"),
-             Param("rotation", "number[3]", false, "欧拉角 x/y/z，单位为度")]),
-        new("scene.setModelRotation", "场景", "设置模型旋转", "按浮点角度对体素模型重新采样，对象位置保持不变；可选绕世界枢轴旋转",
-            [.. TargetIdOrName, Param("rotation", "number[3]", true, "欧拉角 x/y/z，单位为度，可为任意浮点值"),
-             Param("pivot", "number[3]", false, "绕该世界坐标旋转，省略时绕模型包围盒中心")]),
-        new("scene.select", "场景", "选中对象", "选中对象并打开检查器，等同在层级里点选",
+        new("scene.setParent", UiText.Get("场景"), UiText.Get("改变父级"), UiText.Get("把对象挂到新父级或移回场景根"),
+            [.. TargetIdOrName, Param("parentId", "string", false, UiText.Get("新父对象标识，null 或省略表示场景根"))]),
+        new("scene.setVisible", UiText.Get("场景"), UiText.Get("设置可见性"), UiText.Get("隐藏或显示对象"),
+            [.. TargetIdOrName, Param("visible", "boolean", true, UiText.Get("是否可见"))]),
+        new("scene.setLocked", UiText.Get("场景"), UiText.Get("设置锁定"), UiText.Get("锁定后对象不可在界面中选中编辑"),
+            [.. TargetIdOrName, Param("locked", "boolean", true, UiText.Get("是否锁定"))]),
+        new("scene.setLayer", UiText.Get("场景"), UiText.Get("设置图层"), UiText.Get("把对象移到指定图层"),
+            [.. TargetIdOrName, Param("layer", "integer", true, UiText.Get("图层索引，从 0 开始"))]),
+        new("scene.setTransform", UiText.Get("场景"), UiText.Get("设置变换"), UiText.Get("设置对象的自由变换位置与欧拉旋转（度）"),
+            [.. TargetIdOrName, Param("position", "number[3]", false, UiText.Get("世界位置 x/y/z")),
+             Param("rotation", "number[3]", false, UiText.Get("欧拉角 x/y/z，单位为度"))]),
+        new("scene.setModelRotation", UiText.Get("场景"), UiText.Get("设置模型旋转"), UiText.Get("按浮点角度对体素模型重新采样，对象位置保持不变；可选绕世界枢轴旋转"),
+            [.. TargetIdOrName, Param("rotation", "number[3]", true, UiText.Get("欧拉角 x/y/z，单位为度，可为任意浮点值")),
+             Param("pivot", "number[3]", false, UiText.Get("绕该世界坐标旋转，省略时绕模型包围盒中心"))]),
+        new("scene.select", UiText.Get("场景"), UiText.Get("选中对象"), UiText.Get("选中对象并打开检查器，等同在层级里点选"),
             TargetIdOrName),
-        new("scene.components.get", "环境交互", "读取环境交互组件", "读取对象上的局部后处理、风场、风力接收器、积水和积雪投射参数", [.. TargetIdOrName]),
-        new("scene.components.set", "环境交互", "写入环境交互组件", "创建或更新对象上的环境交互组件参数", [.. TargetIdOrName,
-             Param("postProcessOverride", "object", false, "局部后处理覆盖字段"), Param("windField", "object", false, "局部风场字段"), Param("windReceiver", "object", false, "风力接收器字段"),
-             Param("puddleDecal", "object", false, "积水投射字段"), Param("snowDecal", "object", false, "积雪投射字段")]),
-        new("layer.list", "图层", "列出图层", "列出全部图层名称与显隐状态", []),
-        new("layer.create", "图层", "新建图层", "追加一个新图层并返回索引",
-            [Param("name", "string", true, "图层名称")]),
-        new("layer.setVisible", "图层", "设置图层显隐", "整体隐藏或显示某个图层",
-            [Param("layer", "integer", true, "图层索引"), Param("visible", "boolean", true, "是否可见")]),
-        new("camera.list", "相机", "列出相机", "列出场景中挂载相机组件的对象", []),
-        new("camera.create", "相机", "新建相机", "新建带相机组件的对象",
-            [Param("name", "string", true, "相机对象名称"), Param("position", "number[3]", false, "相机位置 x/y/z"),
-             Param("target", "number[3]", false, "注视点 x/y/z，缺省时沿 -Z 方向")]),
-        new("camera.setTransform", "相机", "设置相机位姿", "写入相机对象的位置与注视点",
-            [.. TargetIdOrName, Param("position", "number[3]", true, "相机位置 x/y/z"),
-             Param("target", "number[3]", true, "注视点 x/y/z")]),
-        new("camera.setParams", "相机", "设置相机参数", "写入视场角、裁剪面与投影方式",
-            [.. TargetIdOrName, Param("fieldOfView", "number", false, "视场角（度）"),
-             Param("nearClip", "number", false, "近裁剪面"), Param("farClip", "number", false, "远裁剪面"),
-             Param("projection", "string", false, "投影方式：perspective 或 orthographic"),
-             Param("orthoHalfHeight", "number", false, "正交投影视口半高（世界格，横向按宽高比自动推导）")]),
-        new("camera.setActive", "相机", "设为渲染相机", "让渲染窗口使用指定相机",
+        new("scene.components.get", UiText.Get("环境交互"), UiText.Get("读取环境交互组件"), UiText.Get("读取对象上的局部后处理、风场、风力接收器、积水和积雪投射参数"), [.. TargetIdOrName]),
+        new("scene.components.set", UiText.Get("环境交互"), UiText.Get("写入环境交互组件"), UiText.Get("创建或更新对象上的环境交互组件参数"), [.. TargetIdOrName,
+             Param("postProcessOverride", "object", false, UiText.Get("局部后处理覆盖字段")), Param("windField", "object", false, UiText.Get("局部风场字段")), Param("windReceiver", "object", false, UiText.Get("风力接收器字段")),
+             Param("puddleDecal", "object", false, UiText.Get("积水投射字段")), Param("snowDecal", "object", false, UiText.Get("积雪投射字段"))]),
+        new("layer.list", UiText.Get("图层"), UiText.Get("列出图层"), UiText.Get("列出全部图层名称与显隐状态"), []),
+        new("layer.create", UiText.Get("图层"), UiText.Get("新建图层"), UiText.Get("追加一个新图层并返回索引"),
+            [Param("name", "string", true, UiText.Get("图层名称"))]),
+        new("layer.setVisible", UiText.Get("图层"), UiText.Get("设置图层显隐"), UiText.Get("整体隐藏或显示某个图层"),
+            [Param("layer", "integer", true, UiText.Get("图层索引")), Param("visible", "boolean", true, UiText.Get("是否可见"))]),
+        new("camera.list", UiText.Get("相机"), UiText.Get("列出相机"), UiText.Get("列出场景中挂载相机组件的对象"), []),
+        new("camera.create", UiText.Get("相机"), UiText.Get("新建相机"), UiText.Get("新建带相机组件的对象"),
+            [Param("name", "string", true, UiText.Get("相机对象名称")), Param("position", "number[3]", false, UiText.Get("相机位置 x/y/z")),
+             Param("target", "number[3]", false, UiText.Get("注视点 x/y/z，缺省时沿 -Z 方向"))]),
+        new("camera.setTransform", UiText.Get("相机"), UiText.Get("设置相机位姿"), UiText.Get("写入相机对象的位置与注视点"),
+            [.. TargetIdOrName, Param("position", "number[3]", true, UiText.Get("相机位置 x/y/z")),
+             Param("target", "number[3]", true, UiText.Get("注视点 x/y/z"))]),
+        new("camera.setParams", UiText.Get("相机"), UiText.Get("设置相机参数"), UiText.Get("写入视场角、裁剪面与投影方式"),
+            [.. TargetIdOrName, Param("fieldOfView", "number", false, UiText.Get("视场角（度）")),
+             Param("nearClip", "number", false, UiText.Get("近裁剪面")), Param("farClip", "number", false, UiText.Get("远裁剪面")),
+             Param("projection", "string", false, UiText.Get("投影方式：perspective 或 orthographic")),
+             Param("orthoHalfHeight", "number", false, UiText.Get("正交投影视口半高（世界格，横向按宽高比自动推导）"))]),
+        new("camera.setActive", UiText.Get("相机"), UiText.Get("设为渲染相机"), UiText.Get("让渲染窗口使用指定相机"),
             [.. TargetIdOrName]),
-        new("view.setCamera", "相机", "设置视口轨道相机", "直接把视口/渲染视图的观察点与机位放到指定位姿，供脚本取图与画面对比",
-            [Param("position", "number[3]", true, "机位 x/y/z"),
-             Param("target", "number[3]", true, "注视点 x/y/z"),
-             Param("fieldOfView", "number", false, "视场角（度），20 到 120")]),
-        new("material.list", "材质", "列出材质", "列出项目内全部 .material 资产", []),
-        new("material.get", "材质", "读取材质", "按资产路径读取材质参数，路径相对项目Assets目录",
-            [Param("path", "string", true, "材质资产路径，以.material结尾")]),
-        new("material.create", "材质", "新建材质", "创建默认材质资产，不覆盖已有文件，材质参数只能在材质检查器中编辑",
-            [Param("path", "string", true, "相对Assets目录的.material路径"), Param("name", "string", false, "材质名称")]),
-        new("material.set", "材质", "材质参数编辑说明", "此接口不修改参数，始终提示到材质检查器编辑；不再支持全局slot", []),
-        new("material.remove", "材质", "删除材质", "按路径删除材质资产，保留组件中的失效引用，不改体素编号",
-            [Param("path", "string", true, "相对Assets目录的.material路径")]),
-        new("material.references", "材质", "查询材质引用", "查询当前场景引用此路径的模型组件，资产删除后仍可查询失效引用",
-            [Param("path", "string", true, "相对Assets目录的.material路径")]),
-        new("model.materials.get", "材质", "读取组件材质槽", "读取指定模型组件的本地槽位引用；槽0始终为默认材质",
-            [Param("objectId", "string", true, "场景对象标识")]),
-        new("model.materials.bind", "材质", "绑定组件材质", "绑定或替换本地槽位的资产引用，影响该组件使用此槽的全部体素，不修改体素编号",
-            [Param("objectId", "string", true, "场景对象标识"), Param("localSlot", "integer", true, "本地槽位1至65535，槽0不可绑定"),
-             Param("path", "string", true, "相对Assets目录的.material路径")]),
-        new("render.settings.get", "渲染", "读取渲染设置", "读取当前场景的渲染设置", []),
-        new("render.settings.set", "渲染", "写入渲染设置", "逐字段修改渲染设置，未给出的字段保持原值",
-            [Param("pathTracing", "boolean", false, "是否开启路径追踪"),
-             Param("maxSamples", "integer", false, "最大累积样本数"), Param("maxBounces", "integer", false, "最大反弹次数"),
-             Param("exposure", "number", false, "曝光"), Param("gamma", "number", false, "伽马"),
-             Param("saturation", "number", false, "饱和度"), Param("brightness", "number", false, "亮度"),
-             Param("contrast", "number", false, "对比度"),
-             Param("sunEnabled", "boolean", false, "是否启用太阳光"),
-             Param("sunAzimuth", "number", false, "太阳方位角（度）"),
-             Param("sunElevation", "number", false, "太阳高度角（度）"),
-             Param("sunIntensity", "number", false, "太阳强度"),
-             Param("skyAmbient", "number", false, "天空环境光强度"),
-             Param("skyTop", "color", false, "天空顶部颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1"),
-             Param("skyHorizon", "color", false, "天空地平线颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1"),
-             Param("sceneBackgroundColor", "color", false, "渲染背景色，[r,g,b] 或 \"r,g,b\"，路径追踪按 MagicaVoxel 的 Lb 语义画在曝光之后"),
-             Param("ambientOcclusion", "boolean", false, "是否启用环境光遮蔽"),
-             Param("aoStrength", "number", false, "环境光遮蔽强度"),
-             Param("aoSamples", "integer", false, "AO 解析邻域精度档位，4 到 64，不发射射线"),
-             Param("voxelIndirectLightSamples", "integer", false, "体素间接光邻域精度档位，1 到 32，不发射射线"),
-             Param("shadowSamples", "integer", false, "阴影半影质量档位，1 到 8；实时通道按档位×2 条射线采样"),
-             Param("realtimeAntiAliasingSamples", "integer", false, "实时通道抗锯齿采样数，1、2、4、8、16"),
-             Param("realtimeAntiAliasingPattern", "integer", false, "抗锯齿模式，0 多采样，1 旋转网格，2 FXAA"),
-             Param("probeBakeRays", "integer", false, "每个探针的烘焙方向数，8 到 256"),
-             Param("probeBakeMaxProbes", "integer", false, "单个体积的探针数量上限，1024 到 262144"),
-             Param("probeBakeSmoothing", "integer", false, "烘焙结果平滑次数，0 到 4"),
-             Param("probeVolumeGiStrength", "number", false, "探针 GI 补光强度"),
-             Param("realtimeTemporalWeight", "number", false, "非光追实时历史平滑权重，0 到 0.98；确定性光照下默认 0"),
-             Param("fogDensity", "number", false, "雾浓度，即消光系数"),
-             Param("fogHeight", "number", false, "雾层基准高度（世界 Y）"),
-             Param("fogHeightFalloff", "number", false, "雾密度随高度的指数衰减系数，0 为均匀雾"),
-             Param("fogAnisotropy", "number", false, "Henyey–Greenstein 相函数各向异性 g，-0.95 到 0.95"),
-             Param("fogSunScatterStrength", "number", false, "太阳内散射强度"),
-             Param("fogSunScatterColor", "string", false, "太阳内散射色，格式为 R,G,B"),
-             Param("fogAlbedo", "number", false, "单次散射反照率，0 到 1"),
-             Param("fogInscatterStrength", "number", false, "雾内散射亮度倍率"),
-             Param("fogSkyFogStrength", "number", false, "天空融入雾色的强度，0 到 1"),
-             Param("fogVolumetricSteps", "integer", false, "实时体积步进采样数，0 到 64，0 为解析积分"),
-             Param("fogViewDistance", "number", false, "体积雾计算最远距离，0 为跟随命中距离"),
-             Param("fogNoiseStrength", "number", false, "雾密度噪声起伏强度，0 到 1"),
-             Param("fogNoiseScale", "number", false, "雾密度噪声空间频率"),
-             Param("fogNoiseSpeed", "number", false, "雾密度噪声漂移速度"),
-             Param("showGround", "boolean", false, "是否显示地面"),
-              Param("fogStart", "number", false, "雾起始距离"),
-              Param("fogSkyBlend", "number", false, "雾颜色与天空颜色混合权重"),
-              Param("fogMaxOpacity", "number", false, "雾最大不透明度"),
-              Param("showWater", "boolean", false, "是否显示水面"),
-              Param("waterHeight", "number", false, "水面高度"),
-              Param("waterColor", "string", false, "水面颜色，格式为R,G,B"),
-              Param("waterWaveSize", "number", false, "水面波浪大小"),
-              Param("waterWaveLength", "number", false, "水面波长"),
-              Param("waterRoughness", "number", false, "水面粗糙度"),
-              Param("waterAnimationEnabled", "boolean", false, "是否启用实时水面动画"),
-              Param("waterAnimationSpeed", "number", false, "水面动画速度"),
-              Param("waterFlowX", "number", false, "水面流向X"),
-              Param("waterFlowZ", "number", false, "水面流向Z"),
-              Param("waterDetailStrength", "number", false, "水面细节扰动"),
-              Param("waterSpecularStrength", "number", false, "水面高光强度"),
-              Param("weatherWindStrength", "number", false, "风强度"), Param("weatherWindDirection", "number", false, "风向"),
-              Param("weatherRain", "number", false, "降雨强度"), Param("weatherSnow", "number", false, "降雪强度"),
-              Param("weatherStorm", "number", false, "雷暴强度"), Param("weatherHeatHaze", "number", false, "热浪折射散射"),
-              Param("weatherLightning", "number", false, "雷电频率"),
-              Param("weatherSeed", "number", false, "天气随机种子，0 至 65535"),
-              Param("weatherViewDistance", "number", false, "雨雪可见距离（世界单位，1 至 256）"),
-             Param("transmissiveAbsorption", "number", false, "半透明吸收浓度"),
-             Param("thinGlassApproximation", "boolean", false, "薄板玻璃近似：薄壳只透射与吸收，不按界面法线折射"),
-             Param("thinGlassMaxThickness", "number", false, "薄板判定的厚度上限（世界格），0 关闭判定"),
-             Param("glassSceneReflection", "boolean", false, "玻璃界面是否追踪真实场景作为反射来源"),
-             Param("glassGlintIntensity", "number", false, "玻璃界面太阳高光强度倍率"),
-             Param("glassTransmissionShadow", "boolean", false, "是否让半透明体素按透射率给太阳阴影染色"),
-             Param("glassTransmissionShadowStrength", "number", false, "透射阴影强度：0 完全透光，1 按实际透射率"),
-             Param("glassReflectionBounces", "integer", false, "玻璃反射分段数 1-3"),
-             Param("glassReflectionEmissive", "boolean", false, "玻璃反射是否包含发光体"),
-             Param("glassReflectionAmbient", "number", false, "玻璃反射环境光权重 0-2"),
-             Param("glassReflectionOcclusion", "number", false, "玻璃反射遮挡权重 0-1"),
-             Param("navigationSamplingRelief", "boolean", false, "转视角时是否临时降低阴影与反射采样"),
-             Param("emissiveIntensity", "number", false, "发光体素辐射强度，0 表示关闭发光照明"),
-             Param("emissiveVoxels", "boolean", false, "是否把发光体素作为光源"),
-             Param("softFillEnabled", "boolean", false, "是否启用环境柔光（对应 MagicaVoxel 的 Area 灯）"),
-             Param("softFillIntensity", "number", false, "环境柔光强度"),
-             Param("softFillColor", "color", false, "环境柔光颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1"),
-             Param("softFillSize", "number", false, "柔光板半边长相对场景包围盒的倍率"),
-             Param("softFillDistance", "number", false, "柔光板到相机的距离相对包围盒的倍率"),
-             Param("cameraProjection", "string", false, "投影方式：perspective 或 orthographic，正交时视场角不参与主射线"),
-             Param("orthoHalfHeight", "number", false, "正交投影视口半高（世界格，横向按宽高比自动推导）"),
-             Param("denoise", "boolean", false, "是否降噪")]),
-        new("render.resetAccumulation", "渲染", "重置累积", "丢弃已累积样本，重新开始采样", []),
-        new("model.scale", "模型", "设置模型缩放", "按三轴倍率重采样体素模型",
-            [.. TargetIdOrName, Param("scaleX", "number", true, "X 轴倍率"),
-             Param("scaleY", "number", true, "Y 轴倍率"), Param("scaleZ", "number", true, "Z 轴倍率")]),
-        new("model.mirrorX", "模型", "设置 X 镜像", "绕模型局部 X 轴镜像；缩放须为 1，可撤销",
-            [.. TargetIdOrName, Param("enabled", "boolean", true, "是否镜像")]),
-        new("model.mirror", "模型", "设置模型镜像", "按轴绕模型局部包围盒中心镜像；缩放须为 1，可撤销",
-            [.. TargetIdOrName, Param("axis", "integer", true, "局部轴：0 为 X、1 为 Y、2 为 Z"),
-             Param("enabled", "boolean", true, "是否镜像")]),
-        new("voxel.stroke", "编辑动作", "模拟体素笔画",
-            "按屏幕点列复现一次绘制，默认只计算落格不写入；返回平面法线、层值与格子明细，便于验证一笔是否锁在同一平面",
-            [Param("points", "number[][]", true, "屏幕坐标点列，相对场景视口左上角"),
-             Param("tool", "string", false, "draw、erase、recolor 或 box，默认 draw"),
-             Param("shift", "boolean", false, "按住 Shift，画笔与橡皮擦互换"),
-             Param("commit", "boolean", false, "是否真正写入，默认 false 只计算"),
-             Param("radius", "integer", false, "笔刷半径，默认用当前笔刷设置"),
-             Param("target", "string", false, "目标对象标识或名称，省略时用当前绘制目标")]),
-        new("timeline.list", "时间轴", "列出时间轴", "列出Assets目录下的时间轴资产", []),
-        new("timeline.get", "时间轴", "读取时间轴", "读取一个时间轴资产", [Param("path", "string", true, "相对Assets目录的.mvtimeline.json路径")]),
-        new("timeline.create", "时间轴", "新建时间轴", "创建默认时间轴资产，不覆盖已有文件", [Param("path", "string", true, "相对Assets目录的.mvtimeline.json路径"), Param("name", "string", false, "时间轴名称")]),
-        new("timeline.set", "时间轴", "写入时间轴", "用给出的时间轴对象替换窗口内容，可保存为资产；覆盖其他已有资产需显式确认",
-            [Param("timeline", "object", true, "时间轴对象，结构同 timeline.get 返回的 timeline"),
-             Param("path", "string", false, "相对Assets目录的.mvtimeline.json路径，省略时只改窗口内容"),
-             Param("save", "boolean", false, "是否写入资产，默认 true；没有 path 时写回当前资产"),
-             Param("overwrite", "boolean", false, "目标已存在且不是当前资产时需显式传 true")]),
-        new("timeline.update", "时间轴", "局部更新时间轴", "改帧率、总时长与名称，或整体替换、追加、按索引删除三类轨道",
-            [Param("frameRate", "integer", false, "帧率 1–240"), Param("lengthFrames", "integer", false, "总帧数"),
-             Param("durationSeconds", "number", false, "总时长秒数，按当前帧率换算总帧数"),
-             Param("name", "string", false, "时间轴名称"),
-             Param("activationRanges", "object[]", false, "整体替换对象启用轨道"),
-             Param("clips", "object[]", false, "整体替换动画片段轨道"),
-             Param("events", "object[]", false, "整体替换条件事件轨道"),
-             Param("addActivation", "object", false, "追加一条对象启用轨道"),
-             Param("addClip", "object", false, "追加一条动画片段轨道"),
-             Param("addEvent", "object", false, "追加一条条件事件"),
-             Param("removeActivation", "integer", false, "按索引删除对象启用轨道，从 0 开始"),
-             Param("removeClip", "integer", false, "按索引删除动画片段轨道"),
-             Param("removeEvent", "integer", false, "按索引删除条件事件"),
-             Param("save", "boolean", false, "是否写回当前资产，默认 false"),
-             Param("path", "string", false, "另存到该资产路径"),
-             Param("overwrite", "boolean", false, "目标已存在且不是当前资产时需显式传 true")]),
-        new("timeline.state", "时间轴", "读取时间轴状态", "读取窗口时间轴路径、脏标记、帧率、帧数与播放头", []),
-        new("timeline.seek", "时间轴", "定位播放头", "设置播放头帧或秒数并暂停预览，画面对齐该帧",
-            [Param("frame", "integer", false, "目标帧"), Param("seconds", "number", false, "目标秒数，按当前帧率换算")]),
-        new("timeline.play", "时间轴", "播放预览", "打开时间轴窗口并按时间轴帧率推进天气与对象轨道", []),
-        new("timeline.pause", "时间轴", "暂停预览", "停在当前帧并保持画面，不改变时间轴内容", []),
-        new("timeline.validate", "时间轴", "校验时间轴", "按视频导出同一套判定检查轨道完整性",
-            [Param("path", "string", false, "相对Assets目录的时间轴路径，省略则校验窗口内容"),
-             Param("timeline", "object", false, "直接校验给出的时间轴对象")]),
-        new("video.export", "视频", "导出视频", "按时间轴逐帧渲染并编码 MP4；先后台准备快照，再进入导出队列",
-            [Param("path", "string", true, "输出视频绝对路径，不能已存在"),
-             Param("timelinePath", "string", false, "相对Assets目录的时间轴资产，省略时用窗口当前时间轴"),
-             Param("frameRate", "integer", false, "输出帧率 1–240，默认取导出设置")]),
-        new("video.status", "视频", "读取视频导出状态", "按路径读取单个任务状态，或列出最近任务",
-            [Param("path", "string", false, "输出视频路径，省略时列出最近任务")]),
-        new("video.cancel", "视频", "取消视频导出", "取消准备、排队、渲染或编码中的视频任务",
-            [Param("path", "string", true, "输出视频路径")]),
+        new("view.setCamera", UiText.Get("相机"), UiText.Get("设置视口轨道相机"), UiText.Get("直接把视口/渲染视图的观察点与机位放到指定位姿，供脚本取图与画面对比"),
+            [Param("position", "number[3]", true, UiText.Get("机位 x/y/z")),
+             Param("target", "number[3]", true, UiText.Get("注视点 x/y/z")),
+             Param("fieldOfView", "number", false, UiText.Get("视场角（度），20 到 120"))]),
+        new("material.list", UiText.Get("材质"), UiText.Get("列出材质"), UiText.Get("列出项目内全部 .material 资产"), []),
+        new("material.get", UiText.Get("材质"), UiText.Get("读取材质"), UiText.Get("按资产路径读取材质参数，路径相对项目Assets目录"),
+            [Param("path", "string", true, UiText.Get("材质资产路径，以.material结尾"))]),
+        new("material.create", UiText.Get("材质"), UiText.Get("新建材质"), UiText.Get("创建默认材质资产，不覆盖已有文件，材质参数只能在材质检查器中编辑"),
+            [Param("path", "string", true, UiText.Get("相对Assets目录的.material路径")), Param("name", "string", false, UiText.Get("材质名称"))]),
+        new("material.set", UiText.Get("材质"), UiText.Get("材质参数编辑说明"), UiText.Get("此接口不修改参数，始终提示到材质检查器编辑；不再支持全局slot"), []),
+        new("material.remove", UiText.Get("材质"), UiText.Get("删除材质"), UiText.Get("按路径删除材质资产，保留组件中的失效引用，不改体素编号"),
+            [Param("path", "string", true, UiText.Get("相对Assets目录的.material路径"))]),
+        new("material.references", UiText.Get("材质"), UiText.Get("查询材质引用"), UiText.Get("查询当前场景引用此路径的模型组件，资产删除后仍可查询失效引用"),
+            [Param("path", "string", true, UiText.Get("相对Assets目录的.material路径"))]),
+        new("model.materials.get", UiText.Get("材质"), UiText.Get("读取组件材质槽"), UiText.Get("读取指定模型组件的本地槽位引用；槽0始终为默认材质"),
+            [Param("objectId", "string", true, UiText.Get("场景对象标识"))]),
+        new("model.materials.bind", UiText.Get("材质"), UiText.Get("绑定组件材质"), UiText.Get("绑定或替换本地槽位的资产引用，影响该组件使用此槽的全部体素，不修改体素编号"),
+            [Param("objectId", "string", true, UiText.Get("场景对象标识")), Param("localSlot", "integer", true, UiText.Get("本地槽位1至65535，槽0不可绑定")),
+             Param("path", "string", true, UiText.Get("相对Assets目录的.material路径"))]),
+        new("render.settings.get", UiText.Get("渲染"), UiText.Get("读取渲染设置"), UiText.Get("读取当前场景的渲染设置"), []),
+        new("render.settings.set", UiText.Get("渲染"), UiText.Get("写入渲染设置"), UiText.Get("逐字段修改渲染设置，未给出的字段保持原值"),
+            [Param("pathTracing", "boolean", false, UiText.Get("是否开启路径追踪")),
+             Param("maxSamples", "integer", false, UiText.Get("最大累积样本数")), Param("maxBounces", "integer", false, UiText.Get("最大反弹次数")),
+             Param("exposure", "number", false, UiText.Get("曝光")), Param("gamma", "number", false, UiText.Get("伽马")),
+             Param("saturation", "number", false, UiText.Get("饱和度")), Param("brightness", "number", false, UiText.Get("亮度")),
+             Param("contrast", "number", false, UiText.Get("对比度")),
+             Param("sunEnabled", "boolean", false, UiText.Get("是否启用太阳光")),
+             Param("sunAzimuth", "number", false, UiText.Get("太阳方位角（度）")),
+             Param("sunElevation", "number", false, UiText.Get("太阳高度角（度）")),
+             Param("sunIntensity", "number", false, UiText.Get("太阳强度")),
+             Param("skyAmbient", "number", false, UiText.Get("天空环境光强度")),
+             Param("skyTop", "color", false, UiText.Get("天空顶部颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1")),
+             Param("skyHorizon", "color", false, UiText.Get("天空地平线颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1")),
+             Param("sceneBackgroundColor", "color", false, UiText.Get("渲染背景色，[r,g,b] 或 \"r,g,b\"，路径追踪按 MagicaVoxel 的 Lb 语义画在曝光之后")),
+             Param("ambientOcclusion", "boolean", false, UiText.Get("是否启用环境光遮蔽")),
+             Param("aoStrength", "number", false, UiText.Get("环境光遮蔽强度")),
+             Param("aoSamples", "integer", false, UiText.Get("AO 解析邻域精度档位，4 到 64，不发射射线")),
+             Param("voxelIndirectLightSamples", "integer", false, UiText.Get("体素间接光邻域精度档位，1 到 32，不发射射线")),
+             Param("shadowSamples", "integer", false, UiText.Get("阴影半影质量档位，1 到 8；实时通道按档位×2 条射线采样")),
+             Param("realtimeAntiAliasingSamples", "integer", false, UiText.Get("实时通道抗锯齿采样数，1、2、4、8、16")),
+             Param("realtimeAntiAliasingPattern", "integer", false, UiText.Get("抗锯齿模式，0 多采样，1 旋转网格，2 FXAA")),
+             Param("probeBakeRays", "integer", false, UiText.Get("每个探针的烘焙方向数，8 到 256")),
+             Param("probeBakeMaxProbes", "integer", false, UiText.Get("单个体积的探针数量上限，1024 到 262144")),
+             Param("probeBakeSmoothing", "integer", false, UiText.Get("烘焙结果平滑次数，0 到 4")),
+             Param("probeVolumeGiStrength", "number", false, UiText.Get("探针 GI 补光强度")),
+             Param("realtimeTemporalWeight", "number", false, UiText.Get("非光追实时历史平滑权重，0 到 0.98；确定性光照下默认 0")),
+             Param("fogDensity", "number", false, UiText.Get("雾浓度，即消光系数")),
+             Param("fogHeight", "number", false, UiText.Get("雾层基准高度（世界 Y）")),
+             Param("fogHeightFalloff", "number", false, UiText.Get("雾密度随高度的指数衰减系数，0 为均匀雾")),
+             Param("fogAnisotropy", "number", false, UiText.Get("Henyey–Greenstein 相函数各向异性 g，-0.95 到 0.95")),
+             Param("fogSunScatterStrength", "number", false, UiText.Get("太阳内散射强度")),
+             Param("fogSunScatterColor", "string", false, UiText.Get("太阳内散射色，格式为 R,G,B")),
+             Param("fogAlbedo", "number", false, UiText.Get("单次散射反照率，0 到 1")),
+             Param("fogInscatterStrength", "number", false, UiText.Get("雾内散射亮度倍率")),
+             Param("fogSkyFogStrength", "number", false, UiText.Get("天空融入雾色的强度，0 到 1")),
+             Param("fogVolumetricSteps", "integer", false, UiText.Get("实时体积步进采样数，0 到 64，0 为解析积分")),
+             Param("fogViewDistance", "number", false, UiText.Get("体积雾计算最远距离，0 为跟随命中距离")),
+             Param("fogNoiseStrength", "number", false, UiText.Get("雾密度噪声起伏强度，0 到 1")),
+             Param("fogNoiseScale", "number", false, UiText.Get("雾密度噪声空间频率")),
+             Param("fogNoiseSpeed", "number", false, UiText.Get("雾密度噪声漂移速度")),
+             Param("showGround", "boolean", false, UiText.Get("是否显示地面")),
+              Param("fogStart", "number", false, UiText.Get("雾起始距离")),
+              Param("fogSkyBlend", "number", false, UiText.Get("雾颜色与天空颜色混合权重")),
+              Param("fogMaxOpacity", "number", false, UiText.Get("雾最大不透明度")),
+              Param("showWater", "boolean", false, UiText.Get("是否显示水面")),
+              Param("waterHeight", "number", false, UiText.Get("水面高度")),
+              Param("waterColor", "string", false, UiText.Get("水面颜色，格式为R,G,B")),
+              Param("waterWaveSize", "number", false, UiText.Get("水面波浪大小")),
+              Param("waterWaveLength", "number", false, UiText.Get("水面波长")),
+              Param("waterRoughness", "number", false, UiText.Get("水面粗糙度")),
+              Param("waterAnimationEnabled", "boolean", false, UiText.Get("是否启用实时水面动画")),
+              Param("waterAnimationSpeed", "number", false, UiText.Get("水面动画速度")),
+              Param("waterFlowX", "number", false, UiText.Get("水面流向X")),
+              Param("waterFlowZ", "number", false, UiText.Get("水面流向Z")),
+              Param("waterDetailStrength", "number", false, UiText.Get("水面细节扰动")),
+              Param("waterSpecularStrength", "number", false, UiText.Get("水面高光强度")),
+              Param("weatherWindStrength", "number", false, UiText.Get("风强度")), Param("weatherWindDirection", "number", false, UiText.Get("风向")),
+              Param("weatherRain", "number", false, UiText.Get("降雨强度")), Param("weatherSnow", "number", false, UiText.Get("降雪强度")),
+              Param("weatherStorm", "number", false, UiText.Get("雷暴强度")), Param("weatherHeatHaze", "number", false, UiText.Get("热浪折射散射")),
+              Param("weatherLightning", "number", false, UiText.Get("雷电频率")),
+              Param("weatherSeed", "number", false, UiText.Get("天气随机种子，0 至 65535")),
+              Param("weatherViewDistance", "number", false, UiText.Get("雨雪可见距离（世界单位，1 至 256）")),
+             Param("transmissiveAbsorption", "number", false, UiText.Get("半透明吸收浓度")),
+             Param("thinGlassApproximation", "boolean", false, UiText.Get("薄板玻璃近似：薄壳只透射与吸收，不按界面法线折射")),
+             Param("thinGlassMaxThickness", "number", false, UiText.Get("薄板判定的厚度上限（世界格），0 关闭判定")),
+             Param("glassSceneReflection", "boolean", false, UiText.Get("玻璃界面是否追踪真实场景作为反射来源")),
+             Param("glassGlintIntensity", "number", false, UiText.Get("玻璃界面太阳高光强度倍率")),
+             Param("glassTransmissionShadow", "boolean", false, UiText.Get("是否让半透明体素按透射率给太阳阴影染色")),
+             Param("glassTransmissionShadowStrength", "number", false, UiText.Get("透射阴影强度：0 完全透光，1 按实际透射率")),
+             Param("glassReflectionBounces", "integer", false, UiText.Get("玻璃反射分段数 1-3")),
+             Param("glassReflectionEmissive", "boolean", false, UiText.Get("玻璃反射是否包含发光体")),
+             Param("glassReflectionAmbient", "number", false, UiText.Get("玻璃反射环境光权重 0-2")),
+             Param("glassReflectionOcclusion", "number", false, UiText.Get("玻璃反射遮挡权重 0-1")),
+             Param("navigationSamplingRelief", "boolean", false, UiText.Get("转视角时是否临时降低阴影与反射采样")),
+             Param("emissiveIntensity", "number", false, UiText.Get("发光体素辐射强度，0 表示关闭发光照明")),
+             Param("emissiveVoxels", "boolean", false, UiText.Get("是否把发光体素作为光源")),
+             Param("softFillEnabled", "boolean", false, UiText.Get("是否启用环境柔光（对应 MagicaVoxel 的 Area 灯）")),
+             Param("softFillIntensity", "number", false, UiText.Get("环境柔光强度")),
+             Param("softFillColor", "color", false, UiText.Get("环境柔光颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1")),
+             Param("softFillSize", "number", false, UiText.Get("柔光板半边长相对场景包围盒的倍率")),
+             Param("softFillDistance", "number", false, UiText.Get("柔光板到相机的距离相对包围盒的倍率")),
+             Param("cameraProjection", "string", false, UiText.Get("投影方式：perspective 或 orthographic，正交时视场角不参与主射线")),
+             Param("orthoHalfHeight", "number", false, UiText.Get("正交投影视口半高（世界格，横向按宽高比自动推导）")),
+             Param("denoise", "boolean", false, UiText.Get("是否降噪"))]),
+        new("render.resetAccumulation", UiText.Get("渲染"), UiText.Get("重置累积"), UiText.Get("丢弃已累积样本，重新开始采样"), []),
+        new("model.scale", UiText.Get("模型"), UiText.Get("设置模型缩放"), UiText.Get("按三轴倍率重采样体素模型"),
+            [.. TargetIdOrName, Param("scaleX", "number", true, UiText.Get("X 轴倍率")),
+             Param("scaleY", "number", true, UiText.Get("Y 轴倍率")), Param("scaleZ", "number", true, UiText.Get("Z 轴倍率"))]),
+        new("model.mirrorX", UiText.Get("模型"), UiText.Get("设置 X 镜像"), UiText.Get("绕模型局部 X 轴镜像；缩放须为 1，可撤销"),
+            [.. TargetIdOrName, Param("enabled", "boolean", true, UiText.Get("是否镜像"))]),
+        new("model.mirror", UiText.Get("模型"), UiText.Get("设置模型镜像"), UiText.Get("按轴绕模型局部包围盒中心镜像；缩放须为 1，可撤销"),
+            [.. TargetIdOrName, Param("axis", "integer", true, UiText.Get("局部轴：0 为 X、1 为 Y、2 为 Z")),
+             Param("enabled", "boolean", true, UiText.Get("是否镜像"))]),
+        new("voxel.stroke", UiText.Get("编辑动作"), UiText.Get("模拟体素笔画"),
+            UiText.Get("按屏幕点列复现一次绘制，默认只计算落格不写入；返回平面法线、层值与格子明细，便于验证一笔是否锁在同一平面"),
+            [Param("points", "number[][]", true, UiText.Get("屏幕坐标点列，相对场景视口左上角")),
+             Param("tool", "string", false, UiText.Get("draw、erase、recolor 或 box，默认 draw")),
+             Param("shift", "boolean", false, UiText.Get("按住 Shift，画笔与橡皮擦互换")),
+             Param("commit", "boolean", false, UiText.Get("是否真正写入，默认 false 只计算")),
+             Param("radius", "integer", false, UiText.Get("笔刷半径，默认用当前笔刷设置")),
+             Param("target", "string", false, UiText.Get("目标对象标识或名称，省略时用当前绘制目标"))]),
+        new("timeline.list", UiText.Get("时间轴"), UiText.Get("列出时间轴"), UiText.Get("列出Assets目录下的时间轴资产"), []),
+        new("timeline.get", UiText.Get("时间轴"), UiText.Get("读取时间轴"), UiText.Get("读取一个时间轴资产"), [Param("path", "string", true, UiText.Get("相对Assets目录的.mvtimeline.json路径"))]),
+        new("timeline.create", UiText.Get("时间轴"), UiText.Get("新建时间轴"), UiText.Get("创建默认时间轴资产，不覆盖已有文件"), [Param("path", "string", true, UiText.Get("相对Assets目录的.mvtimeline.json路径")), Param("name", "string", false, UiText.Get("时间轴名称"))]),
+        new("timeline.set", UiText.Get("时间轴"), UiText.Get("写入时间轴"), UiText.Get("用给出的时间轴对象替换窗口内容，可保存为资产；覆盖其他已有资产需显式确认"),
+            [Param("timeline", "object", true, UiText.Get("时间轴对象，结构同 timeline.get 返回的 timeline")),
+             Param("path", "string", false, UiText.Get("相对Assets目录的.mvtimeline.json路径，省略时只改窗口内容")),
+             Param("save", "boolean", false, UiText.Get("是否写入资产，默认 true；没有 path 时写回当前资产")),
+             Param("overwrite", "boolean", false, UiText.Get("目标已存在且不是当前资产时需显式传 true"))]),
+        new("timeline.update", UiText.Get("时间轴"), UiText.Get("局部更新时间轴"), UiText.Get("改帧率、总时长与名称，或整体替换、追加、按索引删除三类轨道"),
+            [Param("frameRate", "integer", false, UiText.Get("帧率 1–240")), Param("lengthFrames", "integer", false, UiText.Get("总帧数")),
+             Param("durationSeconds", "number", false, UiText.Get("总时长秒数，按当前帧率换算总帧数")),
+             Param("name", "string", false, UiText.Get("时间轴名称")),
+             Param("activationRanges", "object[]", false, UiText.Get("整体替换对象启用轨道")),
+             Param("clips", "object[]", false, UiText.Get("整体替换动画片段轨道")),
+             Param("events", "object[]", false, UiText.Get("整体替换条件事件轨道")),
+             Param("addActivation", "object", false, UiText.Get("追加一条对象启用轨道")),
+             Param("addClip", "object", false, UiText.Get("追加一条动画片段轨道")),
+             Param("addEvent", "object", false, UiText.Get("追加一条条件事件")),
+             Param("removeActivation", "integer", false, UiText.Get("按索引删除对象启用轨道，从 0 开始")),
+             Param("removeClip", "integer", false, UiText.Get("按索引删除动画片段轨道")),
+             Param("removeEvent", "integer", false, UiText.Get("按索引删除条件事件")),
+             Param("save", "boolean", false, UiText.Get("是否写回当前资产，默认 false")),
+             Param("path", "string", false, UiText.Get("另存到该资产路径")),
+             Param("overwrite", "boolean", false, UiText.Get("目标已存在且不是当前资产时需显式传 true"))]),
+        new("timeline.state", UiText.Get("时间轴"), UiText.Get("读取时间轴状态"), UiText.Get("读取窗口时间轴路径、脏标记、帧率、帧数与播放头"), []),
+        new("timeline.seek", UiText.Get("时间轴"), UiText.Get("定位播放头"), UiText.Get("设置播放头帧或秒数并暂停预览，画面对齐该帧"),
+            [Param("frame", "integer", false, UiText.Get("目标帧")), Param("seconds", "number", false, UiText.Get("目标秒数，按当前帧率换算"))]),
+        new("timeline.play", UiText.Get("时间轴"), UiText.Get("播放预览"), UiText.Get("打开时间轴窗口并按时间轴帧率推进天气与对象轨道"), []),
+        new("timeline.pause", UiText.Get("时间轴"), UiText.Get("暂停预览"), UiText.Get("停在当前帧并保持画面，不改变时间轴内容"), []),
+        new("timeline.validate", UiText.Get("时间轴"), UiText.Get("校验时间轴"), UiText.Get("按视频导出同一套判定检查轨道完整性"),
+            [Param("path", "string", false, UiText.Get("相对Assets目录的时间轴路径，省略则校验窗口内容")),
+             Param("timeline", "object", false, UiText.Get("直接校验给出的时间轴对象"))]),
+        new("video.export", UiText.Get("视频"), UiText.Get("导出视频"), UiText.Get("按时间轴逐帧渲染并编码 MP4；先后台准备快照，再进入导出队列"),
+            [Param("path", "string", true, UiText.Get("输出视频绝对路径，不能已存在")),
+             Param("timelinePath", "string", false, UiText.Get("相对Assets目录的时间轴资产，省略时用窗口当前时间轴")),
+             Param("frameRate", "integer", false, UiText.Get("输出帧率 1–240，默认取导出设置"))]),
+        new("video.status", UiText.Get("视频"), UiText.Get("读取视频导出状态"), UiText.Get("按路径读取单个任务状态，或列出最近任务"),
+            [Param("path", "string", false, UiText.Get("输出视频路径，省略时列出最近任务"))]),
+        new("video.cancel", UiText.Get("视频"), UiText.Get("取消视频导出"), UiText.Get("取消准备、排队、渲染或编码中的视频任务"),
+            [Param("path", "string", true, UiText.Get("输出视频路径"))]),
 
-        new("ui.setPanel", "界面", "开关面板", "显示或隐藏指定界面面板",
-            [Param("panel", "string", true, "面板标识，见 ui.panels"), Param("visible", "boolean", true, "是否显示")]),
-        new("asset.list", "资产", "列出资产", "列出项目资产，可按目录、类型筛选并选择是否递归子目录",
-            [Param("folder", "string", false, "相对 Assets 的目录，缺省为根目录"),
-             Param("kind", "string", false, "只看某种类型：可用 Scene/VoxelModel/Material 等枚举名，也可用 voxel/scene/material 等创建简写"),
-             Param("recursive", "boolean", false, "是否递归子目录，默认 false")]),
-        new("asset.create", "资产", "新建资产", "等同资产面板右键创建：体素数据、场景、调色盘、材质、渲染预设、动画片段、时间轴、文本、Markdown 与生成器",
+        new("ui.setPanel", UiText.Get("界面"), UiText.Get("开关面板"), UiText.Get("显示或隐藏指定界面面板"),
+            [Param("panel", "string", true, UiText.Get("面板标识，见 ui.panels")), Param("visible", "boolean", true, UiText.Get("是否显示"))]),
+        new("asset.list", "资产", UiText.Get("列出资产"), UiText.Get("列出项目资产，可按目录、类型筛选并选择是否递归子目录"),
+            [Param("folder", "string", false, UiText.Get("相对 Assets 的目录，缺省为根目录")),
+             Param("kind", "string", false, UiText.Get("只看某种类型：可用 Scene/VoxelModel/Material 等枚举名，也可用 voxel/scene/material 等创建简写")),
+             Param("recursive", "boolean", false, UiText.Get("是否递归子目录，默认 false"))]),
+        new("asset.create", "资产", UiText.Get("新建资产"), UiText.Get("等同资产面板右键创建：体素数据、场景、调色盘、材质、渲染预设、动画片段、时间轴、文本、Markdown 与生成器"),
             [Param("kind", "string", true,
                  "voxel/scene/palette/material/renderpreset/animationclip/timeline/document/markdown/generator.js/generator.lua"),
-             Param("folder", "string", false, "目标目录，缺省为 Assets 根目录"),
-             Param("name", "string", false, "不含扩展名的文件名，缺省按类型自动编号"),
-             Param("open", "boolean", false, "创建后立刻进入体素编辑空间或打开生成器面板，默认 false")]),
-        new("asset.createFolder", "资产", "新建文件夹", "在指定目录创建资产文件夹",
-            [Param("folder", "string", false, "父目录，缺省为 Assets 根目录"), Param("name", "string", true, "文件夹名称")]),
-        new("asset.rename", "资产", "重命名资产", "重命名资产并让场景与预制体中的引用跟随；name 只给主名时自动保留原扩展名",
-            [Param("path", "string", true, "相对 Assets 的原路径"), Param("name", "string", true, "新名称")]),
-        new("asset.move", "资产", "移动资产", "把资产移动到 Assets 下的另一个目录并让引用跟随",
-            [Param("path", "string", true, "相对 Assets 的原路径"), Param("folder", "string", true, "目标目录")]),
-        new("asset.duplicate", "资产", "创建资产副本", "复制资产文件并生成独立的资源元数据，可指定目标目录",
-            [Param("path", "string", true, "相对 Assets 的原资产路径"), Param("folder", "string", false, "目标目录，缺省与原资产同目录")]),
-        new("asset.delete", "资产", "删除资产", "删除资产文件，组件中的引用保留为失效引用",
-            [Param("path", "string", true, "相对 Assets 的路径")]),
-        new("asset.references", "资产", "查询资产引用", "查询资产被当前场景对象和项目内场景、预制体文件引用的位置，删除前可据此判断断链",
-            [Param("path", "string", true, "相对 Assets 的资产路径")]),
-        new("asset.info", "资产", "读取资产信息", "读取资产类型、大小与修改时间；体素数据额外给出体素数量、包围盒、对象片段数与材质定义数",
-            [Param("path", "string", true, "相对 Assets 的资产路径")]),
-        new("asset.materials", "资产", "读取资产材质", "读取体素资产文件内的材质定义与槽位绑定，包含金属度、粗糙度、折射率等参数，用于核对导入结果",
-            [Param("path", "string", true, "相对 Assets 的资产路径")]),
-        new("asset.exportVox", "资产", "导出体素资产为vox", "把项目内体素资产导出成 MagicaVoxel .vox（含 MATL 材质），写入 Assets/Exports",
-            [Param("path", "string", true, "相对 Assets 的体素资产路径")]),
-        new("asset.stage.status", "资产", "读取编辑空间状态", "返回是否在资产编辑空间、编辑的资产路径、脏标记与状态栏文本", []),
-        new("asset.stage.save", "资产", "保存编辑空间资产", "保存当前编辑空间中的资产，等价顶栏“保存资产”与 Ctrl+S", []),
-        new("asset.stage.saveAsCopy", "资产", "另存副本并切换", "把当前编辑的资产另存为副本并切换到副本继续编辑，未保存修改先写回原资产", []),
-        new("asset.openStage", "资产", "打开资产编辑空间", "打开项目内体素数据或预制体的独立编辑空间",
-            [Param("path", "string", true, "相对项目 Assets 目录的资产路径")]),
-        new("asset.returnScene", "资产", "返回场景", "返回原场景；有未保存修改时需带 save=true 保存或 discard=true 放弃",
-            [Param("save", "boolean", false, "返回前先保存资产，默认 false"),
-             Param("discard", "boolean", false, "返回前放弃未保存修改，默认 false")]),
-        new("ui.openRenderSection", "界面", "展开渲染配置分组", "打开渲染配置面板并独占展开指定分组，供截图与文档取证使用",
-            [Param("section", "string", true, "分组标识：lighting/palette/color/path/material/camera/lod；environment 会打开独立的环境配置窗口")]),
-        new("perf.profile", "性能", "强制性能采样", "不打开分析器窗口也开启 GPU 时间戳采样，供命令行取证",
-            [Param("enabled", "boolean", true, "是否开启")]),
-        new("project.importVox", "项目", "导入体素模型", "按路径导入 .vox/.qb/.schem/.mvmodel 到项目并打开，返回资产路径与体素统计",
-            [Param("path", "string", true, "体素模型文件路径")]),
-        new("project.createFromVox", "项目", "从vox新建项目", "按欢迎界面“从 MagicaVoxel 文件创建项目”的同一路径生成项目文件，供脚本复现该流程",
-            [Param("folder", "string", true, "新项目目录，必须不存在或为空"),
-             Param("vox", "string", true, "MagicaVoxel .vox 文件路径")]),
-        new("project.createFromTemplate", "项目", "按模板新建项目", "用内置示例模板（如 GlassShowcase）生成项目文件，供脚本复现并验收模板场景",
-            [Param("folder", "string", true, "新项目目录，必须不存在或为空"),
-             Param("template", "string", true, "模板 Id 或模板名称")]),
-        new("perf.stats", "性能", "读取性能汇总", "返回最近若干帧的 GPU 采样与视口耗时的均值、P95 与峰值", []),
-        new("camera.setPostProcess", "相机", "设置相机后处理效果", "开关相机后处理栈里的效果并写入强度与采样数，用于非光追画质标定",
-            [Param("name", "string", false, "相机对象名"), Param("effect", "string", true, "效果类型，如 AmbientOcclusion 或 VoxelIndirectLight"), Param("enabled", "boolean", false, "是否启用"), Param("intensity", "number", false, "强度"), Param("samples", "integer", false, "采样数")]),
-        new("render.captureDisplay", "渲染", "保存当前显示结果", "把当前最终显示图直接存成 PNG，不做重新渲染，用于核对非光追通道的画面",
-            [Param("path", "string", true, "输出 PNG 路径")]),
-        new("ui.setCenterTab", "界面", "切换中央页面", "把中央区域切到场景或渲染页面，等同点击页签",
-            [Param("tab", "string", true, "scene 或 render")]),
-        new("ui.status", "界面", "读取状态栏", "读取编辑器状态栏文本", []),
-        new("project.info", "项目", "读取项目信息", "读取当前项目的路径、场景与统计", []),
-        new("scene.components.list", "场景", "列出对象组件", "列出对象上全部组件的类型、启用状态、体素数量与生成器待更新状态",
+             Param("folder", "string", false, UiText.Get("目标目录，缺省为 Assets 根目录")),
+             Param("name", "string", false, UiText.Get("不含扩展名的文件名，缺省按类型自动编号")),
+             Param("open", "boolean", false, UiText.Get("创建后立刻进入体素编辑空间或打开生成器面板，默认 false"))]),
+        new("asset.createFolder", "资产", UiText.Get("新建文件夹"), UiText.Get("在指定目录创建资产文件夹"),
+            [Param("folder", "string", false, UiText.Get("父目录，缺省为 Assets 根目录")), Param("name", "string", true, UiText.Get("文件夹名称"))]),
+        new("asset.rename", "资产", UiText.Get("重命名资产"), UiText.Get("重命名资产并让场景与预制体中的引用跟随；name 只给主名时自动保留原扩展名"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的原路径")), Param("name", "string", true, UiText.Get("新名称"))]),
+        new("asset.move", "资产", UiText.Get("移动资产"), UiText.Get("把资产移动到 Assets 下的另一个目录并让引用跟随"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的原路径")), Param("folder", "string", true, UiText.Get("目标目录"))]),
+        new("asset.duplicate", "资产", UiText.Get("创建资产副本"), UiText.Get("复制资产文件并生成独立的资源元数据，可指定目标目录"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的原资产路径")), Param("folder", "string", false, UiText.Get("目标目录，缺省与原资产同目录"))]),
+        new("asset.delete", "资产", UiText.Get("删除资产"), UiText.Get("删除资产文件，组件中的引用保留为失效引用"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的路径"))]),
+        new("asset.references", "资产", UiText.Get("查询资产引用"), UiText.Get("查询资产被当前场景对象和项目内场景、预制体文件引用的位置，删除前可据此判断断链"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的资产路径"))]),
+        new("asset.info", "资产", UiText.Get("读取资产信息"), UiText.Get("读取资产类型、大小与修改时间；体素数据额外给出体素数量、包围盒、对象片段数与材质定义数"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的资产路径"))]),
+        new("asset.materials", "资产", UiText.Get("读取资产材质"), UiText.Get("读取体素资产文件内的材质定义与槽位绑定，包含金属度、粗糙度、折射率等参数，用于核对导入结果"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的资产路径"))]),
+        new("asset.exportVox", "资产", UiText.Get("导出体素资产为vox"), UiText.Get("把项目内体素资产导出成 MagicaVoxel .vox（含 MATL 材质），写入 Assets/Exports"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的体素资产路径"))]),
+        new("asset.stage.status", "资产", UiText.Get("读取编辑空间状态"), UiText.Get("返回是否在资产编辑空间、编辑的资产路径、脏标记与状态栏文本"), []),
+        new("asset.stage.save", "资产", UiText.Get("保存编辑空间资产"), UiText.Get("保存当前编辑空间中的资产，等价顶栏“保存资产”与 Ctrl+S"), []),
+        new("asset.stage.saveAsCopy", "资产", UiText.Get("另存副本并切换"), UiText.Get("把当前编辑的资产另存为副本并切换到副本继续编辑，未保存修改先写回原资产"), []),
+        new("asset.openStage", "资产", UiText.Get("打开资产编辑空间"), UiText.Get("打开项目内体素数据或预制体的独立编辑空间"),
+            [Param("path", "string", true, UiText.Get("相对项目 Assets 目录的资产路径"))]),
+        new("asset.returnScene", "资产", UiText.Get("返回场景"), UiText.Get("返回原场景；有未保存修改时需带 save=true 保存或 discard=true 放弃"),
+            [Param("save", "boolean", false, UiText.Get("返回前先保存资产，默认 false")),
+             Param("discard", "boolean", false, UiText.Get("返回前放弃未保存修改，默认 false"))]),
+        new("ui.openRenderSection", UiText.Get("界面"), UiText.Get("展开渲染配置分组"), UiText.Get("打开渲染配置面板并独占展开指定分组，供截图与文档取证使用"),
+            [Param("section", "string", true, UiText.Get("分组标识：lighting/palette/color/path/material/camera/lod；environment 会打开独立的环境配置窗口"))]),
+        new("perf.profile", UiText.Get("性能"), UiText.Get("强制性能采样"), UiText.Get("不打开分析器窗口也开启 GPU 时间戳采样，供命令行取证"),
+            [Param("enabled", "boolean", true, UiText.Get("是否开启"))]),
+        new("project.importVox", UiText.Get("项目"), UiText.Get("导入体素模型"), UiText.Get("按路径导入 .vox/.qb/.schem/.mvmodel 到项目并打开，返回资产路径与体素统计"),
+            [Param("path", "string", true, UiText.Get("体素模型文件路径"))]),
+        new("project.createFromVox", UiText.Get("项目"), UiText.Get("从vox新建项目"), UiText.Get("按欢迎界面“从 MagicaVoxel 文件创建项目”的同一路径生成项目文件，供脚本复现该流程"),
+            [Param("folder", "string", true, UiText.Get("新项目目录，必须不存在或为空")),
+             Param("vox", "string", true, UiText.Get("MagicaVoxel .vox 文件路径"))]),
+        new("project.createFromTemplate", UiText.Get("项目"), UiText.Get("按模板新建项目"), UiText.Get("用内置示例模板（如 GlassShowcase）生成项目文件，供脚本复现并验收模板场景"),
+            [Param("folder", "string", true, UiText.Get("新项目目录，必须不存在或为空")),
+             Param("template", "string", true, UiText.Get("模板 Id 或模板名称"))]),
+        new("perf.stats", UiText.Get("性能"), UiText.Get("读取性能汇总"), UiText.Get("返回最近若干帧的 GPU 采样与视口耗时的均值、P95 与峰值"), []),
+        new("camera.setPostProcess", UiText.Get("相机"), UiText.Get("设置相机后处理效果"), UiText.Get("开关相机后处理栈里的效果并写入强度与采样数，用于非光追画质标定"),
+            [Param("name", "string", false, UiText.Get("相机对象名")), Param("effect", "string", true, UiText.Get("效果类型，如 AmbientOcclusion 或 VoxelIndirectLight")), Param("enabled", "boolean", false, UiText.Get("是否启用")), Param("intensity", "number", false, UiText.Get("强度")), Param("samples", "integer", false, UiText.Get("采样数"))]),
+        new("render.captureDisplay", UiText.Get("渲染"), UiText.Get("保存当前显示结果"), UiText.Get("把当前最终显示图直接存成 PNG，不做重新渲染，用于核对非光追通道的画面"),
+            [Param("path", "string", true, UiText.Get("输出 PNG 路径"))]),
+        new("ui.setCenterTab", UiText.Get("界面"), UiText.Get("切换中央页面"), UiText.Get("把中央区域切到场景或渲染页面，等同点击页签"),
+            [Param("tab", "string", true, UiText.Get("scene 或 render"))]),
+        new("ui.status", UiText.Get("界面"), UiText.Get("读取状态栏"), UiText.Get("读取编辑器状态栏文本"), []),
+        new("project.info", UiText.Get("项目"), UiText.Get("读取项目信息"), UiText.Get("读取当前项目的路径、场景与统计"), []),
+        new("scene.components.list", UiText.Get("场景"), UiText.Get("列出对象组件"), UiText.Get("列出对象上全部组件的类型、启用状态、体素数量与生成器待更新状态"),
             [.. TargetIdOrName]),
-        new("curve.get", "程序化体素", "读取曲线渲染器", "读取曲线控制点、生成参数与体素统计",
+        new("curve.get", UiText.Get("程序化体素"), UiText.Get("读取曲线渲染器"), UiText.Get("读取曲线控制点、生成参数与体素统计"),
             [.. TargetIdOrName]),
-        new("curve.set", "程序化体素", "写入曲线渲染器", "写入曲线参数或整体替换控制点，默认立即重建体素",
+        new("curve.set", UiText.Get("程序化体素"), UiText.Get("写入曲线渲染器"), UiText.Get("写入曲线参数或整体替换控制点，默认立即重建体素"),
             [.. TargetIdOrName,
-             Param("points", "object[]", false, "控制点数组：position/tangentIn/tangentOut/rotation 或 euler/tangentMode/width"),
-             Param("closed", "boolean", false, "是否闭合"),
-             Param("interpolation", "string", false, "Bezier 或 Linear"),
-             Param("shape", "string", false, "截面形状：Square/Round/Beads/Cross"),
-             Param("radius", "number", false, "截面半径（格）"),
-             Param("step", "number", false, "沿曲线的采样间距（格）"),
-             Param("resolution", "integer", false, "每段采样数，4 到 64"),
-             Param("color", "color", false, "体素颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1"),
-             Param("alpha", "number", false, "体素透明度，0 到 1"),
-             Param("emissive", "boolean", false, "体素是否带自发光"),
-             Param("materialSlot", "integer", false, "生成体素的本地材质槽"),
-             Param("sortingLayer", "string", false, "排序图层"),
-             Param("sortingOrder", "integer", false, "排序顺序"),
-             Param("editing", "boolean", false, "是否处于曲线编辑模式"),
-             Param("output", "string", false, "输出方式：Tube 或 Scatter"),
-             Param("sourceKind", "string", false, "沿曲线摆放的体素源：ModelAsset/PrefabAsset"),
-             Param("sourcePath", "string", false, "体素源资产路径"),
-             Param("spacingMode", "string", false, "Distance 或 Count"),
-             Param("spacing", "number", false, "沿弧长的摆放间距（格）"),
-             Param("scatterCount", "integer", false, "按数量均分时的物件数量"),
+             Param("points", "object[]", false, UiText.Get("控制点数组：position/tangentIn/tangentOut/rotation 或 euler/tangentMode/width")),
+             Param("closed", "boolean", false, UiText.Get("是否闭合")),
+             Param("interpolation", "string", false, UiText.Get("Bezier 或 Linear")),
+             Param("shape", "string", false, UiText.Get("截面形状：Square/Round/Beads/Cross")),
+             Param("radius", "number", false, UiText.Get("截面半径（格）")),
+             Param("step", "number", false, UiText.Get("沿曲线的采样间距（格）")),
+             Param("resolution", "integer", false, UiText.Get("每段采样数，4 到 64")),
+             Param("color", "color", false, UiText.Get("体素颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1")),
+             Param("alpha", "number", false, UiText.Get("体素透明度，0 到 1")),
+             Param("emissive", "boolean", false, UiText.Get("体素是否带自发光")),
+             Param("materialSlot", "integer", false, UiText.Get("生成体素的本地材质槽")),
+             Param("sortingLayer", "string", false, UiText.Get("排序图层")),
+             Param("sortingOrder", "integer", false, UiText.Get("排序顺序")),
+             Param("editing", "boolean", false, UiText.Get("是否处于曲线编辑模式")),
+             Param("output", "string", false, UiText.Get("输出方式：Tube 或 Scatter")),
+             Param("sourceKind", "string", false, UiText.Get("沿曲线摆放的体素源：ModelAsset/PrefabAsset")),
+             Param("sourcePath", "string", false, UiText.Get("体素源资产路径")),
+             Param("spacingMode", "string", false, UiText.Get("Distance 或 Count")),
+             Param("spacing", "number", false, UiText.Get("沿弧长的摆放间距（格）")),
+             Param("scatterCount", "integer", false, UiText.Get("按数量均分时的物件数量")),
              Param("scatterAlign", "string", false, "Tangent/Horizontal/Fixed"),
-             Param("scatterPivot", "string", false, "Center 或 Bottom"),
-             Param("roll", "number", false, "绕朝向轴的滚转角（度）"),
-             Param("jitterDistance", "number", false, "沿切线的间距抖动上限（格）"),
-             Param("jitterAngle", "number", false, "朝向抖动上限（度）"),
-             Param("startOffset", "number", false, "起点留空弧长"),
-             Param("endOffset", "number", false, "终点留空弧长"),
-             Param("groundSnap", "boolean", false, "是否沿竖直方向贴地"),
-             Param("groundOffset", "integer", false, "贴地后的上下偏移格数"),
-             Param("scatterSeed", "integer", false, "抖动随机种子"),
-             Param("closedWrap", "boolean", false, "闭合曲线是否首尾相连"),
-             Param("generate", "boolean", false, "是否立即重建体素，默认 true")]),
-        new("curve.generate", "程序化体素", "重建曲线体素", "按当前曲线参数重新生成体素",
+             Param("scatterPivot", "string", false, UiText.Get("Center 或 Bottom")),
+             Param("roll", "number", false, UiText.Get("绕朝向轴的滚转角（度）")),
+             Param("jitterDistance", "number", false, UiText.Get("沿切线的间距抖动上限（格）")),
+             Param("jitterAngle", "number", false, UiText.Get("朝向抖动上限（度）")),
+             Param("startOffset", "number", false, UiText.Get("起点留空弧长")),
+             Param("endOffset", "number", false, UiText.Get("终点留空弧长")),
+             Param("groundSnap", "boolean", false, UiText.Get("是否沿竖直方向贴地")),
+             Param("groundOffset", "integer", false, UiText.Get("贴地后的上下偏移格数")),
+             Param("scatterSeed", "integer", false, UiText.Get("抖动随机种子")),
+             Param("closedWrap", "boolean", false, UiText.Get("闭合曲线是否首尾相连")),
+             Param("generate", "boolean", false, UiText.Get("是否立即重建体素，默认 true"))]),
+        new("curve.generate", UiText.Get("程序化体素"), UiText.Get("重建曲线体素"), UiText.Get("按当前曲线参数重新生成体素"),
             [.. TargetIdOrName]),
-        new("curve.create", "程序化体素", "新建曲线对象", "新建带曲线渲染器的对象并生成体素",
-            [Param("name", "string", false, "对象名称，默认“曲线渲染器”"),
-             Param("parentId", "string", false, "父对象标识，缺省挂到场景根"),
-             Param("position", "integer[3]", false, "对象格位置")]),
-        new("tree.get", "程序化体素", "读取树生成器", "读取树的风格、树干、枝条、树冠、颜色参数与体素统计",
+        new("curve.create", UiText.Get("程序化体素"), UiText.Get("新建曲线对象"), UiText.Get("新建带曲线渲染器的对象并生成体素"),
+            [Param("name", "string", false, UiText.Get("对象名称，默认“曲线渲染器”")),
+             Param("parentId", "string", false, UiText.Get("父对象标识，缺省挂到场景根")),
+             Param("position", "integer[3]", false, UiText.Get("对象格位置"))]),
+        new("tree.get", UiText.Get("程序化体素"), UiText.Get("读取树生成器"), UiText.Get("读取树的风格、树干、枝条、树冠、颜色参数与体素统计"),
             [.. TargetIdOrName]),
-        new("tree.set", "程序化体素", "写入树生成器", "写入树参数，默认立即生成新树",
+        new("tree.set", UiText.Get("程序化体素"), UiText.Get("写入树生成器"), UiText.Get("写入树参数，默认立即生成新树"),
             [.. TargetIdOrName,
              Param("style", "string", false, "Broadleaf/Conifer/Bush/Palm/Willow/Cherry/Dead"),
-             Param("seed", "integer", false, "随机种子"),
-             Param("trunkHeight", "integer", false, "树干高度（格）"),
-             Param("trunkRadius", "number", false, "树干半径（格）"),
-             Param("trunkLean", "number", false, "树干倾斜角（度）"),
-             Param("trunkBend", "number", false, "树干弯曲强度 0 到 1"),
-             Param("trunkTaper", "number", false, "树干收缩比例 0 到 0.95"),
-             Param("rootFlare", "number", false, "树根外扩强度 0 到 1"),
-             Param("branchCount", "integer", false, "主枝数量 0 到 24"),
-             Param("branchLength", "number", false, "主枝长度（格）"),
-             Param("branchThickness", "number", false, "主枝粗细（格）"),
-             Param("branchAngle", "number", false, "主枝上扬角（度）"),
-             Param("branchDroop", "number", false, "枝条下垂程度 -1 到 1"),
-             Param("branchDepth", "integer", false, "分叉层数 0 到 3"),
-             Param("crownStart", "number", false, "树冠起始高度比例 0.05 到 1"),
-             Param("crownRadius", "number", false, "树冠水平半径（格）"),
-             Param("crownHeight", "number", false, "树冠高度（格）"),
+             Param("seed", "integer", false, UiText.Get("随机种子")),
+             Param("trunkHeight", "integer", false, UiText.Get("树干高度（格）")),
+             Param("trunkRadius", "number", false, UiText.Get("树干半径（格）")),
+             Param("trunkLean", "number", false, UiText.Get("树干倾斜角（度）")),
+             Param("trunkBend", "number", false, UiText.Get("树干弯曲强度 0 到 1")),
+             Param("trunkTaper", "number", false, UiText.Get("树干收缩比例 0 到 0.95")),
+             Param("rootFlare", "number", false, UiText.Get("树根外扩强度 0 到 1")),
+             Param("branchCount", "integer", false, UiText.Get("主枝数量 0 到 24")),
+             Param("branchLength", "number", false, UiText.Get("主枝长度（格）")),
+             Param("branchThickness", "number", false, UiText.Get("主枝粗细（格）")),
+             Param("branchAngle", "number", false, UiText.Get("主枝上扬角（度）")),
+             Param("branchDroop", "number", false, UiText.Get("枝条下垂程度 -1 到 1")),
+             Param("branchDepth", "integer", false, UiText.Get("分叉层数 0 到 3")),
+             Param("crownStart", "number", false, UiText.Get("树冠起始高度比例 0.05 到 1")),
+             Param("crownRadius", "number", false, UiText.Get("树冠水平半径（格）")),
+             Param("crownHeight", "number", false, UiText.Get("树冠高度（格）")),
              Param("crownShape", "string", false, "Sphere/Ellipsoid/Cone/Umbrella/Layered/None"),
-             Param("leafDensity", "number", false, "树叶密度 0.05 到 1"),
-             Param("leafSize", "number", false, "叶团半径（格）"),
-             Param("barkColor", "color", false, "树皮颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1"),
-             Param("leafColor", "color", false, "树叶主色，取值 0 到 1"),
-             Param("leaf2Color", "color", false, "树叶辅色，取值 0 到 1"),
-             Param("colorVariation", "number", false, "辅色混入比例 0 到 1"),
-             Param("emissiveLeaves", "boolean", false, "树叶是否自发光"),
-             Param("materialSlot", "integer", false, "生成体素的本地材质槽"),
-             Param("sortingLayer", "string", false, "排序图层"),
-             Param("sortingOrder", "integer", false, "排序顺序"),
-             Param("generate", "boolean", false, "是否立即生成新树，默认 true")]),
-        new("tree.generate", "程序化体素", "生成树体素", "按当前参数重新生成一棵树，替换组件里的体素数据",
+             Param("leafDensity", "number", false, UiText.Get("树叶密度 0.05 到 1")),
+             Param("leafSize", "number", false, UiText.Get("叶团半径（格）")),
+             Param("barkColor", "color", false, UiText.Get("树皮颜色，[r,g,b] 或 \"r,g,b\"，取值 0 到 1")),
+             Param("leafColor", "color", false, UiText.Get("树叶主色，取值 0 到 1")),
+             Param("leaf2Color", "color", false, UiText.Get("树叶辅色，取值 0 到 1")),
+             Param("colorVariation", "number", false, UiText.Get("辅色混入比例 0 到 1")),
+             Param("emissiveLeaves", "boolean", false, UiText.Get("树叶是否自发光")),
+             Param("materialSlot", "integer", false, UiText.Get("生成体素的本地材质槽")),
+             Param("sortingLayer", "string", false, UiText.Get("排序图层")),
+             Param("sortingOrder", "integer", false, UiText.Get("排序顺序")),
+             Param("generate", "boolean", false, UiText.Get("是否立即生成新树，默认 true"))]),
+        new("tree.generate", UiText.Get("程序化体素"), UiText.Get("生成树体素"), UiText.Get("按当前参数重新生成一棵树，替换组件里的体素数据"),
             [.. TargetIdOrName]),
-        new("tree.instantiate", "程序化体素", "实例化树为模型", "把树生成器替换成体素模型组件：之后可以进入绘制模式，撤销可恢复生成器",
+        new("tree.instantiate", UiText.Get("程序化体素"), UiText.Get("实例化树为模型"), UiText.Get("把树生成器替换成体素模型组件：之后可以进入绘制模式，撤销可恢复生成器"),
             [.. TargetIdOrName]),
-        new("tree.create", "程序化体素", "新建树对象", "新建带树生成器的对象并生成一棵树",
-            [Param("name", "string", false, "对象名称，默认“树生成器”"),
-             Param("parentId", "string", false, "父对象标识，缺省挂到场景根"),
-             Param("position", "integer[3]", false, "对象格位置"),
-             Param("style", "string", false, "树风格，默认 Broadleaf")]),
-        new("tilelayer.create", "程序化体素", "新建瓷砖对象", "新建带瓷砖铺设组件的对象；需要已有模型对象提供墙面",
-            [Param("name", "string", false, "对象名称，默认“瓷砖铺设”"),
-             Param("parentId", "string", false, "父对象标识，缺省挂到场景根"),
-             Param("position", "integer[3]", false, "对象格位置"),
-             Param("origin", "integer[3]", false, "盒体最小角，对象局部坐标"),
-             Param("size", "integer[3]", false, "盒体三轴格数"),
-             Param("facing", "string", false, "朝向：NegZ/PosZ/PosX/NegX/PosY/NegY，默认 NegZ"),
-             Param("sourceKind", "string", false, "体素源：ModelAsset/PrefabAsset/Embedded"),
+        new("tree.create", UiText.Get("程序化体素"), UiText.Get("新建树对象"), UiText.Get("新建带树生成器的对象并生成一棵树"),
+            [Param("name", "string", false, UiText.Get("对象名称，默认“树生成器”")),
+             Param("parentId", "string", false, UiText.Get("父对象标识，缺省挂到场景根")),
+             Param("position", "integer[3]", false, UiText.Get("对象格位置")),
+             Param("style", "string", false, UiText.Get("树风格，默认 Broadleaf"))]),
+        new("tilelayer.create", UiText.Get("程序化体素"), UiText.Get("新建瓷砖对象"), UiText.Get("新建带瓷砖铺设组件的对象；需要已有模型对象提供墙面"),
+            [Param("name", "string", false, UiText.Get("对象名称，默认“瓷砖铺设”")),
+             Param("parentId", "string", false, UiText.Get("父对象标识，缺省挂到场景根")),
+             Param("position", "integer[3]", false, UiText.Get("对象格位置")),
+             Param("origin", "integer[3]", false, UiText.Get("盒体最小角，对象局部坐标")),
+             Param("size", "integer[3]", false, UiText.Get("盒体三轴格数")),
+             Param("facing", "string", false, UiText.Get("朝向：NegZ/PosZ/PosX/NegX/PosY/NegY，默认 NegZ")),
+             Param("sourceKind", "string", false, UiText.Get("体素源：ModelAsset/PrefabAsset/Embedded")),
              Param("sourcePath", "string", false, "体素源资产路径，形如 Assets/Worlds/瓷砖.mvmodel"),
-             Param("sourceOffset", "integer[3]", false, "从源的哪一角开始取瓷砖"),
-             Param("tileWidth", "integer", false, "瓷砖 U 方向格数，0 表示跟随源"),
-             Param("tileHeight", "integer", false, "瓷砖 V 方向格数，0 表示跟随源"),
-             Param("tileDepth", "integer", false, "瓷砖 W 方向取源的前几层，默认 1"),
-             Param("gap", "integer", false, "缝宽格数"),
-             Param("stagger", "boolean", false, "是否错缝"),
+             Param("sourceOffset", "integer[3]", false, UiText.Get("从源的哪一角开始取瓷砖")),
+             Param("tileWidth", "integer", false, UiText.Get("瓷砖 U 方向格数，0 表示跟随源")),
+             Param("tileHeight", "integer", false, UiText.Get("瓷砖 V 方向格数，0 表示跟随源")),
+             Param("tileDepth", "integer", false, UiText.Get("瓷砖 W 方向取源的前几层，默认 1")),
+             Param("gap", "integer", false, UiText.Get("缝宽格数")),
+             Param("stagger", "boolean", false, UiText.Get("是否错缝")),
              Param("rotation", "string", false, "None/QuarterRandom/RowAlternate"),
-             Param("variantCount", "integer", false, "沿源 U 等分的变体数"),
-             Param("seed", "integer", false, "随机种子"),
-             Param("jitterU", "integer", false, "横向抖动上限"),
-             Param("jitterV", "integer", false, "纵向抖动上限"),
+             Param("variantCount", "integer", false, UiText.Get("沿源 U 等分的变体数")),
+             Param("seed", "integer", false, UiText.Get("随机种子")),
+             Param("jitterU", "integer", false, UiText.Get("横向抖动上限")),
+             Param("jitterV", "integer", false, UiText.Get("纵向抖动上限")),
              Param("fit", "string", false, "PerColumn/BlockFront/BlockBack"),
-             Param("surfaceTolerance", "integer", false, "共面容差格数"),
-             Param("maxDepth", "integer", false, "沿朝向往里找墙的最大格数"),
-             Param("offset", "integer", false, "整体外凸格数，可为负"),
+             Param("surfaceTolerance", "integer", false, UiText.Get("共面容差格数")),
+             Param("maxDepth", "integer", false, UiText.Get("沿朝向往里找墙的最大格数")),
+             Param("offset", "integer", false, UiText.Get("整体外凸格数，可为负")),
              Param("edge", "string", false, "Clip/SkipTile"),
-             Param("sourceObjectId", "string", false, "把该模型对象的体素抓成内嵌瓷砖源"),
-             Param("fitObjectId", "string", false, "把该模型对象的包围盒外扩一格作为盒体"),
-             Param("generate", "boolean", false, "是否立即生成，默认 true")]),
-        new("tilelayer.get", "程序化体素", "读取瓷砖组件", "读取盒体、朝向、体素源、排布参数与生成统计",
+             Param("sourceObjectId", "string", false, UiText.Get("把该模型对象的体素抓成内嵌瓷砖源")),
+             Param("fitObjectId", "string", false, UiText.Get("把该模型对象的包围盒外扩一格作为盒体")),
+             Param("generate", "boolean", false, UiText.Get("是否立即生成，默认 true"))]),
+        new("tilelayer.get", UiText.Get("程序化体素"), UiText.Get("读取瓷砖组件"), UiText.Get("读取盒体、朝向、体素源、排布参数与生成统计"),
             [.. TargetIdOrName]),
-        new("tilelayer.set", "程序化体素", "写入瓷砖组件", "写入瓷砖参数，默认立即重新生成",
+        new("tilelayer.set", UiText.Get("程序化体素"), UiText.Get("写入瓷砖组件"), UiText.Get("写入瓷砖参数，默认立即重新生成"),
             [.. TargetIdOrName,
-             Param("origin", "integer[3]", false, "盒体最小角，对象局部坐标"),
-             Param("size", "integer[3]", false, "盒体三轴格数"),
-             Param("facing", "string", false, "朝向：NegZ/PosZ/PosX/NegX/PosY/NegY"),
-             Param("sourceKind", "string", false, "体素源：ModelAsset/PrefabAsset/Embedded"),
-             Param("sourcePath", "string", false, "体素源资产路径"),
-             Param("sourceOffset", "integer[3]", false, "从源的哪一角开始取瓷砖"),
-             Param("tileWidth", "integer", false, "瓷砖 U 方向格数，0 表示跟随源"),
-             Param("tileHeight", "integer", false, "瓷砖 V 方向格数，0 表示跟随源"),
-             Param("tileDepth", "integer", false, "瓷砖 W 方向取源的前几层，默认 1"),
-             Param("gap", "integer", false, "缝宽格数"),
-             Param("stagger", "boolean", false, "是否错缝"),
+             Param("origin", "integer[3]", false, UiText.Get("盒体最小角，对象局部坐标")),
+             Param("size", "integer[3]", false, UiText.Get("盒体三轴格数")),
+             Param("facing", "string", false, UiText.Get("朝向：NegZ/PosZ/PosX/NegX/PosY/NegY")),
+             Param("sourceKind", "string", false, UiText.Get("体素源：ModelAsset/PrefabAsset/Embedded")),
+             Param("sourcePath", "string", false, UiText.Get("体素源资产路径")),
+             Param("sourceOffset", "integer[3]", false, UiText.Get("从源的哪一角开始取瓷砖")),
+             Param("tileWidth", "integer", false, UiText.Get("瓷砖 U 方向格数，0 表示跟随源")),
+             Param("tileHeight", "integer", false, UiText.Get("瓷砖 V 方向格数，0 表示跟随源")),
+             Param("tileDepth", "integer", false, UiText.Get("瓷砖 W 方向取源的前几层，默认 1")),
+             Param("gap", "integer", false, UiText.Get("缝宽格数")),
+             Param("stagger", "boolean", false, UiText.Get("是否错缝")),
              Param("rotation", "string", false, "None/QuarterRandom/RowAlternate"),
-             Param("variantCount", "integer", false, "变体数"),
-             Param("seed", "integer", false, "随机种子"),
-             Param("jitterU", "integer", false, "横向抖动上限"),
-             Param("jitterV", "integer", false, "纵向抖动上限"),
+             Param("variantCount", "integer", false, UiText.Get("变体数")),
+             Param("seed", "integer", false, UiText.Get("随机种子")),
+             Param("jitterU", "integer", false, UiText.Get("横向抖动上限")),
+             Param("jitterV", "integer", false, UiText.Get("纵向抖动上限")),
              Param("fit", "string", false, "PerColumn/BlockFront/BlockBack"),
-             Param("surfaceTolerance", "integer", false, "共面容差格数"),
-             Param("maxDepth", "integer", false, "最大探测深度"),
-             Param("offset", "integer", false, "整体外凸格数"),
+             Param("surfaceTolerance", "integer", false, UiText.Get("共面容差格数")),
+             Param("maxDepth", "integer", false, UiText.Get("最大探测深度")),
+             Param("offset", "integer", false, UiText.Get("整体外凸格数")),
              Param("edge", "string", false, "Clip/SkipTile"),
-             Param("autoRebuild", "boolean", false, "参数改动后是否自动重算"),
-             Param("sourceObjectId", "string", false, "把该模型对象的体素抓成内嵌瓷砖源"),
-             Param("fitObjectId", "string", false, "把该模型对象的包围盒外扩一格作为盒体"),
-             Param("generate", "boolean", false, "是否立即重新生成，默认 true")]),
-        new("tilelayer.generate", "程序化体素", "重新生成瓷砖", "按当前参数重新贴着墙生成瓷砖",
+             Param("autoRebuild", "boolean", false, UiText.Get("参数改动后是否自动重算")),
+             Param("sourceObjectId", "string", false, UiText.Get("把该模型对象的体素抓成内嵌瓷砖源")),
+             Param("fitObjectId", "string", false, UiText.Get("把该模型对象的包围盒外扩一格作为盒体")),
+             Param("generate", "boolean", false, UiText.Get("是否立即重新生成，默认 true"))]),
+        new("tilelayer.generate", UiText.Get("程序化体素"), UiText.Get("重新生成瓷砖"), UiText.Get("按当前参数重新贴着墙生成瓷砖"),
             [.. TargetIdOrName]),
-        new("tilelayer.instantiate", "程序化体素", "实例化瓷砖为模型", "把瓷砖组件替换成体素模型组件，之后可以进入绘制模式",
+        new("tilelayer.instantiate", UiText.Get("程序化体素"), UiText.Get("实例化瓷砖为模型"), UiText.Get("把瓷砖组件替换成体素模型组件，之后可以进入绘制模式"),
             [.. TargetIdOrName]),
-        new("tilelayer.captureSource", "程序化体素", "抓取瓷砖源", "把场景中另一个模型对象的体素抓成组件的内嵌瓷砖源",
-            [.. TargetIdOrName, Param("sourceId", "string", false, "提供体素的模型对象标识或名称")]),
-        new("scene.array.get", "编辑动作", "读取对象阵列设定", "读取阵列方式、份数、间距与选中对象的包围盒，并预估副本份数",
-            [Param("ids", "string[]", false, "参与阵列的对象标识或名称，省略时用当前选择")]),
-        new("scene.array.apply", "编辑动作", "执行对象阵列", "按方式复制选中对象：副本是独立对象，一步撤销可全退回",
+        new("tilelayer.captureSource", UiText.Get("程序化体素"), UiText.Get("抓取瓷砖源"), UiText.Get("把场景中另一个模型对象的体素抓成组件的内嵌瓷砖源"),
+            [.. TargetIdOrName, Param("sourceId", "string", false, UiText.Get("提供体素的模型对象标识或名称"))]),
+        new("scene.array.get", UiText.Get("编辑动作"), UiText.Get("读取对象阵列设定"), UiText.Get("读取阵列方式、份数、间距与选中对象的包围盒，并预估副本份数"),
+            [Param("ids", "string[]", false, UiText.Get("参与阵列的对象标识或名称，省略时用当前选择"))]),
+        new("scene.array.apply", UiText.Get("编辑动作"), UiText.Get("执行对象阵列"), UiText.Get("按方式复制选中对象：副本是独立对象，一步撤销可全退回"),
             [Param("mode", "string", false, "Rectangular/Ring/Mirror"),
-             Param("counts", "integer[3]", false, "矩形三轴份数，含原件"),
-             Param("steps", "integer[3]", false, "矩形三轴间距（格）"),
-             Param("gap", "integer", false, "按包围盒间距时的额外空隙"),
-             Param("spacing", "string", false, "间距口径：Cells/BoundingBox"),
-             Param("axis", "integer", false, "环形与镜像的轴，0 为 X、1 为 Y、2 为 Z"),
-             Param("ringCount", "integer", false, "环形份数，含原件"),
-             Param("center", "number[3]", false, "环形与镜像的中心点，省略时按选中内容自动"),
-             Param("group", "boolean", false, "是否把副本打到一个新建父对象下"),
-             Param("ids", "string[]", false, "参与阵列的对象标识或名称，省略时用当前选择")]),
+             Param("counts", "integer[3]", false, UiText.Get("矩形三轴份数，含原件")),
+             Param("steps", "integer[3]", false, UiText.Get("矩形三轴间距（格）")),
+             Param("gap", "integer", false, UiText.Get("按包围盒间距时的额外空隙")),
+             Param("spacing", "string", false, UiText.Get("间距口径：Cells/BoundingBox")),
+             Param("axis", "integer", false, UiText.Get("环形与镜像的轴，0 为 X、1 为 Y、2 为 Z")),
+             Param("ringCount", "integer", false, UiText.Get("环形份数，含原件")),
+             Param("center", "number[3]", false, UiText.Get("环形与镜像的中心点，省略时按选中内容自动")),
+             Param("group", "boolean", false, UiText.Get("是否把副本打到一个新建父对象下")),
+             Param("ids", "string[]", false, UiText.Get("参与阵列的对象标识或名称，省略时用当前选择"))]),
     ];
 
     /// <summary>
@@ -511,7 +511,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var arguments = Unwrap(request);
         var commandId = ReadString(arguments, "commandId") ?? ReadString(request, "commandId");
-        if (string.IsNullOrWhiteSpace(commandId)) throw new ArgumentException("缺少 commandId");
+        if (string.IsNullOrWhiteSpace(commandId)) throw new ArgumentException(UiText.Get("缺少 commandId"));
         var payload = arguments.TryGetProperty("arguments", out var nested) && nested.ValueKind == JsonValueKind.Object
             ? nested : arguments;
         if (commandId.StartsWith("material.", StringComparison.Ordinal) || commandId.StartsWith("model.materials.", StringComparison.Ordinal))
@@ -545,7 +545,7 @@ internal sealed partial class ImGuiEditorWindow
             "material.list" => ListMaterials(),
             "material.get" => GetMaterial(payload),
             "material.create" => CreateMaterial(payload),
-            "material.set" => throw new InvalidOperationException("材质参数只能在材质检查器中编辑。创建资产请用material.create(path,name)，查询请用material.get(path)，组件绑定请用model.materials.bind(objectId,localSlot,path)；不支持全局slot"),
+            "material.set" => throw new InvalidOperationException(UiText.Get("材质参数只能在材质检查器中编辑。创建资产请用material.create(path,name)，查询请用material.get(path)，组件绑定请用model.materials.bind(objectId,localSlot,path)；不支持全局slot")),
             "material.remove" => RemoveMaterial(payload),
             "material.references" => GetMaterialReferences(payload),
             "model.materials.get" => GetModelMaterials(payload),
@@ -581,7 +581,7 @@ internal sealed partial class ImGuiEditorWindow
                 return new { path, saved };
             }),
             "project.importVox" => RunOnUi(() =>
-                ImportVoxFromPath(ReadString(payload, "path") ?? throw new ArgumentException("缺少 path"))),
+                ImportVoxFromPath(ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path")))),
             "project.createFromVox" => CreateProjectFromVox(payload),
             "project.createFromTemplate" => CreateProjectFromTemplate(payload),
             "perf.stats" => DescribePerformanceStats(),
@@ -602,13 +602,13 @@ internal sealed partial class ImGuiEditorWindow
             "asset.stage.saveAsCopy" => SaveAssetStageCopyFromAutomation(),
             "asset.openStage" => RunOnUi(() =>
             {
-                var path = ReadString(payload, "path") ?? throw new ArgumentException("缺少 path");
+                var path = ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path"));
                 if (IsAssetStage)
                 {
                     var editingPath = _voxelStage?.RelativePath ?? _prefabStage?.RelativePath;
                     if (string.Equals(editingPath, path, StringComparison.OrdinalIgnoreCase))
-                        return new { opened = true, name = ActiveEditingName, status = $"当前已在编辑空间打开该资产：{path}" };
-                    throw new InvalidOperationException("请先返回场景，再打开其他资产");
+                        return new { opened = true, name = ActiveEditingName, status = UiText.Format($"当前已在编辑空间打开该资产：{path}") };
+                    throw new InvalidOperationException(UiText.Get("请先返回场景，再打开其他资产"));
                 }
                 if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) OpenPrefabAssetStage(path);
                 else OpenVoxelAssetStage(path);
@@ -616,10 +616,10 @@ internal sealed partial class ImGuiEditorWindow
             }),
             "asset.returnScene" => RunOnUi(() =>
             {
-                if (!IsAssetStage) return new { returned = true, status = "当前已在场景中" };
+                if (!IsAssetStage) return new { returned = true, status = UiText.Get("当前已在场景中") };
                 var save = ReadBoolean(payload, "save") ?? false;
                 var discard = ReadBoolean(payload, "discard") ?? false;
-                if (save && discard) throw new InvalidOperationException("save 与 discard 不能同时为 true");
+                if (save && discard) throw new InvalidOperationException(UiText.Get("save 与 discard 不能同时为 true"));
                 var wasDirty = _sceneDocumentDirty;
                 if (wasDirty)
                 {
@@ -630,7 +630,7 @@ internal sealed partial class ImGuiEditorWindow
                     else if (!discard)
                     {
                         throw new InvalidOperationException(
-                            "资产有未保存修改；带 save=true 保存后返回，或带 discard=true 放弃修改后返回");
+                            UiText.Get("资产有未保存修改；带 save=true 保存后返回，或带 discard=true 放弃修改后返回"));
                     }
                 }
 
@@ -658,7 +658,7 @@ internal sealed partial class ImGuiEditorWindow
             "tilelayer.captureSource" => CaptureTileSource(payload),
             "scene.array.get" => DescribeObjectArray(payload),
             "scene.array.apply" => ApplyObjectArrayCommand(payload),
-            _ => throw new InvalidOperationException($"不支持的编辑器命令：{commandId}"),
+            _ => throw new InvalidOperationException(UiText.Format($"不支持的编辑器命令：{commandId}")),
         };
     }
 
@@ -684,7 +684,7 @@ internal sealed partial class ImGuiEditorWindow
             finally { completed.Set(); }
         });
         if (!completed.Wait(TimeSpan.FromSeconds(30)))
-            throw new TimeoutException("编辑器界面线程 30 秒内没有执行该操作");
+            throw new TimeoutException(UiText.Get("编辑器界面线程 30 秒内没有执行该操作"));
         if (failure is not null) throw new InvalidOperationException(failure.Message, failure);
         return result ?? new { ok = true };
     }
@@ -746,17 +746,17 @@ internal sealed partial class ImGuiEditorWindow
     }
 
     private SceneDocument RequireScene() =>
-        _sceneDocument ?? throw new InvalidOperationException("当前没有打开的场景");
+        _sceneDocument ?? throw new InvalidOperationException(UiText.Get("当前没有打开的场景"));
 
     private ProjectHandle RequireProject() =>
-        _project ?? throw new InvalidOperationException("当前没有打开的项目");
+        _project ?? throw new InvalidOperationException(UiText.Get("当前没有打开的项目"));
 
     /// <summary>按 id 或名称解析目标对象，找不到时抛错</summary>
     private SceneObject RequireObject(JsonElement arguments)
     {
         var target = FindSceneObject(ReadString(arguments, "id"), ReadString(arguments, "name"));
         return target ?? throw new InvalidOperationException(
-            $"找不到对象：{ReadString(arguments, "name") ?? ReadString(arguments, "id")}");
+            UiText.Format($"找不到对象：{ReadString(arguments, "name") ?? ReadString(arguments, "id")}"));
     }
 
     private static readonly JsonSerializerOptions ComponentFieldJsonOptions = new(JsonSerializerDefaults.Web) { IncludeFields = true };
@@ -831,7 +831,7 @@ internal sealed partial class ImGuiEditorWindow
             SceneComponentTypes.WriteSurfaceDeposit(component, data);
             changed = true;
         }
-        if (!changed) throw new ArgumentException("至少提供一个环境交互组件对象字段");
+        if (!changed) throw new ArgumentException(UiText.Get("至少提供一个环境交互组件对象字段"));
         MarkSceneDocumentDirty();
         return DescribeEnvironmentComponents(target);
     });
@@ -904,7 +904,7 @@ internal sealed partial class ImGuiEditorWindow
     private object CreateSceneObject(JsonElement arguments)
     {
         var name = ReadString(arguments, "name");
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("对象名称不能为空");
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(UiText.Get("对象名称不能为空"));
         var parentId = ReadString(arguments, "parentId");
         var visible = ReadBoolean(arguments, "visible") ?? true;
         return RunOnUi(() =>
@@ -916,13 +916,13 @@ internal sealed partial class ImGuiEditorWindow
                 parent = StableId.TryParse(parentId, out var parsed)
                     ? parsed
                     : scene.Objects.FirstOrDefault(item => string.Equals(item.Name, parentId, StringComparison.Ordinal))?.Id;
-                if (parent is null) throw new InvalidOperationException($"找不到父对象：{parentId}");
+                if (parent is null) throw new InvalidOperationException(UiText.Format($"找不到父对象：{parentId}"));
             }
 
             var created = new SceneGraph(scene).Add(name, parent);
             created.Visible = visible;
             MarkSceneDocumentDirty();
-            SetStatus($"已新建对象：{created.Name}");
+            SetStatus(UiText.Format($"已新建对象：{created.Name}"));
             return new { created = DescribeSceneObject(created) };
         });
     }
@@ -930,7 +930,7 @@ internal sealed partial class ImGuiEditorWindow
     private object RenameSceneObject(JsonElement arguments)
     {
         var newName = ReadString(arguments, "newName");
-        if (string.IsNullOrWhiteSpace(newName)) throw new ArgumentException("新名称不能为空");
+        if (string.IsNullOrWhiteSpace(newName)) throw new ArgumentException(UiText.Get("新名称不能为空"));
         return RunOnUi(() =>
         {
             var target = RequireObject(arguments);
@@ -940,7 +940,7 @@ internal sealed partial class ImGuiEditorWindow
             _voxelHistory.RecordExecuted(new SceneObjectStateCommand(target, before, after,
                 () => { MarkSceneDocumentDirty(); _pipeline?.ResetAccumulation(); }));
             MarkSceneDocumentDirty();
-            SetStatus($"已重命名为：{newName}");
+            SetStatus(UiText.Format($"已重命名为：{newName}"));
             return new { id = target.Id.ToString(), name = target.Name };
         });
     }
@@ -958,7 +958,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_selectedSceneObjectId is { } selected && removed.Contains(selected)) _selectedSceneObjectId = null;
         MarkSceneDocumentDirty();
         _pipeline?.ResetAccumulation();
-        SetStatus($"已删除 {removed.Count} 个对象：{target.Name}");
+        SetStatus(UiText.Format($"已删除 {removed.Count} 个对象：{target.Name}"));
         return new { removed = removed.Select(item => item.ToString()).ToArray() };
     });
 
@@ -974,7 +974,7 @@ internal sealed partial class ImGuiEditorWindow
             parent = StableId.TryParse(parentId, out var parsed)
                 ? parsed
                 : scene.Objects.FirstOrDefault(item => string.Equals(item.Name, parentId, StringComparison.Ordinal))?.Id;
-            if (parent is null) throw new InvalidOperationException($"找不到父对象：{parentId}");
+            if (parent is null) throw new InvalidOperationException(UiText.Format($"找不到父对象：{parentId}"));
         }
 
         new SceneGraph(scene).SetParent(target.Id, parent);
@@ -988,7 +988,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var enabled = (visible ? ReadBoolean(arguments, "visible") : ReadBoolean(arguments, "locked"))
-                      ?? throw new ArgumentException(visible ? "缺少 visible" : "缺少 locked");
+                      ?? throw new ArgumentException(visible ? UiText.Get("缺少 visible") : UiText.Get("缺少 locked"));
         var before = SceneSerializer.CloneObject(target);
         if (visible) target.Visible = enabled; else target.Locked = enabled;
         var after = SceneSerializer.CloneObject(target);
@@ -1002,9 +1002,9 @@ internal sealed partial class ImGuiEditorWindow
     private object SetSceneObjectLayer(JsonElement arguments) => RunOnUi(() =>
     {
         var scene = RequireScene();
-        var layer = (int?)ReadNumber(arguments, "layer") ?? throw new ArgumentException("缺少 layer");
+        var layer = (int?)ReadNumber(arguments, "layer") ?? throw new ArgumentException(UiText.Get("缺少 layer"));
         if (layer < 0 || layer >= scene.LayerNames.Count)
-            throw new ArgumentException($"图层索引超出范围：{layer}，当前共 {scene.LayerNames.Count} 个图层");
+            throw new ArgumentException(UiText.Format($"图层索引超出范围：{layer}，当前共 {scene.LayerNames.Count} 个图层"));
         var target = RequireObject(arguments);
         var before = SceneSerializer.CloneObject(target);
         target.LayerIndex = layer;
@@ -1021,13 +1021,13 @@ internal sealed partial class ImGuiEditorWindow
         var target = RequireObject(arguments);
         var position = ReadVector(arguments, "position");
         var rotation = ReadVector(arguments, "rotation");
-        if (position is null && rotation is null) throw new ArgumentException("position 与 rotation 至少给一个");
+        if (position is null && rotation is null) throw new ArgumentException(UiText.Get("position 与 rotation 至少给一个"));
 
         // 格模式对象必须同时移动对象体素；只改 Transform 会让模型停在旧坐标
         if (target.Transform.Mode == TransformMode.Grid)
         {
             if (rotation is not null)
-                throw new ArgumentException("网格模式对象的位置与旋转分开设置：位置用 position，旋转用 scene.setModelRotation");
+                throw new ArgumentException(UiText.Get("网格模式对象的位置与旋转分开设置：位置用 position，旋转用 scene.setModelRotation"));
             ApplyObjectPosition(target, new Double3(position![0], position[1], position[2]));
             return DescribeSceneObject(target);
         }
@@ -1051,11 +1051,11 @@ internal sealed partial class ImGuiEditorWindow
     private object SetSceneModelRotation(JsonElement arguments) => RunOnUi(() =>
     {
         var target = RequireObject(arguments);
-        var rotation = ReadVector(arguments, "rotation") ?? throw new ArgumentException("缺少 rotation（欧拉角 x/y/z，单位度）");
+        var rotation = ReadVector(arguments, "rotation") ?? throw new ArgumentException(UiText.Get("缺少 rotation（欧拉角 x/y/z，单位度）"));
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel) ??
-                        throw new InvalidOperationException("对象没有体素模型组件，浮点旋转只支持体素模型");
+                        throw new InvalidOperationException(UiText.Get("对象没有体素模型组件，浮点旋转只支持体素模型"));
         if (target.Transform.Mode != TransformMode.Grid)
-            throw new InvalidOperationException("浮点旋转只支持网格模式的对象");
+            throw new InvalidOperationException(UiText.Get("浮点旋转只支持网格模式的对象"));
         var degrees = new System.Numerics.Vector3((float)rotation[0], (float)rotation[1], (float)rotation[2]);
         var pivot = ReadVector(arguments, "pivot");
         ApplyModelRotation(target, component, RotationFromDegrees(degrees), degrees,
@@ -1091,7 +1091,7 @@ internal sealed partial class ImGuiEditorWindow
     private object CreateLayer(JsonElement arguments)
     {
         var name = ReadString(arguments, "name");
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("图层名称不能为空");
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(UiText.Get("图层名称不能为空"));
         return RunOnUi(() =>
         {
             var scene = RequireScene();
@@ -1104,10 +1104,10 @@ internal sealed partial class ImGuiEditorWindow
     private object SetLayerVisible(JsonElement arguments) => RunOnUi(() =>
     {
         var scene = RequireScene();
-        var layer = (int?)ReadNumber(arguments, "layer") ?? throw new ArgumentException("缺少 layer");
-        var visible = ReadBoolean(arguments, "visible") ?? throw new ArgumentException("缺少 visible");
+        var layer = (int?)ReadNumber(arguments, "layer") ?? throw new ArgumentException(UiText.Get("缺少 layer"));
+        var visible = ReadBoolean(arguments, "visible") ?? throw new ArgumentException(UiText.Get("缺少 visible"));
         if (layer < 0 || layer >= scene.LayerNames.Count)
-            throw new ArgumentException($"图层索引超出范围：{layer}");
+            throw new ArgumentException(UiText.Format($"图层索引超出范围：{layer}"));
         scene.SetLayerVisible(layer, visible);
         MarkSceneDocumentDirty();
         _pipeline?.ResetAccumulation();
@@ -1151,7 +1151,7 @@ internal sealed partial class ImGuiEditorWindow
     private object CreateCamera(JsonElement arguments)
     {
         var name = ReadString(arguments, "name");
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("相机名称不能为空");
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(UiText.Get("相机名称不能为空"));
         var position = ReadVector(arguments, "position") ?? [0D, 8D, 24D];
         var target = ReadVector(arguments, "target");
         return RunOnUi(() =>
@@ -1166,7 +1166,7 @@ internal sealed partial class ImGuiEditorWindow
                     : new Vector3((float)(target[0] - position[0]), (float)(target[1] - position[1]), (float)(target[2] - position[2])),
                 Vector3.UnitY);
             MarkSceneDocumentDirty();
-            SetStatus($"已新建相机：{created.Name}");
+            SetStatus(UiText.Format($"已新建相机：{created.Name}"));
             return new { id = created.Id.ToString(), name = created.Name };
         });
     }
@@ -1175,10 +1175,10 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var camera = target.Components.FirstOrDefault(SceneComponentTypes.IsCamera)
-                     ?? throw new InvalidOperationException($"对象不是相机：{target.Name}");
+                     ?? throw new InvalidOperationException(UiText.Format($"对象不是相机：{target.Name}"));
         _ = camera;
-        var position = ReadVector(arguments, "position") ?? throw new ArgumentException("缺少 position");
-        var lookAt = ReadVector(arguments, "target") ?? throw new ArgumentException("缺少 target");
+        var position = ReadVector(arguments, "position") ?? throw new ArgumentException(UiText.Get("缺少 position"));
+        var lookAt = ReadVector(arguments, "target") ?? throw new ArgumentException(UiText.Get("缺少 target"));
         WriteCameraTransform(target,
             new Vector3((float)position[0], (float)position[1], (float)position[2]),
             new Vector3((float)(lookAt[0] - position[0]), (float)(lookAt[1] - position[1]), (float)(lookAt[2] - position[2])),
@@ -1199,7 +1199,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var camera = target.Components.FirstOrDefault(SceneComponentTypes.IsCamera)
-                     ?? throw new InvalidOperationException($"对象不是相机：{target.Name}");
+                     ?? throw new InvalidOperationException(UiText.Format($"对象不是相机：{target.Name}"));
         var data = SceneComponentTypes.ReadCamera(camera);
         var fieldOfView = ReadNumber(arguments, "fieldOfView");
         var nearClip = ReadNumber(arguments, "nearClip");
@@ -1208,7 +1208,7 @@ internal sealed partial class ImGuiEditorWindow
         var orthoHalfHeight = ReadNumber(arguments, "orthoHalfHeight");
         if (fieldOfView is null && nearClip is null && farClip is null &&
             projectionText is null && orthoHalfHeight is null)
-            throw new ArgumentException("fieldOfView、nearClip、farClip、projection、orthoHalfHeight 至少给一个");
+            throw new ArgumentException(UiText.Get("fieldOfView、nearClip、farClip、projection、orthoHalfHeight 至少给一个"));
         if (fieldOfView is not null || nearClip is not null || farClip is not null)
         {
             SceneComponentTypes.WriteCamera(camera, new CameraComponentData(
@@ -1239,7 +1239,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         if (target.Components.FirstOrDefault(SceneComponentTypes.IsCamera) is null)
-            throw new InvalidOperationException($"对象不是相机：{target.Name}");
+            throw new InvalidOperationException(UiText.Format($"对象不是相机：{target.Name}"));
         _renderCameraId = target.Id;
         _renderOrbitAnchor = null;
         _renderCameraInitialFramePending = true;
@@ -1318,7 +1318,7 @@ internal sealed partial class ImGuiEditorWindow
             accelerationOrigin = _scenePipeline?.DiagnosticAccelerationOrigin is { } origin
                 ? new[] { (double)origin.X, origin.Y, origin.Z }
                 : null,
-            rayBackend = _scenePipeline?.RayBackendStatus ?? "未初始化",
+            rayBackend = _scenePipeline?.RayBackendStatus ?? UiText.Get("未初始化"),
             rayFallbackReason = _scenePipeline?.RayFallbackReason ?? string.Empty,
             dragPreview = _scenePipeline is { } dragPipeline
                 ? new
@@ -1390,8 +1390,8 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>实际生效的机位、注视点与视场角</returns>
     private object SetViewportCamera(JsonElement arguments) => RunOnUi(() =>
     {
-        var position = ReadVector(arguments, "position") ?? throw new ArgumentException("缺少 position");
-        var lookAt = ReadVector(arguments, "target") ?? throw new ArgumentException("缺少 target");
+        var position = ReadVector(arguments, "position") ?? throw new ArgumentException(UiText.Get("缺少 position"));
+        var lookAt = ReadVector(arguments, "target") ?? throw new ArgumentException(UiText.Get("缺少 target"));
         var eye = new System.Numerics.Vector3((float)position[0], (float)position[1], (float)position[2]);
         var target = new System.Numerics.Vector3((float)lookAt[0], (float)lookAt[1], (float)lookAt[2]);
         var delta = eye - target;
@@ -1429,7 +1429,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         RequireTimelineArguments(arguments, "path");
         var path = ResolveTimelinePath(ReadString(arguments, "path")!);
-        if (!File.Exists(path)) throw new FileNotFoundException("未找到时间轴资产", path);
+        if (!File.Exists(path)) throw new FileNotFoundException(UiText.Get("未找到时间轴资产"), path);
         var timeline = JsonSerializer.Deserialize<TimelineAsset>(File.ReadAllText(path)) ?? new TimelineAsset();
         timeline.Normalize();
         return new { path = Path.GetRelativePath(RequireProject().AssetsPath, path).Replace('\\', '/'), timeline };
@@ -1439,20 +1439,20 @@ internal sealed partial class ImGuiEditorWindow
     {
         RequireTimelineArguments(arguments, "path", "name");
         var path = ResolveTimelinePath(ReadString(arguments, "path")!);
-        if (File.Exists(path)) throw new InvalidOperationException("时间轴资产已存在，不允许覆盖");
+        if (File.Exists(path)) throw new InvalidOperationException(UiText.Get("时间轴资产已存在，不允许覆盖"));
         var timeline = new TimelineAsset { Name = ReadString(arguments, "name") ?? Path.GetFileNameWithoutExtension(path) };
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, JsonSerializer.Serialize(timeline, new JsonSerializerOptions { WriteIndented = true }));
         AssetMetaStore.EnsureMeta(path);
-        SetStatus($"已新建时间轴：{timeline.Name}");
+        SetStatus(UiText.Format($"已新建时间轴：{timeline.Name}"));
         return new { path = Path.GetRelativePath(RequireProject().AssetsPath, path).Replace('\\', '/'), timeline };
     });
 
     private static void RequireTimelineArguments(JsonElement arguments, params string[] allowed)
     {
-        if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException("参数必须是对象");
+        if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException(UiText.Get("参数必须是对象"));
         foreach (var property in arguments.EnumerateObject())
-            if (!allowed.Contains(property.Name, StringComparer.Ordinal)) throw new ArgumentException($"不支持的时间轴参数：{property.Name}");
+            if (!allowed.Contains(property.Name, StringComparer.Ordinal)) throw new ArgumentException(UiText.Format($"不支持的时间轴参数：{property.Name}"));
     }
 
     private string ResolveTimelinePath(string relativePath)
@@ -1461,7 +1461,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!relativePath.EndsWith(".mvtimeline.json", StringComparison.OrdinalIgnoreCase)) relativePath += ".mvtimeline.json";
         var fullPath = Path.GetFullPath(Path.Combine(project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         var root = Path.GetFullPath(project.AssetsPath) + Path.DirectorySeparatorChar;
-        if (!fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("时间轴路径必须位于Assets目录内");
+        if (!fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(UiText.Get("时间轴路径必须位于Assets目录内"));
         return fullPath;
     }
 
@@ -1506,14 +1506,14 @@ internal sealed partial class ImGuiEditorWindow
         //仅允许资产标识和名称，不能通过创建接口注入材质参数
         RequireMaterialArguments(arguments, "path", "name");
         var path = RequireMaterialPath(arguments);
-        if (File.Exists(path)) throw new InvalidOperationException("材质资产已存在，不允许覆盖；材质参数请在材质检查器中编辑");
+        if (File.Exists(path)) throw new InvalidOperationException(UiText.Get("材质资产已存在，不允许覆盖；材质参数请在材质检查器中编辑"));
         var name = ReadString(arguments, "name");
         var material = MaterialAsset.CreateDefault(string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path) : name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         material.Save(path);
         ReloadMaterialTable();
         _pipeline?.ResetAccumulation();
-        SetStatus($"已新建材质：{material.Name}，参数请在材质检查器中编辑");
+        SetStatus(UiText.Format($"已新建材质：{material.Name}，参数请在材质检查器中编辑"));
         return DescribeMaterial(material);
     });
 
@@ -1564,9 +1564,9 @@ internal sealed partial class ImGuiEditorWindow
         var (target, component) = RequireMaterialModel(arguments);
         if (!arguments.TryGetProperty("localSlot", out var value) || value.ValueKind != JsonValueKind.Number ||
             !value.TryGetInt32(out var slot) || slot <= 0 || slot >= MaterialAsset.TableSlots)
-            throw new ArgumentException("localSlot必须为1至65535的整数；槽0始终使用默认材质，不能绑定资产");
+            throw new ArgumentException(UiText.Get("localSlot必须为1至65535的整数；槽0始终使用默认材质，不能绑定资产"));
         var path = RequireMaterialPath(arguments);
-        if (!File.Exists(path)) throw new FileNotFoundException("材质资产不存在，请先用material.create创建", path);
+        if (!File.Exists(path)) throw new FileNotFoundException(UiText.Get("材质资产不存在，请先用material.create创建"), path);
         _ = MaterialAsset.Load(path);
         var data = SceneComponentTypes.ReadVoxelModel(component);
         var bindings = (data.MaterialSlots ?? []).ToDictionary(item => item.Slot);
@@ -1582,11 +1582,11 @@ internal sealed partial class ImGuiEditorWindow
     {
         var objectId = ReadString(arguments, "objectId");
         if (!StableId.TryParse(objectId ?? string.Empty, out var id))
-            throw new ArgumentException("需要有效的objectId；请先用scene.list查询对象标识，不能仅提供slot");
+            throw new ArgumentException(UiText.Get("需要有效的objectId；请先用scene.list查询对象标识，不能仅提供slot"));
         var target = RequireScene().Objects.FirstOrDefault(item => item.Id == id)
-            ?? throw new InvalidOperationException($"找不到对象：{objectId}");
+            ?? throw new InvalidOperationException(UiText.Format($"找不到对象：{objectId}"));
         var components = target.Components.Where(SceneComponentTypes.IsVoxelModel).ToArray();
-        if (components.Length != 1) throw new InvalidOperationException("对象必须恰好包含一个体素模型组件，否则objectId无法唯一确定绑定目标");
+        if (components.Length != 1) throw new InvalidOperationException(UiText.Get("对象必须恰好包含一个体素模型组件，否则objectId无法唯一确定绑定目标"));
         return (target, components[0]);
     }
 
@@ -1595,12 +1595,12 @@ internal sealed partial class ImGuiEditorWindow
         RejectLegacyMaterialSlot(arguments);
         var path = ReadString(arguments, "path");
         if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path))
-            throw new ArgumentException("需要相对项目Assets目录的材质path，不支持全局slot或绝对路径");
+            throw new ArgumentException(UiText.Get("需要相对项目Assets目录的材质path，不支持全局slot或绝对路径"));
         var root = Path.GetFullPath(RequireProject().AssetsPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var fullPath = Path.GetFullPath(Path.Combine(root, path));
         if (!fullPath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(Path.GetExtension(fullPath), ".material", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("path必须指向项目Assets目录内的.material资产");
+            throw new ArgumentException(UiText.Get("path必须指向项目Assets目录内的.material资产"));
         return fullPath;
     }
 
@@ -1609,9 +1609,9 @@ internal sealed partial class ImGuiEditorWindow
 
     private static void RejectLegacyMaterialSlot(JsonElement arguments)
     {
-        if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException("材质命令参数必须是对象");
+        if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException(UiText.Get("材质命令参数必须是对象"));
         if (arguments.TryGetProperty("slot", out _))
-            throw new ArgumentException("不再支持全局slot；资产请用material.get/create/remove(path)，组件绑定请用model.materials.bind(objectId,localSlot,path)");
+            throw new ArgumentException(UiText.Get("不再支持全局slot；资产请用material.get/create/remove(path)，组件绑定请用model.materials.bind(objectId,localSlot,path)"));
     }
 
     private static void RequireMaterialArguments(JsonElement arguments, params string[] allowed)
@@ -1619,7 +1619,7 @@ internal sealed partial class ImGuiEditorWindow
         RejectLegacyMaterialSlot(arguments);
         foreach (var property in arguments.EnumerateObject())
             if (property.Name != "commandId" && !allowed.Contains(property.Name, StringComparer.Ordinal))
-                throw new ArgumentException($"不支持参数：{property.Name}；材质参数只能在材质检查器中编辑");
+                throw new ArgumentException(UiText.Format($"不支持参数：{property.Name}；材质参数只能在材质检查器中编辑"));
     }
 
     private object DescribeRenderSettings() => DescribeRenderSettings(_renderSettings);
@@ -1851,7 +1851,7 @@ internal sealed partial class ImGuiEditorWindow
         ApplyRenderPresetSettings(settings, null);
         _pipeline?.ResetAccumulation();
         _accumulationSignature = string.Empty;
-        SetStatus("已更新渲染设置");
+        SetStatus(UiText.Get("已更新渲染设置"));
         return DescribeRenderSettings();
     });
 
@@ -1865,9 +1865,9 @@ internal sealed partial class ImGuiEditorWindow
     private object SetModelScale(JsonElement arguments) => RunOnUi(() =>
     {
         var target = RequireObject(arguments);
-        var scaleX = ReadNumber(arguments, "scaleX") ?? throw new ArgumentException("缺少 scaleX");
-        var scaleY = ReadNumber(arguments, "scaleY") ?? throw new ArgumentException("缺少 scaleY");
-        var scaleZ = ReadNumber(arguments, "scaleZ") ?? throw new ArgumentException("缺少 scaleZ");
+        var scaleX = ReadNumber(arguments, "scaleX") ?? throw new ArgumentException(UiText.Get("缺少 scaleX"));
+        var scaleY = ReadNumber(arguments, "scaleY") ?? throw new ArgumentException(UiText.Get("缺少 scaleY"));
+        var scaleZ = ReadNumber(arguments, "scaleZ") ?? throw new ArgumentException(UiText.Get("缺少 scaleZ"));
         ApplyModelScale(target, (float)scaleX, (float)scaleY, (float)scaleZ);
         MarkSceneDocumentDirty();
         return DescribeSceneObject(target);
@@ -1877,8 +1877,8 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel)
-            ?? throw new InvalidOperationException("对象没有体素模型组件");
-        var enabled = ReadBoolean(arguments, "enabled") ?? throw new ArgumentException("缺少 enabled");
+            ?? throw new InvalidOperationException(UiText.Get("对象没有体素模型组件"));
+        var enabled = ReadBoolean(arguments, "enabled") ?? throw new ArgumentException(UiText.Get("缺少 enabled"));
         if (SceneComponentTypes.ReadVoxelModel(component).MirrorX != enabled)
             MirrorModelLocalAxis(target, component, 0, enabled);
         return new { enabled = SceneComponentTypes.ReadVoxelModel(component).MirrorX };
@@ -1889,10 +1889,10 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel)
-            ?? throw new InvalidOperationException("对象没有体素模型组件");
-        var axis = ReadInteger(arguments, "axis") ?? throw new ArgumentException("缺少 axis");
-        if (axis is < 0 or > 2) throw new ArgumentException("axis 只能是 0、1、2");
-        var enabled = ReadBoolean(arguments, "enabled") ?? throw new ArgumentException("缺少 enabled");
+            ?? throw new InvalidOperationException(UiText.Get("对象没有体素模型组件"));
+        var axis = ReadInteger(arguments, "axis") ?? throw new ArgumentException(UiText.Get("缺少 axis"));
+        if (axis is < 0 or > 2) throw new ArgumentException(UiText.Get("axis 只能是 0、1、2"));
+        var enabled = ReadBoolean(arguments, "enabled") ?? throw new ArgumentException(UiText.Get("缺少 enabled"));
         var data = SceneComponentTypes.ReadVoxelModel(component);
         var current = axis switch { 0 => data.MirrorX, 1 => data.MirrorY, _ => data.MirrorZ };
         if (current != enabled) MirrorModelLocalAxis(target, component, axis, enabled);
@@ -1902,13 +1902,13 @@ internal sealed partial class ImGuiEditorWindow
 
     private static readonly (string Id, string Title)[] PanelIds =
     [
-        ("hierarchy", "层级"), ("assets", "项目资产"), ("inspector", "检查器"),
-        ("renderConfig", "渲染配置"), ("settings", "设置"), ("modelingTools", "建模工具"),
-        ("grid", "网格"), ("outlines", "体素描边"), ("statistics", "场景统计"),
-        ("renderStatistics", "渲染统计"), ("generator", "生成器"), ("framePreset", "画面预设"),
-        ("exportDialog", "导出对话框"), ("performance", "性能分析"), ("guide", "入门指引"),
-        ("pluginManager", "插件管理"), ("scriptRunner", "脚本运行器"),
-        ("array", "阵列填充"),
+        ("hierarchy", UiText.Get("层级")), ("assets", UiText.Get("项目资产")), ("inspector", UiText.Get("检查器")),
+        ("renderConfig", UiText.Get("渲染配置")), ("settings", UiText.Get("设置")), ("modelingTools", UiText.Get("建模工具")),
+        ("grid", UiText.Get("网格")), ("outlines", UiText.Get("体素描边")), ("statistics", UiText.Get("场景统计")),
+        ("renderStatistics", UiText.Get("渲染统计")), ("generator", UiText.Get("生成器")), ("framePreset", UiText.Get("画面预设")),
+        ("exportDialog", UiText.Get("导出对话框")), ("performance", UiText.Get("性能分析")), ("guide", UiText.Get("入门指引")),
+        ("pluginManager", UiText.Get("插件管理")), ("scriptRunner", UiText.Get("脚本运行器")),
+        ("array", UiText.Get("阵列填充")),
     ];
 
     private bool GetPanelVisible(string id) => id switch
@@ -1931,7 +1931,7 @@ internal sealed partial class ImGuiEditorWindow
         "pluginManager" => _showPluginManagerWindow,
         "scriptRunner" => _showScriptRunnerWindow,
         "array" => _showArrayWindow,
-        _ => throw new ArgumentException($"未知面板：{id}"),
+        _ => throw new ArgumentException(UiText.Format($"未知面板：{id}")),
     };
 
     private void SetPanelVisible(string id, bool visible)
@@ -1964,7 +1964,7 @@ internal sealed partial class ImGuiEditorWindow
             case "array":
                 _showArrayWindow = visible;
                 break;
-            default: throw new ArgumentException($"未知面板：{id}");
+            default: throw new ArgumentException(UiText.Format($"未知面板：{id}"));
         }
     }
 
@@ -1981,10 +1981,10 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>目标页面编号</returns>
     private object SetCenterTab(JsonElement arguments) => RunOnUi(() =>
     {
-        var tab = ReadString(arguments, "tab") ?? throw new ArgumentException("缺少 tab");
+        var tab = ReadString(arguments, "tab") ?? throw new ArgumentException(UiText.Get("缺少 tab"));
         var target = tab.Equals("render", StringComparison.OrdinalIgnoreCase) ? 1
             : tab.Equals("scene", StringComparison.OrdinalIgnoreCase) ? 0
-            : throw new ArgumentException("tab 只能是 scene 或 render");
+            : throw new ArgumentException(UiText.Get("tab 只能是 scene 或 render"));
         _requestedCenterTab = target;
         return new { centerTab = target };
     });
@@ -1996,7 +1996,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>当前强制采样状态</returns>
     private object SetForcedProfiling(JsonElement arguments) => RunOnUi(() =>
     {
-        _forcedProfiling = ReadBoolean(arguments, "enabled") ?? throw new ArgumentException("缺少 enabled");
+        _forcedProfiling = ReadBoolean(arguments, "enabled") ?? throw new ArgumentException(UiText.Get("缺少 enabled"));
         _analysisPaused = false;
         return new { forcedProfiling = _forcedProfiling, active = PerformanceProbeActive };
     });
@@ -2013,13 +2013,13 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsCamera)
-            ?? throw new InvalidOperationException("对象没有相机组件");
+            ?? throw new InvalidOperationException(UiText.Get("对象没有相机组件"));
         var data = SceneComponentTypes.ReadCamera(component);
-        var stack = data.PostProcess ?? throw new InvalidOperationException("相机没有后处理栈");
-        var effectName = ReadString(arguments, "effect") ?? throw new ArgumentException("缺少 effect");
+        var stack = data.PostProcess ?? throw new InvalidOperationException(UiText.Get("相机没有后处理栈"));
+        var effectName = ReadString(arguments, "effect") ?? throw new ArgumentException(UiText.Get("缺少 effect"));
         if (!Enum.TryParse<CameraPostProcessEffectType>(effectName, true, out var type))
-            throw new ArgumentException($"未知后处理效果：{effectName}");
-        var effect = stack.Find(type) ?? throw new InvalidOperationException($"后处理栈里没有 {type}");
+            throw new ArgumentException(UiText.Format($"未知后处理效果：{effectName}"));
+        var effect = stack.Find(type) ?? throw new InvalidOperationException(UiText.Format($"后处理栈里没有 {type}"));
         if (ReadBoolean(arguments, "enabled") is { } enabled) effect.Enabled = enabled;
         if (ReadNumber(arguments, "intensity") is { } intensity) effect.Intensity = (float)intensity;
         if (ReadNumber(arguments, "samples") is { } samples) effect.Samples = (int)samples;
@@ -2029,8 +2029,8 @@ internal sealed partial class ImGuiEditorWindow
         return new { effect = type.ToString(), enabled = effect.Enabled, intensity = effect.Intensity, samples = effect.Samples };
     });
     private object SetPanel(JsonElement arguments) => RunOnUi(() =>    {
-        var id = ReadString(arguments, "panel") ?? throw new ArgumentException("缺少 panel");
-        var visible = ReadBoolean(arguments, "visible") ?? throw new ArgumentException("缺少 visible");
+        var id = ReadString(arguments, "panel") ?? throw new ArgumentException(UiText.Get("缺少 panel"));
+        var visible = ReadBoolean(arguments, "visible") ?? throw new ArgumentException(UiText.Get("缺少 visible"));
         SetPanelVisible(id, visible);
         return new { panel = id, visible };
     });
@@ -2043,7 +2043,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>接受的分组标识与面板可见状态</returns>
     private object OpenRenderSection(JsonElement arguments) => RunOnUi(() =>
     {
-        var section = ReadString(arguments, "section") ?? throw new ArgumentException("缺少 section");
+        var section = ReadString(arguments, "section") ?? throw new ArgumentException(UiText.Get("缺少 section"));
         // 环境是独立窗口，不在渲染配置里，定位到它时直接打开那个窗口
         if (string.Equals(section, "environment", StringComparison.Ordinal))
         {

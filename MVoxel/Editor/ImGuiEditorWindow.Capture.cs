@@ -33,12 +33,12 @@ internal sealed partial class ImGuiEditorWindow
     private object QueueCaptureView(JsonElement request)
     {
         var arguments = request.GetProperty("arguments");
-        var path = Path.GetFullPath(arguments.GetProperty("path").GetString() ?? throw new ArgumentException("截图路径不能为空"));
+        var path = Path.GetFullPath(arguments.GetProperty("path").GetString() ?? throw new ArgumentException(UiText.Get("截图路径不能为空")));
         var cameraName = arguments.TryGetProperty("cameraName", out var cameraValue) ? cameraValue.GetString() : null;
         var width = arguments.TryGetProperty("width", out var widthValue) ? widthValue.GetInt32() : 0;
         var height = arguments.TryGetProperty("height", out var heightValue) ? heightValue.GetInt32() : 0;
         if ((width != 0 || height != 0) && (width is < 16 or > 8192 || height is < 16 or > 8192))
-            throw new ArgumentException("截图宽高必须同时指定，且在16–8192之间");
+            throw new ArgumentException(UiText.Get("截图宽高必须同时指定，且在16–8192之间"));
         var samples = arguments.TryGetProperty("samples", out var sampleValue) ? sampleValue.GetInt32() : 128;
         var pathTracing = !arguments.TryGetProperty("pathTracing", out var pathValue) || pathValue.GetBoolean();
         bool? hardwareAcceleration = arguments.TryGetProperty("hardwareAcceleration", out var hardwareValue)
@@ -47,7 +47,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (!arguments.TryGetProperty(key, out var value)) return null;
             var result = value.GetSingle();
-            if (!float.IsFinite(result) || result < 0F || result > 1F) throw new ArgumentException($"{key} 必须在 0–1 之间");
+            if (!float.IsFinite(result) || result < 0F || result > 1F) throw new ArgumentException(UiText.Format($"{key} 必须在 0–1 之间"));
             return result;
         }
         var rain = ReadWeather("rain");
@@ -56,28 +56,28 @@ internal sealed partial class ImGuiEditorWindow
         var storm = ReadWeather("storm");
         float? lightning = arguments.TryGetProperty("lightning", out var lightningValue) ? lightningValue.GetSingle() : null;
         if (lightning.HasValue && (!float.IsFinite(lightning.Value) || lightning.Value < 0F || lightning.Value > 4F))
-            throw new ArgumentException("lightning 必须在 0–4 之间");
+            throw new ArgumentException(UiText.Get("lightning 必须在 0–4 之间"));
         int? weatherSeed = arguments.TryGetProperty("weatherSeed", out var seedValue) ? seedValue.GetInt32() : null;
-        if (weatherSeed is < 0 or > 65535) throw new ArgumentException("weatherSeed 必须在 0–65535 之间");
+        if (weatherSeed is < 0 or > 65535) throw new ArgumentException(UiText.Get("weatherSeed 必须在 0–65535 之间"));
         float? weatherTime = arguments.TryGetProperty("weatherTime", out var timeValue) ? timeValue.GetSingle() : null;
         if (weatherTime.HasValue && (!float.IsFinite(weatherTime.Value) || weatherTime.Value < 0F || weatherTime.Value > 1000000F))
-            throw new ArgumentException("weatherTime 必须在 0–1000000 秒之间");
+            throw new ArgumentException(UiText.Get("weatherTime 必须在 0–1000000 秒之间"));
         float? weatherViewDistance = arguments.TryGetProperty("weatherViewDistance", out var distanceValue) ? distanceValue.GetSingle() : null;
         if (weatherViewDistance.HasValue && (!float.IsFinite(weatherViewDistance.Value) || weatherViewDistance.Value < 1F || weatherViewDistance.Value > 256F))
-            throw new ArgumentException("weatherViewDistance 必须在 1–256 之间");
+            throw new ArgumentException(UiText.Get("weatherViewDistance 必须在 1–256 之间"));
         float? waterFiltering = arguments.TryGetProperty("waterFiltering", out var filterValue) ? filterValue.GetSingle() : null;
         if (waterFiltering.HasValue && (!float.IsFinite(waterFiltering.Value) || waterFiltering.Value < 0F || waterFiltering.Value > 2F))
-            throw new ArgumentException("waterFiltering 必须在 0–2 之间");
+            throw new ArgumentException(UiText.Get("waterFiltering 必须在 0–2 之间"));
         MVoxel.Rendering.SunShadowMethod? sunMethod = null;
         if (arguments.TryGetProperty("sunShadowMethod", out var sunValue))
         {
             if (!Enum.TryParse<MVoxel.Rendering.SunShadowMethod>(sunValue.GetString(), true, out var parsed) ||
-                !Enum.IsDefined(parsed)) throw new ArgumentException("太阳阴影方案无效");
+                !Enum.IsDefined(parsed)) throw new ArgumentException(UiText.Get("太阳阴影方案无效"));
             sunMethod = parsed;
         }
-        if (samples is < 1 or > 16384) throw new ArgumentException("截图样本数必须在 1–16384 之间");
+        if (samples is < 1 or > 16384) throw new ArgumentException(UiText.Get("截图样本数必须在 1–16384 之间"));
         var timeout = arguments.TryGetProperty("timeoutSeconds", out var timeoutValue) ? timeoutValue.GetInt32() : 300;
-        if (timeout is < 1 or > 600) throw new ArgumentException("截图超时必须在 1–600 秒之间");
+        if (timeout is < 1 or > 600) throw new ArgumentException(UiText.Get("截图超时必须在 1–600 秒之间"));
         bool? direct = arguments.TryGetProperty("directSampling", out var directValue) ? directValue.GetBoolean() : null;
         bool? tree = arguments.TryGetProperty("lightTree", out var treeValue) ? treeValue.GetBoolean() : null;
         bool? denoise = arguments.TryGetProperty("denoise", out var denoiseValue) ? denoiseValue.GetBoolean() : null;
@@ -89,11 +89,11 @@ internal sealed partial class ImGuiEditorWindow
             target = ReadVector(targetValue);
             if (!float.IsFinite(position.Value.X) || !float.IsFinite(position.Value.Y) || !float.IsFinite(position.Value.Z) ||
                 !float.IsFinite(target.Value.X) || !float.IsFinite(target.Value.Y) || !float.IsFinite(target.Value.Z) ||
-                (target.Value - position.Value).LengthSquared < .0001F) throw new ArgumentException("相机位置或目标无效");
-            if (string.IsNullOrWhiteSpace(cameraName)) throw new ArgumentException("调整相机需要指定名称");
+                (target.Value - position.Value).LengthSquared < .0001F) throw new ArgumentException(UiText.Get("相机位置或目标无效"));
+            if (string.IsNullOrWhiteSpace(cameraName)) throw new ArgumentException(UiText.Get("调整相机需要指定名称"));
         }
         else if (arguments.TryGetProperty("position", out _) || arguments.TryGetProperty("target", out _))
-            throw new ArgumentException("相机位置和目标必须同时提供");
+            throw new ArgumentException(UiText.Get("相机位置和目标必须同时提供"));
         //时间轴采样：给了资产就按该资产取帧，只给帧则冻结窗口里的时间轴内容
         string? timelineRelativePath = null;
         TimelineAsset? captureTimeline = null;
@@ -102,10 +102,10 @@ internal sealed partial class ImGuiEditorWindow
             timelineRelativePath = timelineValue.GetString()!;
             ResolveTimelinePath(timelineRelativePath);
             captureTimeline = LoadTimelineRuntimeAsset(timelineRelativePath)
-                ?? throw new ArgumentException("时间轴资产无法读取或内容无效");
+                ?? throw new ArgumentException(UiText.Get("时间轴资产无法读取或内容无效"));
         }
         int? timelineFrame = arguments.TryGetProperty("timelineFrame", out var frameValue) ? frameValue.GetInt32() : null;
-        if (timelineFrame is < 0 or > 10_000_000) throw new ArgumentException("timelineFrame 必须在 0–10000000 之间");
+        if (timelineFrame is < 0 or > 10_000_000) throw new ArgumentException(UiText.Get("timelineFrame 必须在 0–10000000 之间"));
         if (captureTimeline is not null && timelineFrame is null) timelineFrame = 0;
         if (timelineFrame.HasValue)
         {
@@ -113,14 +113,14 @@ internal sealed partial class ImGuiEditorWindow
             timelineFrame = Math.Clamp(timelineFrame.Value, 0, Math.Max(1, captureTimeline.LengthFrames));
         }
         if (!string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("截图路径必须以.png结尾");
-        if (File.Exists(path)) throw new IOException("截图文件已存在");
+            throw new ArgumentException(UiText.Get("截图路径必须以.png结尾"));
+        if (File.Exists(path)) throw new IOException(UiText.Get("截图文件已存在"));
         _captureResults[path] = "queued";
         _pendingActions.Enqueue(() =>
         {
             if (_capturePath is not null || _project is null)
             {
-                _captureResults[path] = _project is null ? "没有打开项目" : "已有截图任务";
+                _captureResults[path] = _project is null ? UiText.Get("没有打开项目") : UiText.Get("已有截图任务");
                 return;
             }
             if (!string.IsNullOrWhiteSpace(cameraName))
@@ -128,7 +128,7 @@ internal sealed partial class ImGuiEditorWindow
                 var cameras = GetRenderCameraObjects().Where(camera => camera.Name == cameraName).ToArray();
                 if (cameras.Length != 1)
                 {
-                    _captureResults[path] = cameras.Length == 0 ? "未找到指定相机" : "相机名称不唯一";
+                    _captureResults[path] = cameras.Length == 0 ? UiText.Get("未找到指定相机") : UiText.Get("相机名称不唯一");
                     return;
                 }
                 _renderCameraId = cameras[0].Id;
@@ -195,7 +195,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_capturePath is not { } path) return;
         if (!ReferenceEquals(_captureProjectIdentity, _project) || !ReferenceEquals(_captureSceneIdentity, _sceneDocument))
         {
-            _captureResults[path] = "截图已取消：项目或场景已切换";
+            _captureResults[path] = UiText.Get("截图已取消：项目或场景已切换");
             FinishCapture();
             return;
         }
@@ -203,9 +203,9 @@ internal sealed partial class ImGuiEditorWindow
         if (Environment.TickCount64 >= _captureDeadline)
         {
             MVoxelLog.Warn($"截图等待超时：页面 {_centerTab}，已渲染 {_captureRendered}，" +
-                $"可回读 {_pipeline?.CanSaveDisplayPng}，样本 {_pipeline?.AccumulatedSamples}/{_captureSamples}，" +
-                $"路径追踪 {_captureRenderSettings?.PathTracingEnabled}");
-            _captureResults[path] = "截图等待超时";
+                UiText.Format($"可回读 {_pipeline?.CanSaveDisplayPng}，样本 {_pipeline?.AccumulatedSamples}/{_captureSamples}，") +
+                UiText.Format($"路径追踪 {_captureRenderSettings?.PathTracingEnabled}"));
+            _captureResults[path] = UiText.Get("截图等待超时");
             FinishCapture();
             return;
         }
@@ -221,7 +221,7 @@ internal sealed partial class ImGuiEditorWindow
             _pipeline.RealtimeConvergedFrames < Math.Max(0, settings.SunAccumulationFrames - 1)) return;
         try
         {
-            if (File.Exists(path)) throw new IOException("截图文件已存在");
+            if (File.Exists(path)) throw new IOException(UiText.Get("截图文件已存在"));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var saved = _pipeline.SaveDisplayPng(path);
             _captureMetadata[path] = new { samples = _pipeline.AccumulatedSamples,
@@ -250,7 +250,7 @@ internal sealed partial class ImGuiEditorWindow
                 emissiveFaces = _pipeline.EmissiveFaceCount,
                 lightTreeNodes = _pipeline.EmissiveTreeNodeCount,
                 indexSyncCpuMs = _pipeline.EmissiveSyncMilliseconds };
-            _captureResults[path] = saved ? "completed" : "截图保存失败";
+            _captureResults[path] = saved ? "completed" : UiText.Get("截图保存失败");
         }
         catch (Exception exception) { _captureResults[path] = exception.Message; }
         FinishCapture();

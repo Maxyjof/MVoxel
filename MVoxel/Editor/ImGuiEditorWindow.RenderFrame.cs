@@ -23,13 +23,13 @@ internal sealed partial class ImGuiEditorWindow
         // 接在渲染相机选择器后面，两者共处工具栏同一行
         ImGui.SameLine(0F, 18F);
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("画面比例");
+        ImGui.TextUnformatted(UiText.Get("画面比例"));
         ImGui.SameLine();
         ImGui.SetNextItemWidth(120F);
-        var aspectName = settings.FindAspectPreset()?.Name ?? "自由";
+        var aspectName = settings.FindAspectPreset()?.Name ?? UiText.Get("自由");
         if (ImGui.BeginCombo("##RenderAspectCombo", aspectName))
         {
-            if (ImGui.Selectable("自由", settings.RenderAspectPresetId.Length == 0))
+            if (ImGui.Selectable(UiText.Get("自由"), settings.RenderAspectPresetId.Length == 0))
             {
                 settings.RenderAspectPresetId = string.Empty;
                 ApplyRenderFrameChange();
@@ -46,10 +46,10 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("自由比例铺满视图，选定比例后视图按该比例留黑边");
+            ImGui.SetTooltip(UiText.Get("自由比例铺满视图，选定比例后视图按该比例留黑边"));
 
         ImGui.SameLine();
-        if (ImGui.Button("管理…##RenderFramePresets")) _showFramePresetManager = true;
+        if (ImGui.Button(UiText.Get("管理…##RenderFramePresets"))) _showFramePresetManager = true;
 
         if (_showFramePresetManager) DrawFramePresetManager(settings);
     }
@@ -88,57 +88,57 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.SetNextWindowSize(new Vector2(400F, 0F), ImGuiCond.FirstUseEver);
-        if (!ImGui.Begin("导出", ref _showExportDialog, ImGuiWindowFlags.NoCollapse))
+        if (!ImGui.Begin(UiText.Get("导出"), ref _showExportDialog, ImGuiWindowFlags.NoCollapse))
         {
             ImGui.End();
             return;
         }
 
-        ImGui.TextUnformatted("导出类型");
-        if (ImGui.RadioButton("图像", settings.ExportDialogFormat != "video")) settings.ExportDialogFormat = "png";
+        ImGui.TextUnformatted(UiText.Get("导出类型"));
+        if (ImGui.RadioButton(UiText.Get("图像"), settings.ExportDialogFormat != "video")) settings.ExportDialogFormat = "png";
         ImGui.SameLine();
-        if (ImGui.RadioButton("视频", settings.ExportDialogFormat == "video")) settings.ExportDialogFormat = "video";
+        if (ImGui.RadioButton(UiText.Get("视频"), settings.ExportDialogFormat == "video")) settings.ExportDialogFormat = "video";
         if (settings.ExportDialogFormat == "video")
         {
-            ImGui.TextDisabled("按时间轴逐帧渲染并编码 MP4。");
+            ImGui.TextDisabled(UiText.Get("按时间轴逐帧渲染并编码 MP4。"));
             var timelines = _project is null ? Array.Empty<string>() : Directory.GetFiles(_project.AssetsPath, "*.mvtimeline.json", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(_project.AssetsPath, path).Replace('\\', '/')).OrderBy(path => path).ToArray();
             ImGui.SetNextItemWidth(-1F);
-            var timelineLabel = string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset) ? "当前时间轴" : settings.ExportDialogTimelineAsset;
+            var timelineLabel = string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset) ? UiText.Get("当前时间轴") : settings.ExportDialogTimelineAsset;
             if (ImGui.BeginCombo("##ExportTimeline", timelineLabel))
             {
-                if (ImGui.Selectable("当前时间轴", string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset))) settings.ExportDialogTimelineAsset = string.Empty;
+                if (ImGui.Selectable(UiText.Get("当前时间轴"), string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset))) settings.ExportDialogTimelineAsset = string.Empty;
                 foreach (var timeline in timelines)
                     if (ImGui.Selectable(timeline, timeline == settings.ExportDialogTimelineAsset)) settings.ExportDialogTimelineAsset = timeline;
                 ImGui.EndCombo();
             }
             var frameRate = settings.ExportDialogVideoFrameRate;
-            if (ImGui.InputInt("视频帧率", ref frameRate)) settings.ExportDialogVideoFrameRate = Math.Clamp(frameRate, 1, 240);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("视频帧率，时长由所选时间轴决定");
+            if (ImGui.InputInt(UiText.Get("视频帧率"), ref frameRate)) settings.ExportDialogVideoFrameRate = Math.Clamp(frameRate, 1, 240);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("视频帧率，时长由所选时间轴决定"));
             if (string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset))
             {
                 //只有“当前时间轴”能在这里直接算出帧数，避免对话框每帧去读资产文件
                 var frames = (int)Math.Ceiling(_timelineAsset.LengthFrames * (double)settings.ExportDialogVideoFrameRate /
                     Math.Max(1, _timelineAsset.FrameRate));
-                ImGui.TextDisabled($"当前时间轴将渲染 {frames} 帧，约 {frames / (double)Math.Max(1, settings.ExportDialogVideoFrameRate):0.00} 秒");
+                ImGui.TextDisabled(UiText.Format($"当前时间轴将渲染 {frames} 帧，约 {frames / (double)Math.Max(1, settings.ExportDialogVideoFrameRate):0.00} 秒"));
             }
             if (!string.IsNullOrWhiteSpace(_timelineAssetPath) && TimelineIsDirty)
-                ImGui.TextDisabled("当前时间轴有未保存修改，导出使用窗口中的最新内容");
+                ImGui.TextDisabled(UiText.Get("当前时间轴有未保存修改，导出使用窗口中的最新内容"));
         }
         else
         {
-            ImGui.TextUnformatted("图像格式");
-            foreach (var (id, label) in new[] { ("png", "当前相机 · PNG"), ("hdr", "当前相机 · HDR"), ("all", "全部相机 · PNG") })
+            ImGui.TextUnformatted(UiText.Get("图像格式"));
+            foreach (var (id, label) in new[] { ("png", UiText.Get("当前相机 · PNG")), ("hdr", UiText.Get("当前相机 · HDR")), ("all", UiText.Get("全部相机 · PNG")) })
                 if (ImGui.RadioButton(label, settings.ExportDialogFormat == id)) settings.ExportDialogFormat = id;
         }
 
         ImGui.Separator();
-        ImGui.TextUnformatted("画面比例");
+        ImGui.TextUnformatted(UiText.Get("画面比例"));
         ImGui.SetNextItemWidth(-1F);
-        var aspectName = settings.FindAspectPreset()?.Name ?? "自由（跟随视图）";
+        var aspectName = settings.FindAspectPreset()?.Name ?? UiText.Get("自由（跟随视图）");
         if (ImGui.BeginCombo("##ExportAspectCombo", aspectName))
         {
-            if (ImGui.Selectable("自由（跟随视图）", settings.RenderAspectPresetId.Length == 0))
+            if (ImGui.Selectable(UiText.Get("自由（跟随视图）"), settings.RenderAspectPresetId.Length == 0))
             {
                 settings.RenderAspectPresetId = string.Empty;
                 ApplyRenderFrameChange();
@@ -155,18 +155,18 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("同时改变渲染视图取景，便于边调边看");
+            ImGui.SetTooltip(UiText.Get("同时改变渲染视图取景，便于边调边看"));
 
-        ImGui.TextUnformatted("分辨率");
+        ImGui.TextUnformatted(UiText.Get("分辨率"));
         ImGui.SetNextItemWidth(-1F);
         var selectedResolution = settings.RenderResolutionPresets
             .FirstOrDefault(preset => preset.Id == settings.ExportDialogResolutionId);
         var resolutionLabel = settings.ExportDialogCustomSize
-            ? $"自定义 {settings.ExportDialogWidth} × {settings.ExportDialogHeight}"
-            : selectedResolution?.Name ?? "按比例从视图推算";
+            ? UiText.Format($"自定义 {settings.ExportDialogWidth} × {settings.ExportDialogHeight}")
+            : selectedResolution?.Name ?? UiText.Get("按比例从视图推算");
         if (ImGui.BeginCombo("##ExportResolutionCombo", resolutionLabel))
         {
-            if (ImGui.Selectable("按比例从视图推算", !settings.ExportDialogCustomSize && selectedResolution is null))
+            if (ImGui.Selectable(UiText.Get("按比例从视图推算"), !settings.ExportDialogCustomSize && selectedResolution is null))
             {
                 settings.ExportDialogCustomSize = false;
                 settings.ExportDialogResolutionId = string.Empty;
@@ -180,7 +180,7 @@ internal sealed partial class ImGuiEditorWindow
                 settings.ExportDialogResolutionId = preset.Id;
             }
 
-            if (ImGui.Selectable("自定义…", settings.ExportDialogCustomSize))
+            if (ImGui.Selectable(UiText.Get("自定义…"), settings.ExportDialogCustomSize))
             {
                 settings.ExportDialogCustomSize = true;
                 // 从当前推算值起步，避免一上来就是占位数字
@@ -196,27 +196,27 @@ internal sealed partial class ImGuiEditorWindow
         {
             ImGui.SetNextItemWidth(110F);
             var width = settings.ExportDialogWidth;
-            if (ImGui.InputInt("宽", ref width)) settings.ExportDialogWidth = Math.Clamp(width, 16, 8192);
+            if (ImGui.InputInt(UiText.Get("宽"), ref width)) settings.ExportDialogWidth = Math.Clamp(width, 16, 8192);
             ImGui.SameLine();
             ImGui.SetNextItemWidth(110F);
             var height = settings.ExportDialogHeight;
-            if (ImGui.InputInt("高", ref height)) settings.ExportDialogHeight = Math.Clamp(height, 16, 8192);
+            if (ImGui.InputInt(UiText.Get("高"), ref height)) settings.ExportDialogHeight = Math.Clamp(height, 16, 8192);
         }
 
         var (canvas, canvasScale) = ResolveExportCanvas();
-        ImGui.TextDisabled($"输出 {(int)(canvas.X * canvasScale)} × {(int)(canvas.Y * canvasScale)} 像素");
+        ImGui.TextDisabled(UiText.Format($"输出 {(int)(canvas.X * canvasScale)} × {(int)(canvas.Y * canvasScale)} 像素"));
         if (settings.ExportDialogFormat == "video")
         {
-            ImGui.TextDisabled("MP4 · H.264，宽高需为偶数。");
+            ImGui.TextDisabled(UiText.Get("MP4 · H.264，宽高需为偶数。"));
         }
         else if (settings.ExportDialogFormat == "all")
-            ImGui.TextDisabled("每个相机各出一张，尺寸同上，构图按各自相机取景");
+            ImGui.TextDisabled(UiText.Get("每个相机各出一张，尺寸同上，构图按各自相机取景"));
 
         ImGui.Separator();
         // 导出入口与工具栏、批量相机、视频共用同一可用性判定，排队与立即出图分开提示
         var exportGate = EvaluateExportGate(settings.ExportRenderSettings);
         ImGui.BeginDisabled(!exportGate.CanQueue);
-        if (ImGui.Button("导出", UiScale.Size(110F, 0F)))
+        if (UiScale.Button(UiText.Get("导出"), 110F, 0F))
         {
             SaveProjectSettings();
             if (settings.ExportDialogFormat == "video")
@@ -225,11 +225,11 @@ internal sealed partial class ImGuiEditorWindow
                     ? _timelineAsset : LoadTimelineRuntimeAsset(settings.ExportDialogTimelineAsset);
                 if (timeline is null)
                 {
-                    SetStatus("时间轴资产无法读取，请重新选择");
+                    SetStatus(UiText.Get("时间轴资产无法读取，请重新选择"));
                     ImGui.End();
                     return;
                 }
-                var outputPath = NativeDialogs.SaveFile("保存视频", "MP4 视频\0*.mp4\0\0", "mp4", $"视频-{DateTime.Now:yyyyMMdd-HHmmss}.mp4");
+                var outputPath = NativeDialogs.SaveFile(UiText.Get("保存视频"), UiText.Get("MP4 视频\0*.mp4\0\0"), "mp4", UiText.Format($"视频-{DateTime.Now:yyyyMMdd-HHmmss}.mp4"));
                 if (string.IsNullOrWhiteSpace(outputPath)) { ImGui.End(); return; }
                 var export = StartVideoExport(outputPath, timeline, settings.ExportDialogVideoFrameRate,
                     string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset) ? null : settings.ExportDialogTimelineAsset);
@@ -269,7 +269,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("取消", UiScale.Size(110F, 0F))) _showExportDialog = false;
+        if (UiScale.Button(UiText.Get("取消"), 110F, 0F)) _showExportDialog = false;
 
         ImGui.End();
     }
@@ -281,15 +281,15 @@ internal sealed partial class ImGuiEditorWindow
     {
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize * .5F, ImGuiCond.FirstUseEver, new Vector2(.5F, .5F));
         ImGui.SetNextWindowSize(new Vector2(460F, 520F), ImGuiCond.FirstUseEver);
-        if (!ImGui.Begin("画面比例与分辨率", ref _showFramePresetManager))
+        if (!ImGui.Begin(UiText.Get("画面比例与分辨率"), ref _showFramePresetManager))
         {
             ImGui.End();
             return;
         }
 
-        DrawPresetSection("比例", settings.RenderAspectPresets, isAspect: true, ref settings.RenderAspectPresetId);
+        DrawPresetSection(UiText.Get("比例"), settings.RenderAspectPresets, isAspect: true, ref settings.RenderAspectPresetId);
         ImGui.Separator();
-        DrawPresetSection("分辨率", settings.RenderResolutionPresets, isAspect: false,
+        DrawPresetSection(UiText.Get("分辨率"), settings.RenderResolutionPresets, isAspect: false,
             ref settings.RenderResolutionPresetId);
 
         ImGui.End();
@@ -302,9 +302,9 @@ internal sealed partial class ImGuiEditorWindow
         ref string selection)
     {
         ImGui.PushID(isAspect ? "AspectPresets" : "ResolutionPresets");
-        ImGui.TextUnformatted($"{title}预设");
+        ImGui.TextUnformatted(UiText.Format($"{title}预设"));
         ImGui.SameLine();
-        ImGui.TextDisabled(isAspect ? "自由比例是内置项，删不掉" : "跟随视图是内置项，删不掉");
+        ImGui.TextDisabled(isAspect ? UiText.Get("自由比例是内置项，删不掉") : UiText.Get("跟随视图是内置项，删不掉"));
 
         var removeIndex = -1;
         var moveFrom = -1;
@@ -344,24 +344,24 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.SameLine();
             ImGui.BeginDisabled(index == 0);
             if (ImGui.ArrowButton("##moveUp", ImGuiDir.Up)) { moveFrom = index; moveDelta = -1; }
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("上移");
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(UiText.Get("上移"));
             ImGui.EndDisabled();
             ImGui.SameLine();
             ImGui.BeginDisabled(index == presets.Count - 1);
             if (ImGui.ArrowButton("##moveDown", ImGuiDir.Down)) { moveFrom = index; moveDelta = 1; }
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("下移");
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(UiText.Get("下移"));
             ImGui.EndDisabled();
             ImGui.SameLine();
-            if (ImGui.SmallButton("删除")) removeIndex = index;
+            if (ImGui.SmallButton(UiText.Get("删除"))) removeIndex = index;
             ImGui.PopID();
         }
 
-        if (ImGui.Button($"添加{(isAspect ? "比例" : "分辨率")}"))
+        if (ImGui.Button(UiText.Format($"添加{(isAspect ? UiText.Get("比例") : UiText.Get("分辨率"))}")))
         {
             var preset = new RenderFramePreset
             {
                 Id = Guid.NewGuid().ToString("N")[..8],
-                Name = isAspect ? "自定义比例" : "自定义分辨率",
+                Name = isAspect ? UiText.Get("自定义比例") : UiText.Get("自定义分辨率"),
                 Width = isAspect ? 16 : 1920,
                 Height = isAspect ? 9 : 1080,
             };
@@ -371,7 +371,7 @@ internal sealed partial class ImGuiEditorWindow
 
         ImGui.SameLine();
         ImGui.BeginDisabled(presets.Count == 0);
-        if (ImGui.Button("全部重置"))
+        if (ImGui.Button(UiText.Get("全部重置")))
         {
             presets.Clear();
             presets.AddRange(isAspect

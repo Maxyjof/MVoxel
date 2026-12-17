@@ -41,8 +41,8 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>各资产在编辑空间里的上次取景，返回场景后再进入时恢复；仅本次会话有效</summary>
     private readonly Dictionary<string, AssetStageCamera> _assetStageCameras = new(StringComparer.OrdinalIgnoreCase);
     private bool HasSuspendedSceneChanges => _voxelStage?.SceneDirty == true || _prefabStage?.SceneDirty == true;
-    private string ActiveEditingName => _voxelStage is { } voxel ? $"体素资产：{Path.GetFileNameWithoutExtension(voxel.RelativePath)}"
-        : _prefabStage is { } prefab ? $"预制体：{Path.GetFileNameWithoutExtension(prefab.RelativePath)}"
+    private string ActiveEditingName => _voxelStage is { } voxel ? UiText.Format($"体素资产：{Path.GetFileNameWithoutExtension(voxel.RelativePath)}")
+        : _prefabStage is { } prefab ? UiText.Format($"预制体：{Path.GetFileNameWithoutExtension(prefab.RelativePath)}")
         : Path.GetFileNameWithoutExtension(_activeSceneRelativePath);
     private bool SaveAssetStage() => _prefabStage is not null ? SavePrefabAssetStage() : SaveVoxelAssetStage();
 
@@ -51,14 +51,14 @@ internal sealed partial class ImGuiEditorWindow
         var names = new List<string>();
         if (_sceneDocument is not null)
             names.AddRange(AssetReferences.FindReferencingObjects(_sceneDocument, path)
-                .Select(item => IsAssetStage ? $"编辑空间：{item.Name}" : item.Name));
+                .Select(item => IsAssetStage ? UiText.Format($"编辑空间：{item.Name}") : item.Name));
         var suspended = _voxelStage?.Scene ?? _prefabStage?.Scene;
         if (suspended is not null)
             names.AddRange(AssetReferences.FindReferencingObjects(suspended, path)
-                .Select(item => $"原场景：{item.Name}"));
+                .Select(item => UiText.Format($"原场景：{item.Name}")));
         var editingPath = _voxelStage?.RelativePath ?? _prefabStage?.RelativePath;
         if (editingPath is not null && string.Equals(editingPath.Replace('\\', '/'), path.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
-            names.Add("当前正在编辑的资产");
+            names.Add(UiText.Get("当前正在编辑的资产"));
         return names;
     }
 
@@ -126,16 +126,16 @@ internal sealed partial class ImGuiEditorWindow
             // 同一资产重复打开时给出明确提示，避免被误读成“不能打开任何资产”
             var editingPath = _voxelStage?.RelativePath ?? _prefabStage?.RelativePath;
             SetStatus(string.Equals(editingPath, relativePath, StringComparison.OrdinalIgnoreCase)
-                ? $"当前已在编辑空间打开该资产：{relativePath}"
-                : "请先返回场景，再打开其他资产");
+                ? UiText.Format($"当前已在编辑空间打开该资产：{relativePath}")
+                : UiText.Get("请先返回场景，再打开其他资产"));
             return;
         }
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_project.AssetsPath)) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
-        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { SetStatus("体素资产路径无效"); return; }
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { SetStatus(UiText.Get("体素资产路径无效")); return; }
         var extension = Path.GetExtension(path).ToLowerInvariant();
         if (extension is ".vox" or ".qb" or ".schem") { ImportExternalVoxelForEditing(path); return; }
-        if (extension is not (".mvmodel" or ".mvworld")) { SetStatus("不支持的体素资产格式"); return; }
+        if (extension is not (".mvmodel" or ".mvworld")) { SetStatus(UiText.Get("不支持的体素资产格式")); return; }
         BeginStageTransition();
         try
         {
@@ -145,7 +145,7 @@ internal sealed partial class ImGuiEditorWindow
             var singleDocument = multi ? null : LargeWorldFormat.ReadDocument(path);
             var materials = multiDocument?.Materials ?? singleDocument!.Materials;
             if (!HashAssetFile(path).SequenceEqual(hash))
-                throw new InvalidOperationException("体素资产读取期间发生变化，请重新打开");
+                throw new InvalidOperationException(UiText.Get("体素资产读取期间发生变化，请重新打开"));
             var scene = new SceneDocument { Name = Path.GetFileNameWithoutExtension(path) };
             var graph = new SceneGraph(scene);
             var worlds = new Dictionary<StableId, VoxelWorld>();
@@ -153,11 +153,11 @@ internal sealed partial class ImGuiEditorWindow
             if (multiDocument is not null)
             {
                 if (multiDocument.Objects.Select(item => item.ObjectId).Distinct(StringComparer.Ordinal).Count() != multiDocument.Objects.Count)
-                    throw new InvalidDataException("对象片段标识重复");
+                    throw new InvalidDataException(UiText.Get("对象片段标识重复"));
                 foreach (var segment in multiDocument.Objects)
                 {
                     var item = graph.Add(segment.Name, transform: TransformComponent.FromGrid(new GridTransform(segment.Origin, OrthogonalRotation.Identity)));
-                    item.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, segment.World.OccupiedVoxelCount, "资产编辑", item.Name));
+                    item.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, segment.World.OccupiedVoxelCount, UiText.Get("资产编辑"), item.Name));
                     var component = item.Components.First(SceneComponentTypes.IsVoxelModel);
                     var data = SceneComponentTypes.ReadVoxelModel(component);
                     var bindings = materials.ObjectBindings.TryGetValue(segment.ObjectId, out var perObject) ? perObject : materials.Bindings;
@@ -169,7 +169,7 @@ internal sealed partial class ImGuiEditorWindow
             else
             {
                 var item = graph.Add(scene.Name, transform: TransformComponent.FromGrid(GridTransform.Identity));
-                item.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, singleDocument!.World.OccupiedVoxelCount, "资产编辑", scene.Name));
+                item.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, singleDocument!.World.OccupiedVoxelCount, UiText.Get("资产编辑"), scene.Name));
                 var component = item.Components.First(SceneComponentTypes.IsVoxelModel);
                 var data = SceneComponentTypes.ReadVoxelModel(component);
                 SceneComponentTypes.WriteVoxelModel(component, data with { MaterialSlots = StageMaterialBindings(materials.Bindings) });
@@ -202,12 +202,12 @@ internal sealed partial class ImGuiEditorWindow
             else FrameCameraOnWorld();
             _assetBrowser.SelectAsset(relativePath);
             _assetBrowser.EditingAssetPath = relativePath;
-            SetStatus($"正在编辑体素资产：{relativePath}");
-            CommitStageTransition($"打开体素资产：{relativePath}");
+            SetStatus(UiText.Format($"正在编辑体素资产：{relativePath}"));
+            CommitStageTransition(UiText.Format($"打开体素资产：{relativePath}"));
 
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
-        { AbortStageTransition(); SetStatus($"打开体素资产失败：{exception.Message}"); }
+        { AbortStageTransition(); SetStatus(UiText.Format($"打开体素资产失败：{exception.Message}")); }
     }
 
     private void ImportExternalVoxelForEditing(string sourcePath)
@@ -219,7 +219,7 @@ internal sealed partial class ImGuiEditorWindow
             VoxDocument? vox = extension == ".vox" ? VoxFormat.ReadDocument(sourcePath) : null;
             var multi = vox is { Instances.Count: > 1 };
             if (vox is { Instances.Count: > 4096 })
-                throw new InvalidDataException("VOX 实例数量超过单个原生多对象文档的容量，请先拆分后导入");
+                throw new InvalidDataException(UiText.Get("VOX 实例数量超过单个原生多对象文档的容量，请先拆分后导入"));
             var world = vox is null ? ReadVoxelAsset(sourcePath) : multi ? new VoxelWorld() : VoxFormat.Compose(vox);
             var metadata = new MaterialExchangeMetadata
             { OriginOffset = world.TryGetBounds(out var minimum, out _) ? minimum : VoxelCoord64.Zero };
@@ -229,7 +229,7 @@ internal sealed partial class ImGuiEditorWindow
                 {
                     if (source.Id is <= 0 or > ushort.MaxValue) continue;
                     var id = $"vox:{source.Id}";
-                    var material = MaterialAsset.CreateDefault($"VOX 材质 {source.Id}");
+                    var material = MaterialAsset.CreateDefault(UiText.Format($"VOX 材质 {source.Id}"));
                     if (source.Roughness >= 0F) material.Roughness = source.Roughness;
                     if (source.Metal >= 0F) material.Metallic = source.Metal;
                     if (source.Emissive >= 0F) material.EmissiveScale = source.Emissive;
@@ -246,7 +246,7 @@ internal sealed partial class ImGuiEditorWindow
             if (multi)
             {
                 var segments = vox!.Instances.Select((instance, index) => new LargeWorldFormat.NativeObjectSegment(
-                    StableId.New().ToString(), string.IsNullOrWhiteSpace(instance.Name) ? $"对象 {index + 1}" : instance.Name,
+                    StableId.New().ToString(), string.IsNullOrWhiteSpace(instance.Name) ? UiText.Format($"对象 {index + 1}") : instance.Name,
                     instance.Offset, VoxFormat.ComposeInstance(vox, instance))).ToArray();
                 LargeWorldFormat.WriteObjects(target, segments, metadata);
             }
@@ -258,7 +258,7 @@ internal sealed partial class ImGuiEditorWindow
             OpenVoxelAssetStage(relative);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException or OverflowException)
-        { SetStatus($"导入体素资产失败：{exception.Message}"); }
+        { SetStatus(UiText.Format($"导入体素资产失败：{exception.Message}")); }
     }
 
     private static MaterialSlotBinding[] StageMaterialBindings(IReadOnlyDictionary<ushort, string> bindings) =>
@@ -272,8 +272,8 @@ internal sealed partial class ImGuiEditorWindow
         {
             var editingPath = _voxelStage?.RelativePath ?? _prefabStage?.RelativePath;
             SetStatus(string.Equals(editingPath, relativePath, StringComparison.OrdinalIgnoreCase)
-                ? $"当前已在编辑空间打开该资产：{relativePath}"
-                : "请先返回场景，再打开其他资产");
+                ? UiText.Format($"当前已在编辑空间打开该资产：{relativePath}")
+                : UiText.Get("请先返回场景，再打开其他资产"));
             return;
         }
         BeginStageTransition();
@@ -282,11 +282,11 @@ internal sealed partial class ImGuiEditorWindow
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_project.AssetsPath)) + Path.DirectorySeparatorChar;
             var path = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
             if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("预制体路径无效");
+                throw new InvalidDataException(UiText.Get("预制体路径无效"));
             var hash = HashAssetFile(path);
             var asset = PrefabSerializer.Load(path);
             if (!HashAssetFile(path).SequenceEqual(hash))
-                throw new InvalidOperationException("预制体读取期间发生变化，请重新打开");
+                throw new InvalidOperationException(UiText.Get("预制体读取期间发生变化，请重新打开"));
             string? basePath = null;
             var baseHashes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             var effective = asset;
@@ -298,22 +298,22 @@ internal sealed partial class ImGuiEditorWindow
                 {
                     var dependencyPath = ResolvePrefabPath(_project, cursor.BaseAssetPath);
                     if (baseHashes.ContainsKey(dependencyPath) || baseHashes.Count >= 8)
-                        throw new InvalidDataException("预制体基础链循环或超过深度限制");
+                        throw new InvalidDataException(UiText.Get("预制体基础链循环或超过深度限制"));
                     var dependencyHash = HashAssetFile(dependencyPath);
                     cursor = PrefabSerializer.Load(dependencyPath);
                     if (!HashAssetFile(dependencyPath).SequenceEqual(dependencyHash))
-                        throw new InvalidOperationException("基础预制体读取期间发生变化，请重新打开");
+                        throw new InvalidOperationException(UiText.Get("基础预制体读取期间发生变化，请重新打开"));
                     baseHashes.Add(dependencyPath, dependencyHash);
                 }
                 _prefabCache.Clear();
                 if (!TryGetEffectivePrefab(asset, out effective, out _))
-                    throw new InvalidOperationException("无法解析变体的基础预制体");
+                    throw new InvalidOperationException(UiText.Get("无法解析变体的基础预制体"));
                 if (baseHashes.Any(pair => !HashAssetFile(pair.Key).SequenceEqual(pair.Value)))
-                    throw new InvalidOperationException("基础预制体读取期间发生变化，请重新打开");
+                    throw new InvalidOperationException(UiText.Get("基础预制体读取期间发生变化，请重新打开"));
             }
             var scene = new SceneDocument { Name = effective.Name, Objects = effective.Objects };
             if (scene.Objects.Count(item => item.ParentId is null) != 1 || scene.Objects.All(item => item.Id != asset.PrefabId))
-                throw new InvalidDataException("预制体需要一个有效的根对象");
+                throw new InvalidDataException(UiText.Get("预制体需要一个有效的根对象"));
             var editScene = new SceneDocument
             {
                 Name = scene.Name,
@@ -323,7 +323,7 @@ internal sealed partial class ImGuiEditorWindow
             };
             var maxLayer = editScene.Objects.Count == 0 ? 0 : editScene.Objects.Max(item => item.LayerIndex);
             while (editScene.LayerNames.Count <= maxLayer && editScene.LayerNames.Count < SceneDocument.MaximumLayerCount)
-                editScene.LayerNames.Add($"图层 {editScene.LayerNames.Count}");
+                editScene.LayerNames.Add(UiText.Format($"图层 {editScene.LayerNames.Count}"));
             var keys = GetObjectModelLoadKeys(_project, editScene).ToDictionary(item => item.ObjectId, item => item.Key);
             var editWorlds = new Dictionary<StableId, VoxelWorld>();
             foreach (var item in editScene.Objects)
@@ -334,7 +334,7 @@ internal sealed partial class ImGuiEditorWindow
                 editWorlds.Add(item.Id, string.IsNullOrWhiteSpace(data.Model)
                     ? EmbeddedVoxelData.HasData(component) ? EmbeddedVoxelData.Read(component) : new VoxelWorld()
                     : keys.TryGetValue(item.Id, out var key) ? ResolveAssetWorld(key, null, default)
-                        : throw new InvalidDataException($"模型资产不存在：{data.Model}"));
+                        : throw new InvalidDataException(UiText.Format($"模型资产不存在：{data.Model}")));
             }
             EndEditorHistory(force: true);
             _prefabStage = new PrefabStage(relativePath, path, asset, effective, basePath, baseHashes, hash, _sceneDocument,
@@ -353,27 +353,27 @@ internal sealed partial class ImGuiEditorWindow
             else FrameCameraOnWorld();
             _assetBrowser.SelectAsset(relativePath);
             _assetBrowser.EditingAssetPath = relativePath;
-            CommitStageTransition("进入预制体编辑");
-            SetStatus($"正在编辑预制体：{relativePath}");
+            CommitStageTransition(UiText.Get("进入预制体编辑"));
+            SetStatus(UiText.Format($"正在编辑预制体：{relativePath}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or System.Text.Json.JsonException or ArgumentException)
-        { AbortStageTransition(); SetStatus($"打开预制体失败：{exception.Message}"); }
+        { AbortStageTransition(); SetStatus(UiText.Format($"打开预制体失败：{exception.Message}")); }
     }
 
     private bool SavePrefabAssetStage()
     {
         if (_prefabStage is not { } stage || _project is null) return false;
-        if (!_sceneDocumentDirty) { SetStatus("预制体没有未保存的修改"); return true; }
+        if (!_sceneDocumentDirty) { SetStatus(UiText.Get("预制体没有未保存的修改")); return true; }
         try
         {
-            if (_worldLoadFailed) throw new InvalidOperationException("预制体中的体素数据未完整加载");
+            if (_worldLoadFailed) throw new InvalidOperationException(UiText.Get("预制体中的体素数据未完整加载"));
             if (_sceneDocument is null || _sceneDocument.Objects.Count(item => item.ParentId is null) != 1 ||
                 _sceneDocument.Objects.All(item => item.Id != stage.Original.PrefabId || item.ParentId is not null))
-                throw new InvalidOperationException("预制体必须保留原来的唯一根对象");
+                throw new InvalidOperationException(UiText.Get("预制体必须保留原来的唯一根对象"));
             if (!HashAssetFile(stage.AbsolutePath).SequenceEqual(stage.OriginalHash))
-                throw new InvalidOperationException("资产文件已在外部修改，请先处理冲突");
+                throw new InvalidOperationException(UiText.Get("资产文件已在外部修改，请先处理冲突"));
             if (stage.BaseHashes.Any(pair => !HashAssetFile(pair.Key).SequenceEqual(pair.Value)))
-                throw new InvalidOperationException("基础预制体链已在外部修改，请返回后重新打开");
+                throw new InvalidOperationException(UiText.Get("基础预制体链已在外部修改，请返回后重新打开"));
             SaveObjectVoxelWorlds(_project);
             var snapshot = SceneSerializer.LoadFromJson(SceneSerializer.ToJson(_sceneDocument));
             // 修订基线随资产保存，不依赖可清理的 Library 缓存，其他场景以后可据此合并。
@@ -410,11 +410,11 @@ internal sealed partial class ImGuiEditorWindow
             _prefabCache[stage.AbsolutePath] = asset;
             _prefabStage = stage with { OriginalHash = HashAssetFile(stage.AbsolutePath), Saved = true };
             _sceneDocumentDirty = false;
-            SetStatus($"已保存预制体：{stage.RelativePath}；实例同步尚未完成");
+            SetStatus(UiText.Format($"已保存预制体：{stage.RelativePath}；实例同步尚未完成"));
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
-        { SetStatus($"保存预制体失败：{exception.Message}"); return false; }
+        { SetStatus(UiText.Format($"保存预制体失败：{exception.Message}")); return false; }
     }
 
     private void ReturnFromPrefabAssetStage()
@@ -431,33 +431,33 @@ internal sealed partial class ImGuiEditorWindow
         _assetStageCameras[stage.RelativePath] = CaptureAssetStageCamera();
         var updated = stage.Saved ? SyncPendingPrefabRevisions(stage.AbsolutePath) : 0;
         RebuildObjectVoxelWorld(); RestoreAssetStageCamera(stage.Camera);
-        SetStatus(stage.Saved ? $"已返回场景，更新 {updated} 个实例；已补入可同步的新对象；受覆盖保护的删除、嵌套结构及其他场景同步尚未完成" : "已返回场景");
-        CommitStageTransition("返回主场景");
+        SetStatus(stage.Saved ? UiText.Format($"已返回场景，更新 {updated} 个实例；已补入可同步的新对象；受覆盖保护的删除、嵌套结构及其他场景同步尚未完成") : UiText.Get("已返回场景"));
+        CommitStageTransition(UiText.Get("返回主场景"));
     }
 
     private bool SaveVoxelAssetStage()
     {
         if (_voxelStage is not { } stage) return false;
-        if (!_sceneDocumentDirty) { SetStatus("体素资产没有未保存的修改"); return true; }
+        if (!_sceneDocumentDirty) { SetStatus(UiText.Get("体素资产没有未保存的修改")); return true; }
         try
         {
-            if (_sceneDocument is null) throw new InvalidOperationException("资产编辑空间不可用");
+            if (_sceneDocument is null) throw new InvalidOperationException(UiText.Get("资产编辑空间不可用"));
             if (!HashAssetFile(stage.AbsolutePath).SequenceEqual(stage.OriginalHash))
-                throw new InvalidOperationException("资产文件已在外部修改，请先处理冲突");
+                throw new InvalidOperationException(UiText.Get("资产文件已在外部修改，请先处理冲突"));
             MaterialExchangeMetadata materials;
             if (stage.SegmentIds is null)
             {
                 if (_sceneDocument.Objects.Count != 1 || _sceneDocument.Objects[0].Id != stage.ModelId ||
                     !_objectVoxels.TryGetWorld(stage.ModelId, out var world))
-                    throw new InvalidOperationException("单模型体素数据需要保留唯一的模型对象");
+                    throw new InvalidOperationException(UiText.Get("单模型体素数据需要保留唯一的模型对象"));
                 var item = _sceneDocument.Objects[0];
                 var component = item.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel)
-                    ?? throw new InvalidOperationException("体素模型组件不存在");
+                    ?? throw new InvalidOperationException(UiText.Get("体素模型组件不存在"));
                 ValidateVoxelSegmentForSave(item, component);
                 if (item.Transform.Grid.Position != VoxelCoord64.Zero)
-                    throw new InvalidOperationException("单模型体素资产不保存对象原点；请将对象位置还原为零后保存");
+                    throw new InvalidOperationException(UiText.Get("单模型体素资产不保存对象原点；请将对象位置还原为零后保存"));
                 if (!string.Equals(item.Name, _sceneDocument.Name, StringComparison.Ordinal))
-                    throw new InvalidOperationException("单模型体素资产的对象名称由文件名决定；请还原名称或在资产面板重命名文件");
+                    throw new InvalidOperationException(UiText.Get("单模型体素资产的对象名称由文件名决定；请还原名称或在资产面板重命名文件"));
                 var bindings = BuildVoxelStageMaterials(stage, component);
                 materials = new MaterialExchangeMetadata
                 {
@@ -480,7 +480,7 @@ internal sealed partial class ImGuiEditorWindow
                 {
                     var component = item.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel);
                     if (component is null || !_objectVoxels.TryGetWorld(item.Id, out var world))
-                        throw new InvalidOperationException("多对象体素文档只支持体素模型对象");
+                        throw new InvalidOperationException(UiText.Get("多对象体素文档只支持体素模型对象"));
                     ValidateVoxelSegmentForSave(item, component);
                     if (!ids.TryGetValue(item.Id, out var id)) ids[item.Id] = id = item.Id.ToString();
                     var objectMaterials = BuildVoxelStageMaterials(stage, component);
@@ -488,7 +488,7 @@ internal sealed partial class ImGuiEditorWindow
                     materials.ObjectBindings[id] = new Dictionary<ushort, string>(objectMaterials.Bindings);
                     segments.Add(new LargeWorldFormat.NativeObjectSegment(id, item.Name, GetSceneModelOrigin(item), world));
                 }
-                if (segments.Count == 0) throw new InvalidOperationException("至少保留一个体素模型对象");
+                if (segments.Count == 0) throw new InvalidOperationException(UiText.Get("至少保留一个体素模型对象"));
                 if (_project is not null)
                 {
                     var remainingIds = segments.Select(segment => segment.ObjectId).ToHashSet(StringComparer.Ordinal);
@@ -497,7 +497,7 @@ internal sealed partial class ImGuiEditorWindow
                     {
                         var affected = FindRemovedVoxelSegmentReferences(stage, removedIds);
                         if (affected.Count > 0)
-                            throw new InvalidOperationException($"场景或预制体仍引用已删除的片段（{string.Join("、", affected)}）；请先还原片段或处理这些引用");
+                            throw new InvalidOperationException(UiText.Format($"场景或预制体仍引用已删除的片段（{string.Join("、", affected)}）；请先还原片段或处理这些引用"));
                     }
                 }
                 LargeWorldFormat.WriteObjects(stage.AbsolutePath, segments, materials);
@@ -506,11 +506,11 @@ internal sealed partial class ImGuiEditorWindow
             _voxelStage = stage with { OriginalHash = HashAssetFile(stage.AbsolutePath), Materials = materials, Saved = true };
             _voxelAssetsChangedDuringSession.Add(stage.AbsolutePath);
             _sceneDocumentDirty = false;
-            SetStatus($"已保存体素资产：{stage.RelativePath}");
+            SetStatus(UiText.Format($"已保存体素资产：{stage.RelativePath}"));
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException or OverflowException or System.Text.Json.JsonException)
-        { SetStatus($"保存体素资产失败：{exception.Message}"); return false; }
+        { SetStatus(UiText.Format($"保存体素资产失败：{exception.Message}")); return false; }
     }
 
     private IReadOnlyList<string> FindRemovedVoxelSegmentReferences(VoxelStage stage, IReadOnlySet<string> removedIds)
@@ -526,7 +526,7 @@ internal sealed partial class ImGuiEditorWindow
                 if (matches.Count >= 4) return;
             }
         }
-        if (stage.Scene is not null) Find(stage.Scene, "原场景");
+        if (stage.Scene is not null) Find(stage.Scene, UiText.Get("原场景"));
         if (_project is null || matches.Count >= 4) return matches;
         var activeScene = Path.GetFullPath(Path.Combine(_project.AssetsPath,
             _activeSceneRelativePath.Replace('/', Path.DirectorySeparatorChar)));
@@ -555,7 +555,7 @@ internal sealed partial class ImGuiEditorWindow
             data.ScaleX != 1F || data.ScaleY != 1F || data.ScaleZ != 1F ||
             data.MirrorX || data.MirrorY || data.MirrorZ ||
             data.SortingLayer != "默认" || data.SortingOrder != 0)
-            throw new InvalidOperationException($"“{item.Name}”含有原生对象片段无法保存的层级、变换或组件；请还原这些属性后保存");
+            throw new InvalidOperationException(UiText.Format($"“{item.Name}”含有原生对象片段无法保存的层级、变换或组件；请还原这些属性后保存"));
     }
 
     private MaterialExchangeMetadata BuildVoxelStageMaterials(VoxelStage stage, ComponentRecord component)
@@ -572,12 +572,12 @@ internal sealed partial class ImGuiEditorWindow
             if (path.StartsWith(EmbeddedMaterialPrefix, StringComparison.Ordinal))
             {
                 try { key = System.Text.Encoding.UTF8.GetString(Convert.FromHexString(path[EmbeddedMaterialPrefix.Length..])); }
-                catch (FormatException exception) { throw new InvalidDataException("内嵌材质标识无效", exception); }
-                if (!result.Definitions.ContainsKey(key)) throw new InvalidDataException($"内嵌材质缺失：{key}");
+                catch (FormatException exception) { throw new InvalidDataException(UiText.Get("内嵌材质标识无效"), exception); }
+                if (!result.Definitions.ContainsKey(key)) throw new InvalidDataException(UiText.Format($"内嵌材质缺失：{key}"));
             }
             else
             {
-                var material = FindMaterialAsset(path) ?? throw new InvalidDataException($"材质资产缺失：{path}");
+                var material = FindMaterialAsset(path) ?? throw new InvalidDataException(UiText.Format($"材质资产缺失：{path}"));
                 var baseKey = "project:" + path;
                 key = baseKey;
                 var suffix = 1;
@@ -618,13 +618,13 @@ internal sealed partial class ImGuiEditorWindow
         {
             // 场景仍保留原有内存数据；未能确认共享资产状态前不能覆盖保存。
             _worldLoadFailed = true;
-            SetStatus($"返回场景，但刷新引用失败，已阻止覆盖保存：{exception.Message}");
+            SetStatus(UiText.Format($"返回场景，但刷新引用失败，已阻止覆盖保存：{exception.Message}"));
             AbortStageTransition();
             return;
         }
         RebuildObjectVoxelWorld();
-        SetStatus("已返回场景");
-        CommitStageTransition("返回主场景");
+        SetStatus(UiText.Get("已返回场景"));
+        CommitStageTransition(UiText.Get("返回主场景"));
     }
 
     /// <summary>
@@ -643,7 +643,7 @@ internal sealed partial class ImGuiEditorWindow
         UpdateEditingAssetPath(stagePath, result.RelativePath);
         _assetBrowser.SelectAsset(result.RelativePath);
         _assetBrowser.EditingAssetPath = result.RelativePath;
-        SetStatus($"已另存为副本并切换编辑：{result.RelativePath}");
+        SetStatus(UiText.Format($"已另存为副本并切换编辑：{result.RelativePath}"));
     }
 
     /// <summary>
@@ -656,7 +656,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_sceneDocumentDirty)
         {
             _voxelStageExitRequested = true;
-            SetStatus("资产有未保存的修改，请选择保存或放弃后返回场景");
+            SetStatus(UiText.Get("资产有未保存的修改，请选择保存或放弃后返回场景"));
             return;
         }
 
@@ -668,41 +668,41 @@ internal sealed partial class ImGuiEditorWindow
         if (!IsAssetStage) return;
         var stagePath = _voxelStage?.RelativePath ?? _prefabStage!.RelativePath;
         void ReturnStage() { if (_prefabStage is not null) ReturnFromPrefabAssetStage(); else ReturnFromVoxelAssetStage(false); }
-        if (ImGui.SmallButton("返回场景"))
+        if (ImGui.SmallButton(UiText.Get("返回场景")))
         {
             if (_sceneDocumentDirty) _voxelStageExitRequested = true;
             else ReturnStage();
         }
         ImGui.SameLine();
-        ImGui.TextUnformatted($"{(_prefabStage is null ? "体素资产" : "预制体")}：{Path.GetFileName(stagePath)}{(_sceneDocumentDirty ? " *" : "")}");
+        ImGui.TextUnformatted($"{(_prefabStage is null ? UiText.Get("体素资产") : UiText.Get("预制体"))}：{Path.GetFileName(stagePath)}{(_sceneDocumentDirty ? " *" : "")}");
         var stageObjects = _sceneDocument?.Objects.Count ?? 0;
         ImGui.SameLine();
-        ImGui.TextDisabled($"{_objectVoxels.TotalOccupiedVoxelCount} 体素 · {stageObjects} 对象");
+        ImGui.TextDisabled(UiText.Format($"{_objectVoxels.TotalOccupiedVoxelCount} 体素 · {stageObjects} 对象"));
         ImGui.SameLine();
         ImGui.BeginDisabled(!_sceneDocumentDirty);
-        if (ImGui.SmallButton("保存资产")) SaveAssetStage();
+        if (ImGui.SmallButton(UiText.Get("保存资产"))) SaveAssetStage();
         ImGui.EndDisabled();
         if (!_sceneDocumentDirty && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("没有未保存的修改");
+            ImGui.SetTooltip(UiText.Get("没有未保存的修改"));
         ImGui.SameLine();
-        if (ImGui.SmallButton("另存副本")) SaveAssetStageCopy();
+        if (ImGui.SmallButton(UiText.Get("另存副本"))) SaveAssetStageCopy();
         ImGui.SameLine();
-        if (ImGui.SmallButton("定位")) _assetBrowser.SelectAsset(stagePath);
+        if (ImGui.SmallButton(UiText.Get("定位"))) _assetBrowser.SelectAsset(stagePath);
         if (_voxelStageExitRequested)
         {
-            ImGui.OpenPopup("返回场景##VoxelStageExit");
+            ImGui.OpenPopup(UiText.Get("返回场景##VoxelStageExit"));
             _voxelStageExitRequested = false;
         }
-        if (!CenteredModal.Begin("返回场景##VoxelStageExit", ImGuiWindowFlags.AlwaysAutoResize)) return;
-        ImGui.TextWrapped("资产有未保存的修改。返回场景前如何处理？");
-        if (ImGui.Button("保存并返回"))
+        if (!CenteredModal.Begin(UiText.Get("返回场景##VoxelStageExit"), ImGuiWindowFlags.AlwaysAutoResize)) return;
+        ImGui.TextWrapped(UiText.Get("资产有未保存的修改。返回场景前如何处理？"));
+        if (ImGui.Button(UiText.Get("保存并返回")))
         {
             if (SaveAssetStage()) { ImGui.CloseCurrentPopup(); ReturnStage(); }
         }
         ImGui.SameLine();
-        if (ImGui.Button("放弃修改并返回")) { ImGui.CloseCurrentPopup(); ReturnStage(); }
+        if (ImGui.Button(UiText.Get("放弃修改并返回"))) { ImGui.CloseCurrentPopup(); ReturnStage(); }
         ImGui.SameLine();
-        if (ImGui.Button("取消")) ImGui.CloseCurrentPopup();
+        if (ImGui.Button(UiText.Get("取消"))) ImGui.CloseCurrentPopup();
         ImGui.EndPopup();
     }
 }

@@ -164,17 +164,17 @@ public static class RadianceImage
         var headerEnded = false;
         while (!headerEnded)
         {
-            if (position >= bytes.Length) throw new InvalidDataException("Radiance 文件头不完整");
+            if (position >= bytes.Length) throw new InvalidDataException(UiText.Get("Radiance 文件头不完整"));
             var lineEnd = bytes[(position..)].IndexOf((byte)'\n');
-            if (lineEnd < 0) throw new InvalidDataException("Radiance 文件头不完整");
+            if (lineEnd < 0) throw new InvalidDataException(UiText.Get("Radiance 文件头不完整"));
             var line = Encoding.ASCII.GetString(bytes.Slice(position, lineEnd).ToArray()).TrimEnd('\r');
             position += lineEnd + 1;
             headerEnded = line.Length == 0;
         }
 
-        if (position >= bytes.Length) throw new InvalidDataException("Radiance 分辨率行缺失");
+        if (position >= bytes.Length) throw new InvalidDataException(UiText.Get("Radiance 分辨率行缺失"));
         var resolutionEnd = bytes[(position..)].IndexOf((byte)'\n');
-        if (resolutionEnd < 0) throw new InvalidDataException("Radiance 分辨率行缺失");
+        if (resolutionEnd < 0) throw new InvalidDataException(UiText.Get("Radiance 分辨率行缺失"));
         var resolutionLine = Encoding.ASCII.GetString(bytes.Slice(position, resolutionEnd).ToArray())
             .TrimEnd('\r').Split(' ', StringSplitOptions.RemoveEmptyEntries);
         position += resolutionEnd + 1;
@@ -184,12 +184,12 @@ public static class RadianceImage
             !int.TryParse(resolutionLine[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var height) ||
             !int.TryParse(resolutionLine[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var width))
         {
-            throw new InvalidDataException("Radiance 分辨率行无法解析");
+            throw new InvalidDataException(UiText.Get("Radiance 分辨率行无法解析"));
         }
 
         if (width <= 0 || height <= 0 || width > 16384 || height > 8192)
         {
-            throw new InvalidDataException("Radiance 分辨率缺失或超出支持范围");
+            throw new InvalidDataException(UiText.Get("Radiance 分辨率缺失或超出支持范围"));
         }
 
         var pixels = new float[width * height * 3];
@@ -206,7 +206,7 @@ public static class RadianceImage
             {
                 if (position + width * 4 > bytes.Length)
                 {
-                    throw new InvalidDataException("Radiance 平坦行数据越界");
+                    throw new InvalidDataException(UiText.Get("Radiance 平坦行数据越界"));
                 }
 
                 bytes.Slice(position, width * 4).CopyTo(row);
@@ -226,7 +226,7 @@ public static class RadianceImage
     {
         if (position + width * 4 > bytes.Length)
         {
-            throw new InvalidDataException("Radiance RLE 行数据越界");
+            throw new InvalidDataException(UiText.Get("Radiance RLE 行数据越界"));
         }
 
         for (var channel = 0; channel < 4; channel++)
@@ -237,7 +237,7 @@ public static class RadianceImage
             {
                 if (position >= bytes.Length)
                 {
-                    throw new InvalidDataException("Radiance RLE 行数据提前结束");
+                    throw new InvalidDataException(UiText.Get("Radiance RLE 行数据提前结束"));
                 }
 
                 var run = bytes[position++];
@@ -246,7 +246,7 @@ public static class RadianceImage
                     var count = run - 128;
                     if (index + count > width || position >= bytes.Length)
                     {
-                        throw new InvalidDataException("Radiance RLE 重复段越界");
+                        throw new InvalidDataException(UiText.Get("Radiance RLE 重复段越界"));
                     }
 
                     var value = bytes[position++];
@@ -261,7 +261,7 @@ public static class RadianceImage
                 {
                     if (run == 0 || index + run > width || position + run > bytes.Length)
                     {
-                        throw new InvalidDataException("Radiance RLE 字面段越界");
+                        throw new InvalidDataException(UiText.Get("Radiance RLE 字面段越界"));
                     }
 
                     for (var step = 0; step < run; step++)

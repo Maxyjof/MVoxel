@@ -21,7 +21,7 @@ internal static class PngEncoder
     {
         if (width <= 0 || height <= 0 || rgba.Length != checked(width * height * 4))
         {
-            throw new ArgumentException("RGBA8 像素尺寸与数据长度不一致", nameof(rgba));
+            throw new ArgumentException(UiText.Get("RGBA8 像素尺寸与数据长度不一致"), nameof(rgba));
         }
 
         var scanlineSize = checked((width * 4 + 1) * height);

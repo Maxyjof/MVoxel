@@ -1,0 +1,18 @@
+# Migrate from MagicaVoxel
+
+## Select Import Entry
+
+- Welcome Screen "Create New from .vox": Converts models and instances in the file to project scene objects, and converts supported MATL materials to shared material assets; material appearances may need adjustment.
+- When a project is open, select files under "Project → Import Compatible (.vox / .qb / .schem)". This entry reads voxels and generates native model assets for continued editing; it does not perform the material conversion process described above.
+
+After importing, check object positions, layers, materials, and appearances, then save the project with Ctrl+S. Features vary slightly between formats; animations and other unrepresentable data are not guaranteed to be preserved.
+
+## Working in MVoxel
+
+Hierarchy manages independent objects; the Scene View is used for editing, and the Render View is used for viewing. Scene layer visibility and camera layer masks are set separately. Material slots in model components link to project shared material assets; modifying an asset affects all models referencing it.
+
+## Exchange and Export
+
+Prefer using native `.mvmodel` / `.mvworld` to exchange voxel data; material assets and the complete project scene must be retained together. A complete project can be saved via "Save Project As...".
+
+"Project → Export → Export Compatible" provides `.vox`. Export analyzes color and material compatibility loss and displays a summary for confirmation if necessary; format limitations regarding size, color, and material expression do not apply to native formats. Check results in the target software after exporting.

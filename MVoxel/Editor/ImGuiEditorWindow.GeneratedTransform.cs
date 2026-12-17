@@ -100,7 +100,7 @@ internal sealed partial class ImGuiEditorWindow
         WriteGeneratedTransform(component, rotation ?? currentRotation, scale ?? currentScale);
         if (SceneComponentTypes.IsTileLayer(component))
         {
-            RebuildGeneratedVoxels(sceneObject, component, "已更新瓷砖对象变换");
+            RebuildGeneratedVoxels(sceneObject, component, UiText.Get("已更新瓷砖对象变换"));
             ResetAfterVoxelTransform();
             return;
         }
@@ -109,7 +109,7 @@ internal sealed partial class ImGuiEditorWindow
         MarkSceneDocumentDirty();
         RebuildObjectVoxelWorld();
         ResetAfterVoxelTransform();
-        SetStatus("已更新生成器对象的旋转与缩放");
+        SetStatus(UiText.Get("已更新生成器对象的旋转与缩放"));
     }
 
     /// <summary>

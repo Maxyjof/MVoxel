@@ -87,7 +87,7 @@ internal sealed partial class ImGuiEditorWindow
         var world = _objectVoxels.GetOrCreate(sceneObject.Id);
         if (!world.TryGetBounds(out var origin, out _))
         {
-            SetStatus("模型为空，无法旋转");
+            SetStatus(UiText.Get("模型为空，无法旋转"));
             return;
         }
 
@@ -102,7 +102,7 @@ internal sealed partial class ImGuiEditorWindow
 
         if (!ModelRotationRule.TryResample(baseWorld, rotation, anchor, out var rotated, out var error))
         {
-            SetStatus($"旋转失败：{error}");
+            SetStatus(UiText.Format($"旋转失败：{error}"));
             return;
         }
 
@@ -126,13 +126,13 @@ internal sealed partial class ImGuiEditorWindow
         if (!ReplaceObjectVoxels(sceneObject, rotated, position, rotationAfter,
                 scale: (data.ScaleX, data.ScaleY, data.ScaleZ), modelAfter: modelAfter))
         {
-            SetStatus("旋转结果无法应用到对象");
+            SetStatus(UiText.Get("旋转结果无法应用到对象"));
             return;
         }
 
         MarkSceneDocumentDirty();
         ResetAfterVoxelTransform();
-        SetStatus($"已按浮点角度旋转：{rotated.OccupiedVoxelCount:N0} 体素");
+        SetStatus(UiText.Format($"已按浮点角度旋转：{rotated.OccupiedVoxelCount:N0} 体素"));
     }
 
     /// <summary>
@@ -155,7 +155,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!ModelScaleRule.TryResample(source, data.ScaleX, data.ScaleY, data.ScaleZ, origin, out var scaled,
                 out var scaleError, _scaleCancellation.Token))
         {
-            SetStatus($"旋转失败：{scaleError}");
+            SetStatus(UiText.Format($"旋转失败：{scaleError}"));
             return null;
         }
 
@@ -287,13 +287,13 @@ internal sealed partial class ImGuiEditorWindow
         var degrees = AddAxisRotation(_gizmoRotationStartDegrees, axis, radians);
         if (_gizmoRotationSource is null)
         {
-            SetStatus($"旋转中：X {degrees.X:0.#}°  Y {degrees.Y:0.#}°  Z {degrees.Z:0.#}°（松手后重建）");
+            SetStatus(UiText.Format($"旋转中：X {degrees.X:0.#}°  Y {degrees.Y:0.#}°  Z {degrees.Z:0.#}°（松手后重建）"));
             return;
         }
         // 没有可用的拖动实例时只刷新状态栏，等松手后按最终角度提交
         if (_dragInstanceStaticWorld is null || _dragInstanceObjectId != sceneObject.Id)
         {
-            SetStatus($"旋转中：X {degrees.X:0.#}°  Y {degrees.Y:0.#}°  Z {degrees.Z:0.#}°");
+            SetStatus(UiText.Format($"旋转中：X {degrees.X:0.#}°  Y {degrees.Y:0.#}°  Z {degrees.Z:0.#}°"));
             return;
         }
 
@@ -316,7 +316,7 @@ internal sealed partial class ImGuiEditorWindow
             if (!ModelRotationRule.TryResample(_gizmoRotationSource, _gizmoRotationLookup, rotation, anchor,
                     out var rotated, out var error))
             {
-                SetStatus($"旋转预览未更新：{error}");
+                SetStatus(UiText.Format($"旋转预览未更新：{error}"));
                 return;
             }
             _gizmoRotationPreviewQuantizedDegrees = quantized;
@@ -342,7 +342,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         if (quantizedChanged || residualChanged) _pipeline?.ResetAccumulation();
-        SetStatus($"旋转中：X {degrees.X:0.#}°  Y {degrees.Y:0.#}°  Z {degrees.Z:0.#}°");
+        SetStatus(UiText.Format($"旋转中：X {degrees.X:0.#}°  Y {degrees.Y:0.#}°  Z {degrees.Z:0.#}°"));
     }
 
     /// <summary>

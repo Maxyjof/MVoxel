@@ -71,11 +71,11 @@ internal static class EmbeddedVoxelData
     internal static (VoxelWorld World, ModelLodChain Lod) ReadWithLod(ComponentRecord component)
     {
         if (!SceneComponentTypes.IsVoxelModel(component) || !HasData(component))
-            throw new InvalidDataException("模型组件不包含内嵌体素数据");
+            throw new InvalidDataException(UiText.Get("模型组件不包含内嵌体素数据"));
         var data = component.Data.GetProperty(PropertyName);
-        var payload = data.Deserialize<Payload>(Options) ?? throw new InvalidDataException("内嵌体素数据为空");
+        var payload = data.Deserialize<Payload>(Options) ?? throw new InvalidDataException(UiText.Get("内嵌体素数据为空"));
         if (payload.Version != FormatVersion)
-            throw new InvalidDataException("内嵌体素数据版本不受支持，请在当前版本重新保存场景");
+            throw new InvalidDataException(UiText.Get("内嵌体素数据版本不受支持，请在当前版本重新保存场景"));
         var world = ReadPayloadBody(payload);
         return (world, ReadLod(payload.Lod));
     }
@@ -86,7 +86,7 @@ internal static class EmbeddedVoxelData
             return ReadBlocks(payload);
         if (payload.Encoding is EncodingCells)
             return ReadCells(payload);
-        throw new InvalidDataException($"不支持的内嵌体素编码：{payload.Encoding}");
+        throw new InvalidDataException(UiText.Format($"不支持的内嵌体素编码：{payload.Encoding}"));
     }
 
     /// <summary>
@@ -99,7 +99,7 @@ internal static class EmbeddedVoxelData
         foreach (var payload in payloads)
         {
             if (payload.Version != FormatVersion)
-                throw new InvalidDataException("预烘焙 LOD 数据版本不受支持，请在当前版本重新保存场景");
+                throw new InvalidDataException(UiText.Get("预烘焙 LOD 数据版本不受支持，请在当前版本重新保存场景"));
             var level = payload.Scale is > 1
                 ? Math.Max(1, (int)MathF.Round(MathF.Log2(payload.Scale.Value)))
                 : payload.Scale ?? 0;
@@ -112,7 +112,7 @@ internal static class EmbeddedVoxelData
 
     private static VoxelWorld ReadCells(Payload payload)
     {
-        if (payload.Cells is null) throw new InvalidDataException("内嵌体素数据缺少 cells");
+        if (payload.Cells is null) throw new InvalidDataException(UiText.Get("内嵌体素数据缺少 cells"));
         var world = new VoxelWorld();
         var writer = world.CreateBulkWriter();
         foreach (var cell in payload.Cells)
@@ -120,7 +120,7 @@ internal static class EmbeddedVoxelData
             var coordinate = new VoxelCoord64(cell.X, cell.Y, cell.Z);
             var value = new VoxelValue(new Rgba32(cell.R, cell.G, cell.B, cell.A), cell.MaterialSlot, cell.Flags);
             if (value.IsEmpty || world.TryGet(coordinate, out _))
-                throw new InvalidDataException("内嵌体素包含空数据或重复坐标");
+                throw new InvalidDataException(UiText.Get("内嵌体素包含空数据或重复坐标"));
             writer.Set(coordinate, value);
         }
         return world;
@@ -129,16 +129,16 @@ internal static class EmbeddedVoxelData
     private static VoxelWorld ReadBlocks(Payload payload)
     {
         if (payload.BlockSize != BlockSize)
-            throw new InvalidDataException($"内嵌体素区块边长不受支持：{payload.BlockSize}");
+            throw new InvalidDataException(UiText.Format($"内嵌体素区块边长不受支持：{payload.BlockSize}"));
         if (payload.BlockStore is null || payload.BlockStore.Count == 0)
-            throw new InvalidDataException("内嵌体素缺少区块载荷");
-        if (payload.Blocks is null) throw new InvalidDataException("内嵌体素缺少区块索引");
+            throw new InvalidDataException(UiText.Get("内嵌体素缺少区块载荷"));
+        if (payload.Blocks is null) throw new InvalidDataException(UiText.Get("内嵌体素缺少区块索引"));
         var world = new VoxelWorld();
         var writer = world.CreateBulkWriter();
         foreach (var block in payload.Blocks)
         {
             if (!payload.BlockStore.TryGetValue(block.Hash, out var encoded))
-                throw new InvalidDataException($"内嵌体素区块载荷不存在：{block.Hash}");
+                throw new InvalidDataException(UiText.Format($"内嵌体素区块载荷不存在：{block.Hash}"));
             var bytes = Convert.FromBase64String(encoded);
             VoxelBlockPayload.Decode(bytes, new ChunkCoord64(block.X, block.Y, block.Z), world, writer, BlockSize);
         }
@@ -165,7 +165,7 @@ internal static class EmbeddedVoxelData
         ModelLodChain? baked = null)
     {
         if (!SceneComponentTypes.IsVoxelModel(component))
-            throw new ArgumentException("组件不是体素模型", nameof(component));
+            throw new ArgumentException(UiText.Get("组件不是体素模型"), nameof(component));
         ArgumentNullException.ThrowIfNull(world);
         var count = world.OccupiedVoxelCount;
         var data = SceneComponentTypes.ReadVoxelModel(component);
@@ -470,7 +470,7 @@ internal static class EmbeddedVoxelData
             var hash = node?["hash"]?.GetValue<string>();
             if (string.IsNullOrEmpty(hash)) continue;
             if (!store.TryGetValue(hash, out var encoded))
-                throw new InvalidDataException($"场景缺少内嵌体素区块载荷：{hash}");
+                throw new InvalidDataException(UiText.Format($"场景缺少内嵌体素区块载荷：{hash}"));
             local[hash] = encoded;
         }
         payload["blockStore"] = local;

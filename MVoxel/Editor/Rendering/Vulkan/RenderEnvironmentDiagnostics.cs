@@ -74,23 +74,23 @@ internal static class RenderEnvironmentDiagnostics
     {
         var version = DescribeApplicationVersion();
         MVoxelLog.Info($"启动环境：程序版本 {version}，.NET {RuntimeInformation.FrameworkDescription}，" +
-            $"操作系统 {RuntimeInformation.OSDescription}，进程架构 {RuntimeInformation.ProcessArchitecture}，" +
-            $"便携模式={AppPaths.IsPortable}");
+            UiText.Format($"操作系统 {RuntimeInformation.OSDescription}，进程架构 {RuntimeInformation.ProcessArchitecture}，") +
+            UiText.Format($"便携模式={AppPaths.IsPortable}"));
         LogDisplayAndWindow(window, context);
         MVoxelLog.Info($"Vulkan实际设备：{context.DeviceName}，厂商 {DescribeVendor(context.DeviceVendorId)}" +
-            $"（0x{context.DeviceVendorId:X4}），设备 0x{context.DeviceIdValue:X4}，类型 {context.DeviceTypeText}，" +
-            $"Vulkan API {context.ApiVersionText}，驱动版本 {context.DriverVersionText}，" +
-            $"驱动名称 {context.DriverName}（{context.DriverIdText}），驱动信息 {context.DriverInfo}，" +
-            $"本地显存 {context.DeviceLocalMemoryBytes / (1024L * 1024L)} MB，混合显卡：{context.HybridGraphicsSummary}");
+            UiText.Format($"（0x{context.DeviceVendorId:X4}），设备 0x{context.DeviceIdValue:X4}，类型 {context.DeviceTypeText}，") +
+            UiText.Format($"Vulkan API {context.ApiVersionText}，驱动版本 {context.DriverVersionText}，") +
+            UiText.Format($"驱动名称 {context.DriverName}（{context.DriverIdText}），驱动信息 {context.DriverInfo}，") +
+            UiText.Format($"本地显存 {context.DeviceLocalMemoryBytes / (1024L * 1024L)} MB，混合显卡：{context.HybridGraphicsSummary}"));
         MVoxelLog.Info($"硬件查询与启用：加速结构={context.SupportsAccelerationStructure}，" +
-            $"光追管线={context.SupportsRayTracingPipeline}，RayQuery={context.SupportsRayQueryCapability}，" +
-            $"缓冲设备地址={context.SupportsBufferDeviceAddress}，延迟主机操作={context.SupportsDeferredHostOperations}；" +
-            $"实际启用 硬件光追设备={context.HardwareRayTracingEnabled}，硬件光追管线={context.HardwarePipelineEnabled}，" +
-            $"硬件RayQuery={context.SupportsHardwareRayQuery}，强制Compute={VulkanWindowContext.ForceComputePath}，" +
-            $"RadeonVII兼容例外={context.IsRadeonVII}，回退原因={DescribeFallback(context)}");
-        var startupKind = context.PipelineCacheExisted || context.ShaderCacheFileCount > 0 ? "后续启动" : "首次启动";
+            UiText.Format($"光追管线={context.SupportsRayTracingPipeline}，RayQuery={context.SupportsRayQueryCapability}，") +
+            UiText.Format($"缓冲设备地址={context.SupportsBufferDeviceAddress}，延迟主机操作={context.SupportsDeferredHostOperations}；") +
+            UiText.Format($"实际启用 硬件光追设备={context.HardwareRayTracingEnabled}，硬件光追管线={context.HardwarePipelineEnabled}，") +
+            UiText.Format($"硬件RayQuery={context.SupportsHardwareRayQuery}，强制Compute={VulkanWindowContext.ForceComputePath}，") +
+            UiText.Format($"RadeonVII兼容例外={context.IsRadeonVII}，回退原因={DescribeFallback(context)}"));
+        var startupKind = context.PipelineCacheExisted || context.ShaderCacheFileCount > 0 ? UiText.Get("后续启动") : UiText.Get("首次启动");
         MVoxelLog.Info($"缓存与启动：{startupKind}，管线缓存{DescribePipelineCache(context)}，" +
-            $"SPIR-V缓存文件 {context.ShaderCacheFileCount} 个，着色器缓存目录 {AppPaths.ShaderCacheDirectory}");
+            UiText.Format($"SPIR-V缓存文件 {context.ShaderCacheFileCount} 个，着色器缓存目录 {AppPaths.ShaderCacheDirectory}"));
     }
 
     /// <summary>
@@ -100,16 +100,16 @@ internal static class RenderEnvironmentDiagnostics
     /// <param name="context">Vulkan窗口上下文</param>
     private static void LogDisplayAndWindow(GameWindow window, VulkanWindowContext context)
     {
-        string refreshText = "未知";
-        string monitorText = "未知";
-        string resolutionText = "未知";
+        string refreshText = UiText.Get("未知");
+        string monitorText = UiText.Get("未知");
+        string resolutionText = UiText.Get("未知");
         try
         {
             MonitorInfo monitor = Monitors.GetMonitorFromWindow(window);
-            monitorText = string.IsNullOrWhiteSpace(monitor.Name) ? "未命名" : monitor.Name;
+            monitorText = string.IsNullOrWhiteSpace(monitor.Name) ? UiText.Get("未命名") : monitor.Name;
             VideoMode mode = monitor.CurrentVideoMode;
             resolutionText = $"{mode.Width}x{mode.Height}";
-            refreshText = mode.RefreshRate > 0 ? $"{mode.RefreshRate}Hz" : "未知";
+            refreshText = mode.RefreshRate > 0 ? $"{mode.RefreshRate}Hz" : UiText.Get("未知");
         }
         catch (Exception exception)
         {
@@ -124,10 +124,10 @@ internal static class RenderEnvironmentDiagnostics
         var framebuffer = window.FramebufferSize;
         var extent = context.Extent;
         MVoxelLog.Info($"显示与窗口：显示器 {monitorText}，分辨率 {resolutionText}，刷新率 {refreshText}，" +
-            $"DPI缩放 {(hasScale ? $"{scaleX:0.00}x{scaleY:0.00}" : "未知")}，" +
-            $"DPI {(hasDpi ? $"{dpiX:0}x{dpiY:0}" : "未知")}，" +
-            $"窗口逻辑 {client.X}x{client.Y}，窗口物理 {framebuffer.X}x{framebuffer.Y}，" +
-            $"交换链 {extent.Width}x{extent.Height}");
+            UiText.Format($"DPI缩放 {(hasScale ? $"{scaleX:0.00}x{scaleY:0.00}" : UiText.Get("未知"))}，") +
+            $"DPI {(hasDpi ? $"{dpiX:0}x{dpiY:0}" : UiText.Get("未知"))}，" +
+            UiText.Format($"窗口逻辑 {client.X}x{client.Y}，窗口物理 {framebuffer.X}x{framebuffer.Y}，") +
+            UiText.Format($"交换链 {extent.Width}x{extent.Height}"));
     }
 
     /// <summary>
@@ -138,8 +138,8 @@ internal static class RenderEnvironmentDiagnostics
     {
         var assembly = typeof(RenderEnvironmentDiagnostics).Assembly;
         var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        var version = assembly.GetName().Version?.ToString() ?? "未知";
-        if (!string.IsNullOrWhiteSpace(informational)) return $"{informational}（程序集 {version}）";
+        var version = assembly.GetName().Version?.ToString() ?? UiText.Get("未知");
+        if (!string.IsNullOrWhiteSpace(informational)) return UiText.Format($"{informational}（程序集 {version}）");
         return version;
     }
 
@@ -156,7 +156,7 @@ internal static class RenderEnvironmentDiagnostics
         0x13B5 => "ARM",
         0x5143 => "Qualcomm",
         0x1010 => "Imagination",
-        _ => "未知厂商",
+        _ => UiText.Get("未知厂商"),
     };
 
     /// <summary>
@@ -167,7 +167,7 @@ internal static class RenderEnvironmentDiagnostics
     private static string DescribeFallback(VulkanWindowContext context)
     {
         if (!string.IsNullOrEmpty(context.HardwareFeatureFallbackReason)) return context.HardwareFeatureFallbackReason;
-        return context.HardwareRayTracingEnabled ? "无" : "未启用硬件光追特性";
+        return context.HardwareRayTracingEnabled ? UiText.Get("无") : UiText.Get("未启用硬件光追特性");
     }
 
     /// <summary>
@@ -177,10 +177,10 @@ internal static class RenderEnvironmentDiagnostics
     /// <returns>缓存状态文本</returns>
     private static string DescribePipelineCache(VulkanWindowContext context)
     {
-        if (context.PipelineCacheDeviceMismatch) return "不匹配当前设备，已按空缓存启动";
-        if (context.PipelineCacheLoadedFromDisk) return $"命中（{context.PipelineCacheInitialBytes / 1024} KB）";
-        if (context.PipelineCacheExisted) return "读取或创建失败，已按空缓存启动";
-        return "未命中（首次创建）";
+        if (context.PipelineCacheDeviceMismatch) return UiText.Get("不匹配当前设备，已按空缓存启动");
+        if (context.PipelineCacheLoadedFromDisk) return UiText.Format($"命中（{context.PipelineCacheInitialBytes / 1024} KB）");
+        if (context.PipelineCacheExisted) return UiText.Get("读取或创建失败，已按空缓存启动");
+        return UiText.Get("未命中（首次创建）");
     }
 
     /// <summary>
@@ -221,7 +221,7 @@ internal static class RenderEnvironmentDiagnostics
 
         if (!log) return;
         MVoxelLog.Info($"设备空闲等待｜{source}：{reason}，本次 {milliseconds:0.0}ms，" +
-            $"累计 {count} 次 {totalMs:0.0}ms，峰值 {maxMs:0.0}ms");
+            UiText.Format($"累计 {count} 次 {totalMs:0.0}ms，峰值 {maxMs:0.0}ms"));
     }
 
     /// <summary>

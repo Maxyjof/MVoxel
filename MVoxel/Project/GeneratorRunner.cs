@@ -100,19 +100,19 @@ public static class GeneratorRunner
     {
         if (raw is not IDictionary<string, object?> definition)
         {
-            throw new InvalidDataException("generator.define 必须接收一个声明对象");
+            throw new InvalidDataException(UiText.Get("generator.define 必须接收一个声明对象"));
         }
 
         var name = ReadString(definition, "name");
         if (string.IsNullOrWhiteSpace(name))
         {
-            throw new InvalidDataException("生成器必须声明 name");
+            throw new InvalidDataException(UiText.Get("生成器必须声明 name"));
         }
 
         name = name.Trim();
         if (name.Length > 64)
         {
-            throw new InvalidDataException("生成器名称不能超过 64 个字符");
+            throw new InvalidDataException(UiText.Get("生成器名称不能超过 64 个字符"));
         }
 
         if (definition.TryGetValue("bounds", out var boundsValue) &&
@@ -125,17 +125,17 @@ public static class GeneratorRunner
                 if (Math.Abs(minimum[axis]) > MaxCoordinateMagnitude ||
                     Math.Abs(maximum[axis]) > MaxCoordinateMagnitude)
                 {
-                    throw new InvalidDataException("生成器包围盒坐标超出允许范围");
+                    throw new InvalidDataException(UiText.Get("生成器包围盒坐标超出允许范围"));
                 }
 
                 if (minimum[axis] > maximum[axis])
                 {
-                    throw new InvalidDataException("生成器包围盒 min 不能大于 max");
+                    throw new InvalidDataException(UiText.Get("生成器包围盒 min 不能大于 max"));
                 }
 
                 if (maximum[axis] - minimum[axis] > MaxBoundsSpan)
                 {
-                    throw new InvalidDataException($"生成器包围盒单轴跨度不能超过 {MaxBoundsSpan}");
+                    throw new InvalidDataException(UiText.Format($"生成器包围盒单轴跨度不能超过 {MaxBoundsSpan}"));
                 }
             }
 
@@ -147,7 +147,7 @@ public static class GeneratorRunner
                 parameters);
         }
 
-        throw new InvalidDataException("生成器必须声明 bounds 包围盒");
+        throw new InvalidDataException(UiText.Get("生成器必须声明 bounds 包围盒"));
     }
 
     /// <summary>
@@ -161,11 +161,11 @@ public static class GeneratorRunner
         // Lua 的空表既可表示数组也可表示对象，转换后为空字典。
         if (rawParameters is IDictionary<string, object?> { Count: 0 }) return [];
         if (rawParameters is not IList list)
-            throw new InvalidDataException("生成器 parameters 必须是参数数组，Lua 请使用连续下标的表");
+            throw new InvalidDataException(UiText.Get("生成器 parameters 必须是参数数组，Lua 请使用连续下标的表"));
 
         if (list.Count > MaxParameters)
         {
-            throw new InvalidDataException($"生成器参数数量不能超过 {MaxParameters}");
+            throw new InvalidDataException(UiText.Format($"生成器参数数量不能超过 {MaxParameters}"));
         }
 
         var parameters = new List<GeneratorParameter>(list.Count);
@@ -174,37 +174,37 @@ public static class GeneratorRunner
         {
             if (item is not IDictionary<string, object?> parameter)
             {
-                throw new InvalidDataException("参数声明必须是对象");
+                throw new InvalidDataException(UiText.Get("参数声明必须是对象"));
             }
 
             var id = ReadString(parameter, "id");
             if (string.IsNullOrWhiteSpace(id) || !IsValidIdentifier(id))
             {
-                throw new InvalidDataException($"参数 id 非法：{id}");
+                throw new InvalidDataException(UiText.Format($"参数 id 非法：{id}"));
             }
 
             if (!ids.Add(id))
             {
-                throw new InvalidDataException($"参数 id 重复：{id}");
+                throw new InvalidDataException(UiText.Format($"参数 id 重复：{id}"));
             }
 
             var type = ReadString(parameter, "type") ?? GeneratorParameterType.Int;
             if (!GeneratorParameterType.All.Contains(type))
             {
-                throw new InvalidDataException($"参数 {id} 的类型不受支持：{type}");
+                throw new InvalidDataException(UiText.Format($"参数 {id} 的类型不受支持：{type}"));
             }
 
             double? minimum = ReadOptionalNumber(parameter, "min");
             double? maximum = ReadOptionalNumber(parameter, "max");
             if (minimum is { } minValue && maximum is { } maxValue && minValue > maxValue)
             {
-                throw new InvalidDataException($"参数 {id} 的 min 不能大于 max");
+                throw new InvalidDataException(UiText.Format($"参数 {id} 的 min 不能大于 max"));
             }
             if (type == GeneratorParameterType.Int &&
                 (minimum is < int.MinValue or > int.MaxValue || maximum is < int.MinValue or > int.MaxValue ||
                  (minimum is { } intMin && maximum is { } intMax && Math.Ceiling(intMin) > Math.Floor(intMax))))
             {
-                throw new InvalidDataException($"整数参数 {id} 的范围必须包含可编辑的 32 位整数");
+                throw new InvalidDataException(UiText.Format($"整数参数 {id} 的范围必须包含可编辑的 32 位整数"));
             }
 
             var label = parameter.TryGetValue("label", out var labelValue) ? labelValue?.ToString() : null;
@@ -266,7 +266,7 @@ public static class GeneratorRunner
                 return packed < 0 ? 0xFFFFFFL : packed & 0xFFFFFF;
             }
             default:
-                throw new InvalidDataException($"参数 {id} 的类型不受支持：{type}");
+                throw new InvalidDataException(UiText.Format($"参数 {id} 的类型不受支持：{type}"));
         }
     }
 
@@ -321,13 +321,13 @@ public static class GeneratorRunner
             case null:
                 return -1;
             case bool:
-                throw new InvalidDataException("颜色不能是布尔值");
+                throw new InvalidDataException(UiText.Get("颜色不能是布尔值"));
             case long packedLong:
                 return packedLong & 0xFFFFFFFF;
             case int packedInt:
                 return packedInt & 0xFFFFFFFF;
             case double packedDouble:
-                if (!double.IsFinite(packedDouble)) throw new InvalidDataException("颜色数值非法");
+                if (!double.IsFinite(packedDouble)) throw new InvalidDataException(UiText.Get("颜色数值非法"));
                 return (long)Math.Truncate(packedDouble) & 0xFFFFFFFF;
             case string text:
                 return ParseColorText(text);
@@ -337,7 +337,7 @@ public static class GeneratorRunner
             {
                 if (list.Count is not (3 or 4))
                 {
-                    throw new InvalidDataException("颜色数组必须是 [r,g,b] 或 [r,g,b,a]");
+                    throw new InvalidDataException(UiText.Get("颜色数组必须是 [r,g,b] 或 [r,g,b,a]"));
                 }
 
                 var r = ToColorChannel(list[0]);
@@ -347,7 +347,7 @@ public static class GeneratorRunner
                 return (a << 24) | (r << 16) | (g << 8) | b;
             }
             default:
-                throw new InvalidDataException($"无法识别的颜色形式：{value.GetType().Name}");
+                throw new InvalidDataException(UiText.Format($"无法识别的颜色形式：{value.GetType().Name}"));
         }
     }
 
@@ -372,7 +372,7 @@ public static class GeneratorRunner
 
         if (hex.Length != 8 || !hex.All(IsHexDigit))
         {
-            throw new InvalidDataException($"颜色字符串非法：{text}");
+            throw new InvalidDataException(UiText.Format($"颜色字符串非法：{text}"));
         }
 
         return Convert.ToInt64(hex, 16);
@@ -397,7 +397,7 @@ public static class GeneratorRunner
                 return ParseColor(values);
             }
             default:
-                throw new InvalidDataException("颜色参数必须是数字、字符串或数组");
+                throw new InvalidDataException(UiText.Get("颜色参数必须是数字、字符串或数组"));
         }
     }
 
@@ -462,7 +462,7 @@ public static class GeneratorRunner
     {
         if (!dictionary.TryGetValue(key, out var value) || value is not IList list || list.Count != 3)
         {
-            throw new InvalidDataException($"bounds.{key} 必须是三个数字");
+            throw new InvalidDataException(UiText.Format($"bounds.{key} 必须是三个数字"));
         }
 
         var result = new long[3];
@@ -470,7 +470,7 @@ public static class GeneratorRunner
         {
             var number = ToFiniteDouble($"{key}[{i}]", list[i]);
             if (Math.Abs(number) > MaxCoordinateMagnitude)
-                throw new InvalidDataException($"bounds.{key}[{i}] 坐标超出允许范围");
+                throw new InvalidDataException(UiText.Format($"bounds.{key}[{i}] 坐标超出允许范围"));
             result[i] = (long)Math.Round(number, MidpointRounding.AwayFromZero);
         }
 
@@ -489,7 +489,7 @@ public static class GeneratorRunner
         switch (value)
         {
             case null:
-                throw new InvalidDataException($"字段 {field} 缺失数值");
+                throw new InvalidDataException(UiText.Format($"字段 {field} 缺失数值"));
             case double doubleValue:
                 number = doubleValue;
                 break;
@@ -506,12 +506,12 @@ public static class GeneratorRunner
                 number = element.GetDouble();
                 break;
             default:
-                throw new InvalidDataException($"字段 {field} 必须是数字，实际为 {value.GetType().Name}");
+                throw new InvalidDataException(UiText.Format($"字段 {field} 必须是数字，实际为 {value.GetType().Name}"));
         }
 
         if (!double.IsFinite(number))
         {
-            throw new InvalidDataException($"字段 {field} 不是有限数字");
+            throw new InvalidDataException(UiText.Format($"字段 {field} 不是有限数字"));
         }
 
         return number;
@@ -540,7 +540,7 @@ public static class GeneratorRunner
         var definition = engine.GetValue("__mvoxDefinition");
         if (definition.IsUndefined() || definition.IsNull())
         {
-            throw new InvalidDataException("JavaScript 脚本没有调用 generator.define");
+            throw new InvalidDataException(UiText.Get("JavaScript 脚本没有调用 generator.define"));
         }
 
         return definition.ToObject();
@@ -565,7 +565,7 @@ public static class GeneratorRunner
         var definition = engine.GetValue("__mvoxDefinition");
         if (definition.IsUndefined() || definition.IsNull())
         {
-            throw new InvalidDataException("JavaScript 脚本没有调用 generator.define");
+            throw new InvalidDataException(UiText.Get("JavaScript 脚本没有调用 generator.define"));
         }
 
         engine.Execute("""
@@ -665,7 +665,7 @@ var ctx = {
         var definition = script.Globals.Get("__mvoxDefinition");
         if (definition.Type != DataType.Table)
         {
-            throw new InvalidDataException("Lua 脚本没有调用 generator.define");
+            throw new InvalidDataException(UiText.Get("Lua 脚本没有调用 generator.define"));
         }
 
         return LuaTableToObject(definition.Table);
@@ -690,13 +690,13 @@ var ctx = {
         var definition = script.Globals.Get("__mvoxDefinition");
         if (definition.Type != DataType.Table)
         {
-            throw new InvalidDataException("Lua 脚本没有调用 generator.define");
+            throw new InvalidDataException(UiText.Get("Lua 脚本没有调用 generator.define"));
         }
 
         var run = definition.Table.Get("run");
         if (run.Type != DataType.Function)
         {
-            throw new InvalidDataException("生成器没有声明 run 函数");
+            throw new InvalidDataException(UiText.Get("生成器没有声明 run 函数"));
         }
 
         script.Call(run, script.Globals.Get("ctx"), script.Globals.Get("__mvoxParams"));
@@ -793,7 +793,7 @@ var ctx = {
     {
         for (var i = 0; i < count; i++)
             if (i >= args.Count || args[i].Type != DataType.Number)
-                throw new InvalidDataException($"生成器参数 {i + 1} 必须是数字");
+                throw new InvalidDataException(UiText.Format($"生成器参数 {i + 1} 必须是数字"));
     }
 
     private const string LuaDefinePreamble = """
@@ -907,7 +907,7 @@ ctx = {
     /// <returns>字典、列表或简单值</returns>
     private static object? LuaTableToObject(Table table, int depth = 0)
     {
-        if (depth > 32) throw new InvalidDataException("Lua 生成器声明嵌套过深或包含循环引用");
+        if (depth > 32) throw new InvalidDataException(UiText.Get("Lua 生成器声明嵌套过深或包含循环引用"));
         var pairs = table.Pairs.ToList();
         var isArray = pairs.Count > 0 && pairs.All(pair =>
             pair.Key.Type == DataType.Number &&
@@ -1011,7 +1011,7 @@ ctx = {
         /// <returns>调试动作</returns>
         public DebuggerAction GetAction(int ip, SourceRef sourceRef)
         {
-            if (IsPauseRequested()) throw new TimeoutException("Lua 生成器执行超时");
+            if (IsPauseRequested()) throw new TimeoutException(UiText.Get("Lua 生成器执行超时"));
             return new DebuggerAction();
         }
 
@@ -1076,7 +1076,7 @@ ctx = {
         public void CheckDeadline()
         {
             if (Stopwatch.GetElapsedTime(_started) >= _timeout)
-                throw new TimeoutException("生成器执行超时，已取消本次结果");
+                throw new TimeoutException(UiText.Get("生成器执行超时，已取消本次结果"));
         }
 
         private void CheckWorkDeadline()
@@ -1115,7 +1115,7 @@ ctx = {
         {
             var packed = ToInteger(packedColor, "体素颜色");
             if (packed < 0 || packed > uint.MaxValue)
-                throw new InvalidOperationException("体素颜色必须是 0 到 0xFFFFFFFF 的整数");
+                throw new InvalidOperationException(UiText.Get("体素颜色必须是 0 到 0xFFFFFFFF 的整数"));
             var value = new VoxelValue(new Rgba32((byte)(packed >> 16), (byte)(packed >> 8),
                 (byte)packed, (byte)(packed >> 24)), ToSlot(materialSlot), ToFlags(flags));
             Stage(ToCoordinate(x, y, z), value);
@@ -1153,9 +1153,9 @@ ctx = {
         {
             var center = ToCoordinate(centerX, centerY, centerZ);
             var r = ToInteger(radius, "球体半径");
-            if (r < 0) throw new InvalidOperationException("球体半径不能为负");
+            if (r < 0) throw new InvalidOperationException(UiText.Get("球体半径不能为负"));
             if (r > MaxBoundsSpan || (2 * r + 1) * (2 * r + 1) * (2 * r + 1) > (long)_budget * 8)
-                throw new InvalidOperationException("球体遍历范围过大，请缩小半径");
+                throw new InvalidOperationException(UiText.Get("球体遍历范围过大，请缩小半径"));
             var value = ToValue(packedColor, materialSlot, flags);
             var reach = r;
             for (var dz = -reach; dz <= reach; dz++)
@@ -1189,13 +1189,13 @@ ctx = {
         {
             if (_world is null)
             {
-                throw new InvalidOperationException("replaceColor 需要目标世界，但本次运行没有提供");
+                throw new InvalidOperationException(UiText.Get("replaceColor 需要目标世界，但本次运行没有提供"));
             }
 
             var oldColor = ToInteger(oldPackedColor, "待替换颜色");
             if (oldColor < 0 || oldColor > uint.MaxValue)
             {
-                throw new InvalidOperationException("replaceColor 的待替换颜色必须在 0 到 0xFFFFFFFF 之间");
+                throw new InvalidOperationException(UiText.Get("replaceColor 的待替换颜色必须在 0 到 0xFFFFFFFF 之间"));
             }
 
             var oldRgb = (int)(oldColor & 0xFFFFFF);
@@ -1305,7 +1305,7 @@ ctx = {
             var packed = ToInteger(packedColor, "体素颜色");
             if (packed < 0) return default;
             if (packed > uint.MaxValue)
-                throw new InvalidOperationException("体素颜色不能超过 0xFFFFFFFF");
+                throw new InvalidOperationException(UiText.Get("体素颜色不能超过 0xFFFFFFFF"));
             var alpha = (byte)((packed >> 24) & 255);
             if (alpha == 0) alpha = 255;
             var color = new Rgba32(
@@ -1324,7 +1324,7 @@ ctx = {
             var slot = ToInteger(materialSlot, "材质槽");
             if (slot < 0 || slot > MaxMaterialSlot)
             {
-                throw new InvalidOperationException($"材质槽必须在 0 到 {MaxMaterialSlot} 之间");
+                throw new InvalidOperationException(UiText.Format($"材质槽必须在 0 到 {MaxMaterialSlot} 之间"));
             }
 
             return (ushort)slot;
@@ -1338,7 +1338,7 @@ ctx = {
             var value = ToInteger(flags, "体素标志");
             if (value < 0 || value > byte.MaxValue)
             {
-                throw new InvalidOperationException("体素标志必须在 0 到 255 之间");
+                throw new InvalidOperationException(UiText.Get("体素标志必须在 0 到 255 之间"));
             }
 
             return (byte)value;
@@ -1351,16 +1351,16 @@ ctx = {
         {
             if (!double.IsFinite(value))
             {
-                throw new InvalidOperationException($"{field}必须是有限数字");
+                throw new InvalidOperationException(UiText.Format($"{field}必须是有限数字"));
             }
 
             if (value < long.MinValue || value >= 9223372036854775808D)
-                throw new InvalidOperationException($"{field}超出整数范围");
+                throw new InvalidOperationException(UiText.Format($"{field}超出整数范围"));
 
             var integer = (long)Math.Truncate(value);
             if (integer != value)
             {
-                throw new InvalidOperationException($"{field}必须是整数，实际为 {value}");
+                throw new InvalidOperationException(UiText.Format($"{field}必须是整数，实际为 {value}"));
             }
 
             return integer;

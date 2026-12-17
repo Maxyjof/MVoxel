@@ -22,7 +22,7 @@ internal sealed partial class ImGuiEditorWindow
     private object CreateTileObject(JsonElement arguments) => RunOnUi(() =>
     {
         var scene = RequireScene();
-        var item = CreateGeneratedObject(scene, arguments, "瓷砖铺设");
+        var item = CreateGeneratedObject(scene, arguments, UiText.Get("瓷砖铺设"));
         var data = ApplyTileFields(TileLayerComponentData.Default, arguments);
         var component = SceneComponentTypes.CreateTileLayer(data);
         item.Components.Add(component);
@@ -45,7 +45,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTileLayer)
-                        ?? throw new InvalidOperationException("对象上没有瓷砖铺设组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有瓷砖铺设组件"));
         return BuildTileResult(target, component);
     });
 
@@ -58,7 +58,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTileLayer)
-                        ?? throw new InvalidOperationException("对象上没有瓷砖铺设组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有瓷砖铺设组件"));
         var data = ApplyTileFields(SceneComponentTypes.ReadTileLayer(component), arguments);
         SceneComponentTypes.WriteTileLayer(component, data);
         if (ReadString(arguments, "sourceObjectId") is { Length: > 0 } sourceText)
@@ -86,7 +86,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTileLayer)
-                        ?? throw new InvalidOperationException("对象上没有瓷砖铺设组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有瓷砖铺设组件"));
         RebuildGeneratedVoxels(target, component, string.Empty);
         return BuildTileResult(target, component);
     });
@@ -100,8 +100,8 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTileLayer)
-                        ?? throw new InvalidOperationException("对象上没有瓷砖铺设组件");
-        InstantiateGeneratedVoxels(target, component, "瓷砖模型");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有瓷砖铺设组件"));
+        InstantiateGeneratedVoxels(target, component, UiText.Get("瓷砖模型"));
         return new
         {
             objectId = target.Id.ToString(),
@@ -120,9 +120,9 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTileLayer)
-                        ?? throw new InvalidOperationException("对象上没有瓷砖铺设组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有瓷砖铺设组件"));
         var sourceText = ReadString(arguments, "sourceId")
-                         ?? throw new ArgumentException("缺少 sourceId：提供体素的模型对象标识或名称");
+                         ?? throw new ArgumentException(UiText.Get("缺少 sourceId：提供体素的模型对象标识或名称"));
         var captured = CaptureTileSourceInto(target, component, sourceText);
         RebuildGeneratedVoxels(target, component, string.Empty);
         return new
@@ -147,14 +147,14 @@ internal sealed partial class ImGuiEditorWindow
         var scene = RequireScene();
         var sourceObject = FindSceneObject(scene, sourceText);
         if (!_objectVoxels.TryGetWorld(sourceObject.Id, out var world) || world.OccupiedVoxelCount == 0)
-            throw new InvalidOperationException($"对象“{sourceObject.Name}”没有体素可抓取");
+            throw new InvalidOperationException(UiText.Format($"对象“{sourceObject.Name}”没有体素可抓取"));
         TileSourcePayload.Write(component, world);
         var data = SceneComponentTypes.ReadTileLayer(component) with
         {
             Source = new VoxelSourceRef(VoxelSourceKind.Embedded, string.Empty),
         };
         SceneComponentTypes.WriteTileLayer(component, data);
-        SetStatus($"已抓取瓷砖源：{sourceObject.Name} · {world.OccupiedVoxelCount:N0} 格");
+        SetStatus(UiText.Format($"已抓取瓷砖源：{sourceObject.Name} · {world.OccupiedVoxelCount:N0} 格"));
         return (sourceObject.Id.ToString(), sourceObject.Name, world.OccupiedVoxelCount);
     }
 
@@ -169,7 +169,7 @@ internal sealed partial class ImGuiEditorWindow
         var scene = RequireScene();
         var wall = FindSceneObject(scene, wallText);
         if (!_objectVoxels.TryGetWorld(wall.Id, out var world) || !world.TryGetBounds(out var minimum, out var maximum))
-            throw new InvalidOperationException($"对象“{wall.Name}”没有体素包围盒");
+            throw new InvalidOperationException(UiText.Format($"对象“{wall.Name}”没有体素包围盒"));
         var (_, scale) = ReadGeneratedTransform(component);
         var orientation = GetTileObjectOrientation(tileObject, ReadGeneratedTransform(component).Rotation);
         var inverse = System.Numerics.Quaternion.Conjugate(orientation);
@@ -207,7 +207,7 @@ internal sealed partial class ImGuiEditorWindow
         scene.Objects.FirstOrDefault(item =>
             string.Equals(item.Id.ToString(), text, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(item.Name, text, StringComparison.Ordinal))
-        ?? throw new InvalidOperationException($"找不到对象：{text}");
+        ?? throw new InvalidOperationException(UiText.Format($"找不到对象：{text}"));
 
     /// <summary>
     /// 把命令参数合并进瓷砖数据，缺省字段保持不变
@@ -241,7 +241,7 @@ internal sealed partial class ImGuiEditorWindow
         if (kind is { Length: > 0 })
         {
             if (!Enum.TryParse<VoxelSourceKind>(kind, ignoreCase: true, out var parsedKind))
-                throw new ArgumentException($"不支持的体素源种类：{kind}");
+                throw new ArgumentException(UiText.Format($"不支持的体素源种类：{kind}"));
             data = data with { Source = new VoxelSourceRef(parsedKind, path ?? data.Source.AssetPath) };
         }
         else if (!string.IsNullOrWhiteSpace(path))

@@ -90,7 +90,7 @@ internal partial class ImGuiEditorWindow
             return;
         }
 
-        var path = NativeDialogs.PickFolder("选择 Minecraft 存档文件夹");
+        var path = NativeDialogs.PickFolder(UiText.Get("选择 Minecraft 存档文件夹"));
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
@@ -100,14 +100,14 @@ internal partial class ImGuiEditorWindow
         {
             if (!MinecraftSaveScanner.IsMinecraftSave(path))
             {
-                SetStatus("所选文件夹不是 Minecraft 存档：缺少 level.dat");
+                SetStatus(UiText.Get("所选文件夹不是 Minecraft 存档：缺少 level.dat"));
                 return;
             }
 
             var dimensions = MinecraftSaveScanner.ListDimensions(path);
             if (dimensions.Count == 0)
             {
-                SetStatus("存档中没有包含区块数据的维度");
+                SetStatus(UiText.Get("存档中没有包含区块数据的维度"));
                 return;
             }
 
@@ -120,7 +120,7 @@ internal partial class ImGuiEditorWindow
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException)
         {
-            SetStatus($"读取存档失败：{exception.Message}");
+            SetStatus(UiText.Format($"读取存档失败：{exception.Message}"));
         }
     }
 
@@ -178,7 +178,7 @@ internal partial class ImGuiEditorWindow
         var displaySize = ImGui.GetIO().DisplaySize;
         ImGui.SetNextWindowPos(displaySize / 2F, ImGuiCond.Appearing, new Vector2(0.5F, 0.5F));
         ImGui.SetNextWindowSize(new Vector2(920F, 640F), ImGuiCond.Appearing);
-        if (!ImGui.Begin("导入 Minecraft 存档", ref open, ImGuiWindowFlags.NoCollapse))
+        if (!ImGui.Begin(UiText.Get("导入 Minecraft 存档"), ref open, ImGuiWindowFlags.NoCollapse))
         {
             ImGui.End();
             if (!open) CloseMcImport();
@@ -213,9 +213,9 @@ internal partial class ImGuiEditorWindow
         }
 
         ImGui.TextDisabled(
-            $"区块范围 {info.MinChunkX}..{info.MaxChunkX} × {info.MinChunkZ}..{info.MaxChunkZ}，" +
-            $"共 {info.ChunkCount:N0} 个，Y 范围 {info.MinBlockY}..{info.MaxBlockY}，" +
-            $"表层采样每帧加载 12 个区块");
+            UiText.Format($"区块范围 {info.MinChunkX}..{info.MaxChunkX} × {info.MinChunkZ}..{info.MaxChunkZ}，") +
+            UiText.Format($"共 {info.ChunkCount:N0} 个，Y 范围 {info.MinBlockY}..{info.MaxBlockY}，") +
+            UiText.Get($"表层采样每帧加载 12 个区块"));
         ImGui.Separator();
         LoadChunkColorsBudgeted(12);
         DrawMcChunkGrid(info);
@@ -307,18 +307,18 @@ internal partial class ImGuiEditorWindow
             var depth = _mcSelMaxChunkZ - _mcSelMinChunkZ + 1;
             var chunkCount = width * depth;
             ImGui.TextUnformatted(
-                $"已选 {width}×{depth} 区块（{chunkCount:N0} 个），对应世界 {width * 16}×{depth * 16} 方块，" +
+                UiText.Format($"已选 {width}×{depth} 区块（{chunkCount:N0} 个），对应世界 {width * 16}×{depth * 16} 方块，") +
                 $"Y {info.MinBlockY}..{info.MaxBlockY}");
-            ImGui.TextDisabled("导入后地形与检测到的树将分层写入 Worlds 目录，并合并显示在场景中");
+            ImGui.TextDisabled(UiText.Get("导入后地形与检测到的树将分层写入 Worlds 目录，并合并显示在场景中"));
         }
         else
         {
-            ImGui.TextDisabled("在网格上按住鼠标拖动，框选要导入的区块范围");
+            ImGui.TextDisabled(UiText.Get("在网格上按住鼠标拖动，框选要导入的区块范围"));
         }
 
         if (_mcImportBusy)
         {
-            ImGui.Text($"正在导入：{_mcImportProgress}");
+            ImGui.Text(UiText.Format($"正在导入：{_mcImportProgress}"));
         }
 
         if (_mcImportDone && _historyConfirmation is null)
@@ -330,7 +330,7 @@ internal partial class ImGuiEditorWindow
             }
             if (_mcImportError is { } error)
             {
-                ImGui.TextColored(new Vector4(1F, .4F, .35F, 1F), $"导入失败：{error}");
+                ImGui.TextColored(new Vector4(1F, .4F, .35F, 1F), UiText.Format($"导入失败：{error}"));
             }
             else if (_mcImportPrepared is { } prepared)
             {
@@ -344,13 +344,13 @@ internal partial class ImGuiEditorWindow
         var selected = _mcSelValid ? (_mcSelMaxChunkX - _mcSelMinChunkX + 1) * (_mcSelMaxChunkZ - _mcSelMinChunkZ + 1) : 0;
         var canImport = _project is not null && _mcSelValid && !_mcImportBusy &&
                         selected is > 0 and <= McWorldImporter.MaximumSelectionChunks;
-        if (ImGui.Button("开始导入", UiScale.Size(120F, 32F)) && canImport)
+        if (UiScale.Button(UiText.Get("开始导入"), 120F, 32F) && canImport)
         {
             StartMcImport();
         }
 
         ImGui.SameLine();
-        if (ImGui.Button(_mcImportBusy ? "取消导入" : "取消", UiScale.Size(100F, 32F)))
+        if (ImGui.Button(_mcImportBusy ? UiText.Get("取消导入") : UiText.Get("取消"), UiScale.Size(100F, 32F)))
         {
             CloseMcImport();
         }
@@ -506,7 +506,7 @@ internal partial class ImGuiEditorWindow
         _mcImportDone = false;
         _mcImportError = null;
         _mcImportPrepared = null;
-        _mcImportProgress = "准备导入…";
+        _mcImportProgress = UiText.Get("准备导入…");
         _mcImportCancellation?.Dispose();
         _mcImportCancellation = new CancellationTokenSource();
         var generation = ++_mcImportGeneration;
@@ -523,8 +523,8 @@ internal partial class ImGuiEditorWindow
                 cancellationToken.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(worldsDirectory);
                 var baseName = SanitizeFileName(
-                    string.IsNullOrWhiteSpace(info.LevelName) ? "Minecraft地图" : info.LevelName);
-                _mcImportProgress = "正在写入地形模型…";
+                    string.IsNullOrWhiteSpace(info.LevelName) ? UiText.Get("Minecraft地图") : info.LevelName);
+                _mcImportProgress = UiText.Get("正在写入地形模型…");
                 var terrainFileName = UniqueAssetFileName(worldsDirectory,
                     $"{baseName}_{minChunkX}_{minChunkZ}", ".mvmodel");
                 var terrainPath = Path.Combine(worldsDirectory, terrainFileName);
@@ -536,9 +536,9 @@ internal partial class ImGuiEditorWindow
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var layer = result.Layers[index];
-                    _mcImportProgress = $"正在写入树分层 {index + 1}/{result.Layers.Count}…";
+                    _mcImportProgress = UiText.Format($"正在写入树分层 {index + 1}/{result.Layers.Count}…");
                     layerFileNames[index] = UniqueAssetFileName(worldsDirectory,
-                        $"{baseName}_树{index + 1}", ".mvmodel");
+                        UiText.Format($"{baseName}_树{index + 1}"), ".mvmodel");
                     var layerPath = Path.Combine(worldsDirectory, layerFileNames[index]);
                     LargeWorldFormat.Write(layerPath, layer.World);
                     AssetMetaStore.EnsureMeta(layerPath);
@@ -547,7 +547,7 @@ internal partial class ImGuiEditorWindow
                         layer.World.EnumerateOccupied().Select(item => item.Coordinate));
                 }
 
-                _mcImportProgress = "正在合并工作世界…";
+                _mcImportProgress = UiText.Get("正在合并工作世界…");
                 var terrainVoxelCount = result.Terrain.OccupiedVoxelCount;
                 // 树体量远小于地形，直接回填进地形对象使其成为完整工作世界，免去整世界复制
                 foreach (var layer in result.Layers)
@@ -571,7 +571,7 @@ internal partial class ImGuiEditorWindow
             }
             catch (OperationCanceledException)
             {
-                _mcImportError = "用户已取消导入";
+                _mcImportError = UiText.Get("用户已取消导入");
             }
             catch (Exception exception)
             {
@@ -620,15 +620,15 @@ internal partial class ImGuiEditorWindow
             }
 
             var graph = new SceneGraph(document);
-            var terrainObject = graph.Add("地形", transform: TransformComponent.FromGrid(GridTransform.Identity));
+            var terrainObject = graph.Add(UiText.Get("地形"), transform: TransformComponent.FromGrid(GridTransform.Identity));
             AddMcModelComponent(terrainObject, "Assets/Worlds/" + prepared.TerrainFileName,
-                prepared.TerrainVoxelCount, "地形");
+                prepared.TerrainVoxelCount, UiText.Get("地形"));
             for (var index = 0; index < result.Layers.Count; index++)
             {
                 var layer = result.Layers[index];
                 var layerObject = graph.Add(layer.Name, transform: TransformComponent.FromGrid(GridTransform.Identity));
                 AddMcModelComponent(layerObject, "Assets/Worlds/" + prepared.LayerFileNames[index],
-                    layer.World.OccupiedVoxelCount, "树木分层");
+                    layer.World.OccupiedVoxelCount, UiText.Get("树木分层"));
                 _layerOwnership[layerObject.Id] = prepared.LayerOwnership[index];
             }
 
@@ -641,13 +641,13 @@ internal partial class ImGuiEditorWindow
             _accumulationSignature = string.Empty;
             FrameCameraOnWorld();
             MarkSceneDocumentDirty();
-            SetStatus($"已导入 {prepared.LevelName}：地形 {prepared.TerrainVoxelCount:N0} 体素，" +
-                      $"拆出 {result.Layers.Count} 个树分层");
+            SetStatus(UiText.Format($"已导入 {prepared.LevelName}：地形 {prepared.TerrainVoxelCount:N0} 体素，") +
+                      UiText.Format($"拆出 {result.Layers.Count} 个树分层"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             MVoxelLog.Error("Minecraft 导入结果写入失败", exception);
-            SetStatus($"导入结果写入失败：{exception.Message}");
+            SetStatus(UiText.Format($"导入结果写入失败：{exception.Message}"));
         }
         finally
         {
@@ -686,7 +686,7 @@ internal partial class ImGuiEditorWindow
         }
 
         var result = builder.ToString().Trim();
-        return result.Length == 0 ? "Minecraft地图" : result;
+        return result.Length == 0 ? UiText.Get("Minecraft地图") : result;
     }
 
     /// <summary>
@@ -728,9 +728,9 @@ internal partial class ImGuiEditorWindow
             return;
         }
 
-        var path = NativeDialogs.PickFile("选择体素模型", native
-            ? "MVoxel 原生体素数据\0*.mvmodel;*.mvworld\0全部文件\0*.*\0\0"
-            : "兼容体素模型\0*.vox;*.qb;*.schem\0MagicaVoxel 模型\0*.vox\0Qubicle 模型\0*.qb\0Minecraft 结构\0*.schem\0全部文件\0*.*\0\0");
+        var path = NativeDialogs.PickFile(UiText.Get("选择体素模型"), native
+            ? UiText.Get("MVoxel 原生体素数据\0*.mvmodel;*.mvworld\0全部文件\0*.*\0\0")
+            : UiText.Get("兼容体素模型\0*.vox;*.qb;*.schem\0MagicaVoxel 模型\0*.vox\0Qubicle 模型\0*.qb\0Minecraft 结构\0*.schem\0全部文件\0*.*\0\0"));
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
@@ -749,7 +749,7 @@ internal partial class ImGuiEditorWindow
     /// <returns>导入结果，失败时带 error</returns>
     private object? ImportVoxFromPath(string path)
     {
-        if (_project is null) return new { error = "没有打开项目" };
+        if (_project is null) return new { error = UiText.Get("没有打开项目") };
         var extension = Path.GetExtension(path).ToLowerInvariant();
         try
         {
@@ -778,7 +778,7 @@ internal partial class ImGuiEditorWindow
                     ".mvmodel" or ".mvworld" => LargeWorldFormat.Read(path),
                     ".qb" => QubicleFormat.Read(path),
                     ".schem" => SchematicFormat.Read(path),
-                    _ => throw new InvalidDataException($"不支持导入的体素格式：{extension}")
+                    _ => throw new InvalidDataException(UiText.Format($"不支持导入的体素格式：{extension}"))
                 };
             }
             var worldsDirectory = Path.Combine(_project.AssetsPath, "Worlds");
@@ -824,8 +824,8 @@ internal partial class ImGuiEditorWindow
             // 生成 Assets/Scenes/<模型名>.mvox 并切换过去
             var sceneRelative = CreateSceneForImportedAsset(baseName, fileName, world);
             SetStatus(sceneRelative is not null
-                ? $"已导入 {Path.GetFileName(path)} 并创建场景 {sceneRelative}：{world.OccupiedVoxelCount:N0} 个体素"
-                : $"已导入 {Path.GetFileName(path)}：{world.OccupiedVoxelCount:N0} 个体素");
+                ? UiText.Format($"已导入 {Path.GetFileName(path)} 并创建场景 {sceneRelative}：{world.OccupiedVoxelCount:N0} 个体素")
+                : UiText.Format($"已导入 {Path.GetFileName(path)}：{world.OccupiedVoxelCount:N0} 个体素"));
             return new
             {
                 asset = "Worlds/" + fileName,
@@ -838,7 +838,7 @@ internal partial class ImGuiEditorWindow
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
         {
-            SetStatus($"导入 {extension} 失败：{exception.Message}");
+            SetStatus(UiText.Format($"导入 {extension} 失败：{exception.Message}"));
             return new { error = exception.Message };
         }
     }
@@ -859,7 +859,7 @@ internal partial class ImGuiEditorWindow
         var keep = materials.Definitions.Values
             .Select(asset => asset.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var prefixes = new[] { baseName + " 材质", baseName + "_材质" };
+        var prefixes = new[] { baseName + UiText.Get(" 材质"), baseName + UiText.Get("_材质") };
         var backupDirectory = Path.Combine(project.RootPath, "Backup", "Materials",
             DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         var moved = 0;
@@ -995,7 +995,7 @@ internal partial class ImGuiEditorWindow
         var graph = new SceneGraph(scene);
         var imported = graph.Add(sceneName, transform: TransformComponent.FromGrid(GridTransform.Identity));
         imported.Components.Add(SceneComponentTypes.CreateVoxelModel(
-            "Assets/Worlds/" + worldFile, voxelCount, "Empty", "MagicaVoxel 导入"));
+            "Assets/Worlds/" + worldFile, voxelCount, "Empty", UiText.Get("MagicaVoxel 导入")));
 
         // 相机按导入模型的包围盒重新取景，避免沿用旧场景机位而看不到新模型
         if (world.TryGetBounds(out var minimum, out var maximum))
@@ -1015,7 +1015,7 @@ internal partial class ImGuiEditorWindow
                 item.Components.Any(component => SceneComponentTypes.IsCamera(component)));
             if (cameraObject is null)
             {
-                cameraObject = graph.Add("主相机");
+                cameraObject = graph.Add(UiText.Get("主相机"));
                 cameraObject.Components.Add(SceneComponentTypes.CreateCamera());
             }
 
@@ -1041,19 +1041,19 @@ internal partial class ImGuiEditorWindow
     {
         if (_project is not { } project)
         {
-            SetStatus("请先打开项目再导出 .vox");
+            SetStatus(UiText.Get("请先打开项目再导出 .vox"));
             return;
         }
         if (relativePath.Length == 0)
         {
-            SetStatus("未选择可导出的体素数据");
+            SetStatus(UiText.Get("未选择可导出的体素数据"));
             return;
         }
 
         var absolute = Path.GetFullPath(Path.Combine(project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!File.Exists(absolute))
         {
-            SetStatus($"体素数据文件不存在：{relativePath}");
+            SetStatus(UiText.Format($"体素数据文件不存在：{relativePath}"));
             return;
         }
 
@@ -1069,17 +1069,17 @@ internal partial class ImGuiEditorWindow
             var materials = VoxMaterialExchange.BuildExportMaterials(LargeWorldFormat.ReadMaterials(absolute));
             if (materials.Count > 0)
             {
-                VoxFormat.WriteScene(target, [new VoxFormat.VoxScenePart("模型", world, VoxelCoord64.Zero)], materials);
+                VoxFormat.WriteScene(target, [new VoxFormat.VoxScenePart(UiText.Get("模型"), world, VoxelCoord64.Zero)], materials);
             }
             else
             {
                 VoxFormat.Write(target, world);
             }
-            SetStatus($"已导出 .vox：Exports/{Path.GetFileName(target)}（{world.OccupiedVoxelCount:N0} 体素）");
+            SetStatus(UiText.Format($"已导出 .vox：Exports/{Path.GetFileName(target)}（{world.OccupiedVoxelCount:N0} 体素）"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
         {
-            SetStatus($"导出 .vox 失败：{exception.Message}");
+            SetStatus(UiText.Format($"导出 .vox 失败：{exception.Message}"));
         }
     }
 
@@ -1091,19 +1091,19 @@ internal partial class ImGuiEditorWindow
     {
         if (_project is not { } project)
         {
-            SetStatus("请先打开项目再导出 .qb");
+            SetStatus(UiText.Get("请先打开项目再导出 .qb"));
             return;
         }
         if (relativePath.Length == 0)
         {
-            SetStatus("未选择可导出的体素数据");
+            SetStatus(UiText.Get("未选择可导出的体素数据"));
             return;
         }
 
         var absolute = Path.GetFullPath(Path.Combine(project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!File.Exists(absolute))
         {
-            SetStatus($"体素数据文件不存在：{relativePath}");
+            SetStatus(UiText.Format($"体素数据文件不存在：{relativePath}"));
             return;
         }
 
@@ -1115,11 +1115,11 @@ internal partial class ImGuiEditorWindow
             var target = Path.Combine(exportDirectory, UniqueAssetFileName(exportDirectory,
                 Path.GetFileNameWithoutExtension(absolute), ".qb"));
             QubicleFormat.Write(target, world);
-            SetStatus($"已导出 .qb：Exports/{Path.GetFileName(target)}（{world.OccupiedVoxelCount:N0} 体素）");
+            SetStatus(UiText.Format($"已导出 .qb：Exports/{Path.GetFileName(target)}（{world.OccupiedVoxelCount:N0} 体素）"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
         {
-            SetStatus($"导出 .qb 失败：{exception.Message}");
+            SetStatus(UiText.Format($"导出 .qb 失败：{exception.Message}"));
         }
     }
 
@@ -1140,7 +1140,7 @@ internal partial class ImGuiEditorWindow
             ".qb" => QubicleFormat.Read(path),
             ".schem" => SchematicFormat.Read(path),
             ".mvmodel" or ".mvworld" => ReadNativeVoxelDocument(path).World,
-            _ => throw new InvalidDataException($"不支持读取的体素文件：{Path.GetExtension(path)}"),
+            _ => throw new InvalidDataException(UiText.Format($"不支持读取的体素文件：{Path.GetExtension(path)}")),
         };
     }
 

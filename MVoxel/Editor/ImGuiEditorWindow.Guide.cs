@@ -18,7 +18,7 @@ internal sealed partial class ImGuiEditorWindow
     private bool _guideReference;
     private string? _guideAnchor;
     private bool _guideScrollTop;
-    private static readonly string[] GuidePageNames = ["快速入门", "视角与绘制", "对象与图层", "资产与渲染", "动画", "脚本生成器", "插件开发", "MagicaVoxel 迁移", "撤销与重做"];
+    private static readonly string[] GuidePageNames = [UiText.Get("快速入门"), UiText.Get("视角与绘制"), UiText.Get("对象与图层"), UiText.Get("资产与渲染"), UiText.Get("动画"), UiText.Get("脚本生成器"), UiText.Get("插件开发"), UiText.Get("MagicaVoxel 迁移"), UiText.Get("撤销与重做")];
     private static readonly string[] GuideFiles = ["快速入门.md", "视角与绘制.md", "对象与图层.md", "资产与渲染.md", "动画.md", "脚本生成器.md", "插件开发.md", "MagicaVoxel迁移.md", "撤销与重做.md"];
 
     private void OpenGuide(int page)
@@ -34,11 +34,11 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.SetNextWindowSizeConstraints(new Vector2(480F, 360F), new Vector2(1800F, 1400F));
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize * .5F, ImGuiCond.FirstUseEver, new Vector2(.5F, .5F));
         var open = true;
-        if (ImGui.Begin("入门指南##MVoxelGuide", ref open, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking))
+        if (ImGui.Begin(UiText.Get("入门指南##MVoxelGuide"), ref open, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking))
         {
-            var sidebarWidth = Math.Clamp(ImGui.GetContentRegionAvail().X * .24F, ImGui.GetFontSize() * 10F, ImGui.GetFontSize() * 16F);
+            var sidebarWidth = Math.Clamp(ImGui.GetContentRegionAvail().X * .24F, Math.Min(ImGui.GetContentRegionAvail().X * .48F, GuidePageNames.Max(name => ImGui.CalcTextSize(name).X) + ImGui.GetStyle().WindowPadding.X * 2F), ImGui.GetContentRegionAvail().X * .48F);
             ImGui.BeginChild("##指南目录", new Vector2(sidebarWidth, 0F), ImGuiChildFlags.Borders);
-            ImGui.TextDisabled("入门文档");
+            ImGui.TextDisabled(UiText.Get("入门文档"));
             ImGui.Spacing();
             for (var index = 0; index < GuidePageNames.Length; index++)
             {
@@ -50,10 +50,10 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.EndChild();
             ImGui.SameLine();
             ImGui.BeginChild("##Markdown帮助", Vector2.Zero, ImGuiChildFlags.Borders | ImGuiChildFlags.AlwaysUseWindowPadding);
-            var path = Path.Combine(AppContext.BaseDirectory, "Editor", "Guide", "Docs", _guideReference ? "参考资料" : "", GuideFiles[_guidePage]);
+            var path = Path.Combine(AppContext.BaseDirectory, "Editor", "Guide", "Docs", UiText.English ? "en" : "", _guideReference ? "参考资料" : "", GuideFiles[_guidePage]);
             try { if (_guideScrollTop) { ImGui.SetScrollY(0); _guideScrollTop = false; } DrawGuideMarkdown(File.ReadAllText(path)); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            { ImGui.TextWrapped($"无法读取帮助文档：{path}\n{exception.Message}"); }
+            { ImGui.TextWrapped(UiText.Format($"无法读取帮助文档：{path}\n{exception.Message}")); }
             ImGui.EndChild();
         }
         ImGui.End();
@@ -108,7 +108,7 @@ internal sealed partial class ImGuiEditorWindow
             else if (line.StartsWith("- "))
             { ImGui.Bullet(); ImGui.SameLine(); ImGui.TextWrapped(line[2..].Replace("`", "")); }
             else if (line.StartsWith("> "))
-            { ImGui.TextColored(ToColor(EditorPalette.Accent), "提示"); ImGui.SameLine(); ImGui.TextWrapped(line[2..]); }
+            { ImGui.TextColored(ToColor(EditorPalette.Accent), UiText.Get("提示")); ImGui.SameLine(); ImGui.TextWrapped(line[2..]); }
             else ImGui.TextWrapped(line.Replace("`", ""));
         }
     }
@@ -121,7 +121,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             var path = Path.Combine(AppContext.BaseDirectory, "Editor", "Guide", "Images", name);
             if (!AppBranding.TryLoadPngPixels(path, out var pixels, out var width, out var height))
-            { ImGui.TextWrapped("无法加载图片：" + caption); return; }
+            { ImGui.TextWrapped(UiText.Get("无法加载图片：") + caption); return; }
             image = (_imguiRenderer.RegisterTexture(pixels, width, height), width, height);
             _guideImages[name] = image;
         }
@@ -182,14 +182,14 @@ internal sealed partial class ImGuiEditorWindow
                 Math.Min(screen.Y * .60F, font * 36F)), ImGuiCond.Always);
             _guidePreviewResetSize = false;
         }
-        if (ImGui.Begin("教程图片预览##GuideImage", ref open, ImGuiWindowFlags.NoDocking))
+        if (ImGui.Begin(UiText.Get("教程图片预览##GuideImage"), ref open, ImGuiWindowFlags.NoDocking))
         {
-            if (ImGui.Button("原尺寸 100%")) { _guidePreviewZoom = 1F; _guidePreviewFit = false; }
+            if (ImGui.Button(UiText.Get("原尺寸 100%"))) { _guidePreviewZoom = 1F; _guidePreviewFit = false; }
             ImGui.SameLine();
-            if (ImGui.Button("适应窗口")) _guidePreviewFit = true;
+            if (ImGui.Button(UiText.Get("适应窗口"))) _guidePreviewFit = true;
             ImGui.SameLine();
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12F);
-            if (ImGui.SliderFloat("缩放", ref _guidePreviewZoom, .25F, 4F, "%.2fx")) _guidePreviewFit = false;
+            if (ImGui.SliderFloat(UiText.Get("缩放"), ref _guidePreviewZoom, .25F, 4F, "%.2fx")) _guidePreviewFit = false;
             ImGui.TextWrapped(_guidePreviewCaption);
             ImGui.BeginChild("##GuideImageScroll", Vector2.Zero, ImGuiChildFlags.Borders, ImGuiWindowFlags.HorizontalScrollbar);
             var available = ImGui.GetContentRegionAvail();
@@ -204,8 +204,8 @@ internal sealed partial class ImGuiEditorWindow
     private static void DrawGuideDiagram(int page)
     {
         if (page == 0) { DrawGuideWorkspace(); return; }
-        string[][] steps = [[], ["选择模型", "绘制模式", "拖动绘制"], ["层级选对象", "检查器改属性", "图层控制显示"], ["选择资产", "调整并保存", "渲染并导出"], ["添加动画组件", "保存片段", "录制并播放"], ["选择目标", "选择脚本和参数", "运行生成"], ["安装插件包", "项目中启用", "运行命令"], ["选择导入入口", "检查模型材质", "保存项目"], ["执行编辑", "Ctrl+Z 撤销", "Ctrl+Y 重做"]];
-        ImGui.TextColored(ToColor(EditorPalette.Accent), "操作路线");
+        string[][] steps = [[], [UiText.Get("选择模型"), UiText.Get("绘制模式"), UiText.Get("拖动绘制")], [UiText.Get("层级选对象"), UiText.Get("检查器改属性"), UiText.Get("图层控制显示")], [UiText.Get("选择资产"), UiText.Get("调整并保存"), UiText.Get("渲染并导出")], [UiText.Get("添加动画组件"), UiText.Get("保存片段"), UiText.Get("录制并播放")], [UiText.Get("选择目标"), UiText.Get("选择脚本和参数"), UiText.Get("运行生成")], [UiText.Get("安装插件包"), UiText.Get("项目中启用"), UiText.Get("运行命令")], [UiText.Get("选择导入入口"), UiText.Get("检查模型材质"), UiText.Get("保存项目")], [UiText.Get("执行编辑"), UiText.Get("Ctrl+Z 撤销"), UiText.Get("Ctrl+Y 重做")]];
+        ImGui.TextColored(ToColor(EditorPalette.Accent), UiText.Get("操作路线"));
         for (var i = 0; i < steps[page].Length; i++)
         {
             var label = $"{i + 1}. {steps[page][i]}";
@@ -224,7 +224,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private static void DrawGuideWorkspace()
     {
-        ImGui.TextColored(ToColor(EditorPalette.Accent), "工作区一览");
+        ImGui.TextColored(ToColor(EditorPalette.Accent), UiText.Get("工作区一览"));
         var width = ImGui.GetContentRegionAvail().X;
         var height = ImGui.GetTextLineHeightWithSpacing() * 7F;
         var origin = ImGui.GetCursorScreenPos();
@@ -239,12 +239,12 @@ internal sealed partial class ImGuiEditorWindow
             draw.AddRect(a, b, border, 3F);
             draw.AddText(a + new Vector2(6F, 5F), ImGui.GetColorU32(ImGuiCol.Text), label);
         }
-        Box(0F, 0F, .22F, .72F, "1 层级");
-        Box(.23F, 0F, .49F, .72F, "2 场景 / 渲染");
-        Box(.73F, 0F, .27F, .72F, "3 检查器");
-        Box(0F, .76F, 1F, .24F, "4 项目资产");
+        Box(0F, 0F, .22F, .72F, UiText.Get("1 层级"));
+        Box(.23F, 0F, .49F, .72F, UiText.Get("2 场景 / 渲染"));
+        Box(.73F, 0F, .27F, .72F, UiText.Get("3 检查器"));
+        Box(0F, .76F, 1F, .24F, UiText.Get("4 项目资产"));
         ImGui.Dummy(new Vector2(width, height));
-        ImGui.TextWrapped("1 选择对象   2 绘制与预览   3 调整属性和颜色   4 管理资产");
+        ImGui.TextWrapped(UiText.Get("1 选择对象   2 绘制与预览   3 调整属性和颜色   4 管理资产"));
         ImGui.Spacing();
     }
 

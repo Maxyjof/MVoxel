@@ -159,11 +159,11 @@ internal static class VoxDocumentReader
 
         void Chunks(long start, long end, int depth)
         {
-            if (depth > 32) throw new InvalidDataException("VOX 块嵌套过深。");
+            if (depth > 32) throw new InvalidDataException(UiText.Get("VOX 块嵌套过深。"));
             var cursor = start;
             while (cursor < end)
             {
-                if (end - cursor < 12) throw new InvalidDataException("VOX 块头被截断。");
+                if (end - cursor < 12) throw new InvalidDataException(UiText.Get("VOX 块头被截断。"));
                 stream.Position = cursor;
                 var id = new string(reader.ReadChars(4));
                 var contentSize = reader.ReadInt32();
@@ -181,32 +181,32 @@ internal static class VoxDocumentReader
                 if (contentSize < 0 || childrenSize < 0 || contentEnd < cursor || next < contentEnd ||
                     (!mainLengthMismatch && next > end))
                 {
-                    throw new InvalidDataException($"VOX块{id}越过父块边界：偏移{cursor}，内容{contentSize}字节，子块{childrenSize}字节，父边界{end}。文件可能被截断或使用了不兼容的块长度声明。");
+                    throw new InvalidDataException(UiText.Format($"VOX块{id}越过父块边界：偏移{cursor}，内容{contentSize}字节，子块{childrenSize}字节，父边界{end}。文件可能被截断或使用了不兼容的块长度声明。"));
                 }
                 if (mainLengthMismatch) next = end;
                 var contentStart = cursor + 12L;
                 switch (id)
                 {
                     case "SIZE":
-                        if (contentSize != 12) throw new InvalidDataException("VOX SIZE 长度无效。");
+                        if (contentSize != 12) throw new InvalidDataException(UiText.Get("VOX SIZE 长度无效。"));
                         size = (reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
                         if (size.X is < 1 or > MaximumAxisExtent || size.Y is < 1 or > MaximumAxisExtent ||
                             size.Z is < 1 or > MaximumAxisExtent)
-                            throw new InvalidDataException("VOX 单模型尺寸必须在 1–256 格之间。");
+                            throw new InvalidDataException(UiText.Get("VOX 单模型尺寸必须在 1–256 格之间。"));
                         pendingSize = true;
                         break;
                     case "XYZI" or "XYZA":
-                        if (!pendingSize) throw new InvalidDataException("VOX 缺少有效 SIZE。");
-                        if (models.Count >= MaximumModels) throw new InvalidDataException("VOX 模型数量超过上限。");
+                        if (!pendingSize) throw new InvalidDataException(UiText.Get("VOX 缺少有效 SIZE。"));
+                        if (models.Count >= MaximumModels) throw new InvalidDataException(UiText.Get("VOX 模型数量超过上限。"));
                         var count = reader.ReadInt32();
                         var stride = id == "XYZA" ? 7 : 4;
                         if (count is < 0 or > MaximumVoxels || count * (long)stride != contentSize - 4L)
-                            throw new InvalidDataException("VOX 体素数量与块长度不符。");
+                            throw new InvalidDataException(UiText.Get("VOX 体素数量与块长度不符。"));
                         var voxels = new List<VoxModelVoxel>(count);
                         for (var index = 0; index < count; index++)
                         {
                             var x = reader.ReadByte(); var y = reader.ReadByte(); var z = reader.ReadByte();
-                            if (x >= size.X || y >= size.Y || z >= size.Z) throw new InvalidDataException("VOX 坐标超出 SIZE。");
+                            if (x >= size.X || y >= size.Y || z >= size.Z) throw new InvalidDataException(UiText.Get("VOX 坐标超出 SIZE。"));
                             Rgba32 color;
                             int paletteIndex;
                             if (id == "XYZA")
@@ -228,7 +228,7 @@ internal static class VoxDocumentReader
                         pendingSize = false;
                         break;
                     case "RGBA":
-                        if (contentSize != 1024) throw new InvalidDataException("VOX 色板长度无效。");
+                        if (contentSize != 1024) throw new InvalidDataException(UiText.Get("VOX 色板长度无效。"));
                         for (var index = 1; index <= 256; index++)
                         {
                             var color = new Rgba32(reader.ReadByte(), reader.ReadByte(), reader.ReadByte(), reader.ReadByte());
@@ -265,14 +265,14 @@ internal static class VoxDocumentReader
         }
 
         Chunks(8, bytes.Length, 0);
-        if (models.Count == 0) throw new InvalidDataException("VOX 文件没有模型数据。");
+        if (models.Count == 0) throw new InvalidDataException(UiText.Get("VOX 文件没有模型数据。"));
         // RGBA 块可能写在 XYZI 之后，体素的颜色与透明度要等整份文件读完、色板确定后再校正
         foreach (var model in models) model.ApplyPalette(palette);
         var hasSceneGraph = transitions.Count > 0 || shapes.Count > 0;
         var instances = hasSceneGraph
             ? BuildInstances(transitions, groups, shapes, layers, models)
             : BuildLooseInstances(models);
-        if (instances.Count == 0) throw new InvalidDataException("VOX 文件场景图没有引用任何模型。");
+        if (instances.Count == 0) throw new InvalidDataException(UiText.Get("VOX 文件场景图没有引用任何模型。"));
         return new VoxDocument(models, instances, [.. layers.Values.OrderBy(layer => layer.Id)],
             [.. materials.OrderBy(material => material.Id)], hasSceneGraph && transitions.Count > 0);
     }
@@ -311,8 +311,8 @@ internal static class VoxDocumentReader
         void Walk(int nodeId, VoxelCoord64 offset, VoxTransform rotation, int layerId, bool hidden,
             string? branchName)
         {
-            if (instances.Count >= MaximumModels * 64) throw new InvalidDataException("VOX 实例数量超过上限。");
-            if (!visiting.Add(nodeId)) throw new InvalidDataException("VOX 场景图存在环。");
+            if (instances.Count >= MaximumModels * 64) throw new InvalidDataException(UiText.Get("VOX 实例数量超过上限。"));
+            if (!visiting.Add(nodeId)) throw new InvalidDataException(UiText.Get("VOX 场景图存在环。"));
             try
             {
                 if (transitions.TryGetValue(nodeId, out var transition))
@@ -445,7 +445,7 @@ internal static class VoxDocumentReader
         var nodeId = reader.ReadInt32();
         ReadDictionary(reader, contentEnd);
         var count = reader.ReadInt32();
-        if (count is < 0 or > ushort.MaxValue) throw new InvalidDataException("VOX 组节点子项数量无效。");
+        if (count is < 0 or > ushort.MaxValue) throw new InvalidDataException(UiText.Get("VOX 组节点子项数量无效。"));
         var children = new List<int>(count);
         for (var index = 0; index < count; index++) children.Add(reader.ReadInt32());
         nodes[nodeId] = new GroupNode(children);
@@ -456,7 +456,7 @@ internal static class VoxDocumentReader
         var nodeId = reader.ReadInt32();
         ReadDictionary(reader, contentEnd);
         var count = reader.ReadInt32();
-        if (count is < 0 or > ushort.MaxValue) throw new InvalidDataException("VOX 形状节点模型数量无效。");
+        if (count is < 0 or > ushort.MaxValue) throw new InvalidDataException(UiText.Get("VOX 形状节点模型数量无效。"));
         var models = new List<int>(count);
         for (var index = 0; index < count; index++)
         {
@@ -471,17 +471,17 @@ internal static class VoxDocumentReader
     private static Dictionary<string, byte[]> ReadDictionary(BinaryReader reader, long contentEnd)
     {
         var count = reader.ReadInt32();
-        if (count is < 0 or > 256) throw new InvalidDataException("VOX 字典条目数量无效。");
+        if (count is < 0 or > 256) throw new InvalidDataException(UiText.Get("VOX 字典条目数量无效。"));
         var result = new Dictionary<string, byte[]>(count, StringComparer.Ordinal);
         for (var index = 0; index < count; index++)
         {
             var keyLength = reader.ReadInt32();
             if (keyLength is < 0 or > 256 || reader.BaseStream.Position + keyLength > contentEnd)
-                throw new InvalidDataException("VOX 字典键长度无效。");
+                throw new InvalidDataException(UiText.Get("VOX 字典键长度无效。"));
             var key = Encoding.UTF8.GetString(reader.ReadBytes(keyLength));
             var valueLength = reader.ReadInt32();
             if (valueLength is < 0 or > 4096 || reader.BaseStream.Position + valueLength > contentEnd)
-                throw new InvalidDataException("VOX 字典值长度无效。");
+                throw new InvalidDataException(UiText.Get("VOX 字典值长度无效。"));
             result[key] = reader.ReadBytes(valueLength);
         }
 

@@ -99,14 +99,14 @@ internal static class ProjectAssetOperations
     {
         folder = NormalizeFolder(folder);
         var directory = Resolve(project, folder);
-        if (directory is null) return AssetOperationResult.Failed("资产目录无效");
-        if (!Directory.Exists(directory)) return AssetOperationResult.Failed($"资产目录不存在：{folder}");
+        if (directory is null) return AssetOperationResult.Failed(UiText.Get("资产目录无效"));
+        if (!Directory.Exists(directory)) return AssetOperationResult.Failed(UiText.Format($"资产目录不存在：{folder}"));
         var extension = ExtensionOf(kind);
-        if (extension is null) return AssetOperationResult.Failed($"不支持的资产类型：{kind}");
+        if (extension is null) return AssetOperationResult.Failed(UiText.Format($"不支持的资产类型：{kind}"));
         var baseName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         if (baseName is not null && (!IsValidName(baseName) ||
                                      baseName.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
-            return AssetOperationResult.Failed("文件名无效：不能为空、不能含路径分隔符或非法字符，也不要带扩展名");
+            return AssetOperationResult.Failed(UiText.Get("文件名无效：不能为空、不能含路径分隔符或非法字符，也不要带扩展名"));
         string relative;
         try
         {
@@ -116,23 +116,23 @@ internal static class ProjectAssetOperations
         }
         catch (InvalidOperationException exception)
         {
-            return AssetOperationResult.Failed($"创建{KindLabelOf(kind)}失败：{exception.Message}");
+            return AssetOperationResult.Failed(UiText.Format($"创建{KindLabelOf(kind)}失败：{exception.Message}"));
         }
         if (File.Exists(Resolve(project, relative)) || Directory.Exists(Resolve(project, relative)))
-            return AssetOperationResult.Failed($"同名文件已存在：{relative}");
+            return AssetOperationResult.Failed(UiText.Format($"同名文件已存在：{relative}"));
         var absolute = Resolve(project, relative)!;
         try
         {
             var write = PrepareWrite(kind);
             write?.Invoke(absolute, Path.GetFileNameWithoutExtension(absolute), project);
             AssetMetaStore.EnsureMeta(absolute);
-            return AssetOperationResult.Ok(relative, $"已创建{KindLabelOf(kind)}：{relative}");
+            return AssetOperationResult.Ok(relative, UiText.Format($"已创建{KindLabelOf(kind)}：{relative}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                               or InvalidOperationException or InvalidDataException
                                               or System.Text.Json.JsonException or ArgumentException)
         {
-            return AssetOperationResult.Failed($"创建{KindLabelOf(kind)}失败：{exception.Message}");
+            return AssetOperationResult.Failed(UiText.Format($"创建{KindLabelOf(kind)}失败：{exception.Message}"));
         }
     }
 
@@ -144,19 +144,19 @@ internal static class ProjectAssetOperations
     internal static AssetOperationResult CreateFolder(ProjectHandle project, string folder, string name)
     {
         var trimmed = name.Trim();
-        if (!IsValidName(trimmed)) return AssetOperationResult.Failed("文件夹名称无效");
+        if (!IsValidName(trimmed)) return AssetOperationResult.Failed(UiText.Get("文件夹名称无效"));
         var relative = Combine(NormalizeFolder(folder), trimmed);
         var path = Resolve(project, relative);
-        if (path is null) return AssetOperationResult.Failed("文件夹路径无效");
-        if (Directory.Exists(path) || File.Exists(path)) return AssetOperationResult.Failed("文件夹已存在或路径无效");
+        if (path is null) return AssetOperationResult.Failed(UiText.Get("文件夹路径无效"));
+        if (Directory.Exists(path) || File.Exists(path)) return AssetOperationResult.Failed(UiText.Get("文件夹已存在或路径无效"));
         try
         {
             FileEditHistory.CreateDirectory(path);
-            return AssetOperationResult.Ok(relative, $"已创建文件夹：{relative}");
+            return AssetOperationResult.Ok(relative, UiText.Format($"已创建文件夹：{relative}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return AssetOperationResult.Failed($"创建文件夹失败：{exception.Message}");
+            return AssetOperationResult.Failed(UiText.Format($"创建文件夹失败：{exception.Message}"));
         }
     }
 
@@ -170,29 +170,29 @@ internal static class ProjectAssetOperations
         relativePath = relativePath.Replace('\\', '/').Trim('/');
         var extension = SplitName(Path.GetFileName(relativePath)).Extension;
         var trimmed = name.Trim();
-        if (trimmed.Length == 0) return AssetOperationResult.Failed("重命名失败：名称不能为空");
+        if (trimmed.Length == 0) return AssetOperationResult.Failed(UiText.Get("重命名失败：名称不能为空"));
         if (extension.Length > 0 && trimmed.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
             trimmed = trimmed[..^extension.Length];
         var newName = trimmed + extension;
-        if (!IsValidName(newName)) return AssetOperationResult.Failed("重命名失败：文件名无效");
+        if (!IsValidName(newName)) return AssetOperationResult.Failed(UiText.Get("重命名失败：文件名无效"));
         var newRelative = Combine(Path.GetDirectoryName(relativePath), newName);
         if (string.Equals(newRelative, relativePath, StringComparison.OrdinalIgnoreCase))
-            return AssetOperationResult.Ok(relativePath, $"名称未变化：{newName}");
+            return AssetOperationResult.Ok(relativePath, UiText.Format($"名称未变化：{newName}"));
         var oldPath = Resolve(project, relativePath);
         var newPath = Resolve(project, newRelative);
         if (oldPath is null || newPath is null || !File.Exists(oldPath))
-            return AssetOperationResult.Failed("重命名失败：文件不存在或路径无效");
+            return AssetOperationResult.Failed(UiText.Get("重命名失败：文件不存在或路径无效"));
         if (File.Exists(newPath) || Directory.Exists(newPath))
-            return AssetOperationResult.Failed("重命名失败：目标名称已存在");
+            return AssetOperationResult.Failed(UiText.Get("重命名失败：目标名称已存在"));
         try
         {
             FileEditHistory.Move(oldPath, newPath);
             AssetMetaStore.MoveMeta(oldPath, newPath);
-            return AssetOperationResult.Ok(newRelative, $"已重命名文件：{Path.GetFileName(relativePath)} → {newName}");
+            return AssetOperationResult.Ok(newRelative, UiText.Format($"已重命名文件：{Path.GetFileName(relativePath)} → {newName}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return AssetOperationResult.Failed($"重命名失败：{exception.Message}");
+            return AssetOperationResult.Failed(UiText.Format($"重命名失败：{exception.Message}"));
         }
     }
 
@@ -226,23 +226,23 @@ internal static class ProjectAssetOperations
         relativePath = relativePath.Replace('\\', '/').Trim('/');
         var newRelative = Combine(NormalizeFolder(targetFolder), Path.GetFileName(relativePath));
         if (string.Equals(newRelative, relativePath, StringComparison.OrdinalIgnoreCase))
-            return AssetOperationResult.Ok(relativePath, "资产已在该目录，无需移动");
+            return AssetOperationResult.Ok(relativePath, UiText.Get("资产已在该目录，无需移动"));
         var oldPath = Resolve(project, relativePath);
         var newPath = Resolve(project, newRelative);
         if (oldPath is null || newPath is null || !File.Exists(oldPath))
-            return AssetOperationResult.Failed("移动失败：文件不存在或路径无效");
+            return AssetOperationResult.Failed(UiText.Get("移动失败：文件不存在或路径无效"));
         if (File.Exists(newPath) || Directory.Exists(newPath))
-            return AssetOperationResult.Failed("移动失败：目标位置已存在同名文件");
+            return AssetOperationResult.Failed(UiText.Get("移动失败：目标位置已存在同名文件"));
         try
         {
             FileEditHistory.CreateDirectory(Path.GetDirectoryName(newPath)!);
             FileEditHistory.Move(oldPath, newPath);
             AssetMetaStore.MoveMeta(oldPath, newPath);
-            return AssetOperationResult.Ok(newRelative, $"已移动：{relativePath} → {newRelative}");
+            return AssetOperationResult.Ok(newRelative, UiText.Format($"已移动：{relativePath} → {newRelative}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return AssetOperationResult.Failed($"移动失败：{exception.Message}");
+            return AssetOperationResult.Failed(UiText.Format($"移动失败：{exception.Message}"));
         }
     }
 
@@ -258,21 +258,21 @@ internal static class ProjectAssetOperations
     {
         relativePath = relativePath.Replace('\\', '/').Trim('/');
         var source = Resolve(project, relativePath);
-        if (source is null || !File.Exists(source)) return AssetOperationResult.Failed("复制失败：文件不存在或路径无效");
+        if (source is null || !File.Exists(source)) return AssetOperationResult.Failed(UiText.Get("复制失败：文件不存在或路径无效"));
         var targetFolder = string.IsNullOrWhiteSpace(folder)
             ? Path.GetDirectoryName(relativePath)?.Replace('\\', '/') ?? string.Empty
             : NormalizeFolder(folder);
         var directory = Resolve(project, targetFolder);
-        if (directory is null || !Directory.Exists(directory)) return AssetOperationResult.Failed("复制失败：目标目录不存在");
+        if (directory is null || !Directory.Exists(directory)) return AssetOperationResult.Failed(UiText.Get("复制失败：目标目录不存在"));
         var (baseName, extension) = SplitName(Path.GetFileName(relativePath));
         string relative;
         try
         {
-            relative = UniqueRelativePath(project, targetFolder, baseName + " 副本", extension);
+            relative = UniqueRelativePath(project, targetFolder, baseName + UiText.Get(" 副本"), extension);
         }
         catch (InvalidOperationException exception)
         {
-            return AssetOperationResult.Failed($"复制失败：{exception.Message}");
+            return AssetOperationResult.Failed(UiText.Format($"复制失败：{exception.Message}"));
         }
 
         var target = Resolve(project, relative)!;
@@ -280,11 +280,11 @@ internal static class ProjectAssetOperations
         {
             File.Copy(source, target, overwrite: false);
             AssetMetaStore.EnsureMeta(target);
-            return AssetOperationResult.Ok(relative, $"已创建副本：{relative}");
+            return AssetOperationResult.Ok(relative, UiText.Format($"已创建副本：{relative}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return AssetOperationResult.Failed($"复制失败：{exception.Message}");
+            return AssetOperationResult.Failed(UiText.Format($"复制失败：{exception.Message}"));
         }
     }
 
@@ -292,16 +292,16 @@ internal static class ProjectAssetOperations
     {
         relativePath = relativePath.Replace('\\', '/').Trim('/');
         var path = Resolve(project, relativePath);
-        if (path is null || !File.Exists(path)) return AssetOperationResult.Failed("删除失败：文件不存在或路径无效");
+        if (path is null || !File.Exists(path)) return AssetOperationResult.Failed(UiText.Get("删除失败：文件不存在或路径无效"));
         try
         {
             FileEditHistory.Delete(path);
             AssetMetaStore.DeleteMeta(path);
-            return AssetOperationResult.Ok(relativePath, $"已删除文件：{Path.GetFileName(relativePath)}");
+            return AssetOperationResult.Ok(relativePath, UiText.Format($"已删除文件：{Path.GetFileName(relativePath)}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return AssetOperationResult.Failed($"删除失败：{exception.Message}");
+            return AssetOperationResult.Failed(UiText.Format($"删除失败：{exception.Message}"));
         }
     }
 
@@ -341,17 +341,17 @@ internal static class ProjectAssetOperations
     /// <summary>资产类型的默认名称</summary>
     private static string DefaultBaseName(string kind) => kind switch
     {
-        KindVoxel => "新体素数据",
-        KindScene => "新场景",
-        KindPalette => "新调色盘",
-        KindMaterial => "新材质",
-        KindRenderPreset => "新渲染预设",
-        KindAnimationClip => "新动画片段",
-        KindTimeline => "新时间轴",
-        KindDocument => "新文本文件",
-        KindMarkdown => "新文档",
-        KindGeneratorJavaScript or KindGeneratorLua => "生成器",
-        _ => "新资产",
+        KindVoxel => UiText.Get("新体素数据"),
+        KindScene => UiText.Get("新场景"),
+        KindPalette => UiText.Get("新调色盘"),
+        KindMaterial => UiText.Get("新材质"),
+        KindRenderPreset => UiText.Get("新渲染预设"),
+        KindAnimationClip => UiText.Get("新动画片段"),
+        KindTimeline => UiText.Get("新时间轴"),
+        KindDocument => UiText.Get("新文本文件"),
+        KindMarkdown => UiText.Get("新文档"),
+        KindGeneratorJavaScript or KindGeneratorLua => UiText.Get("生成器"),
+        _ => UiText.Get("新资产"),
     };
 
     /// <summary>资产类型的扩展名</summary>
@@ -373,17 +373,17 @@ internal static class ProjectAssetOperations
     /// <summary>资产类型的中文名，用于提示与命令说明</summary>
     internal static string KindLabelOf(string kind) => kind switch
     {
-        KindVoxel => "体素数据",
-        KindScene => "场景",
-        KindPalette => "调色盘",
-        KindMaterial => "材质",
-        KindRenderPreset => "渲染预设",
-        KindAnimationClip => "动画片段",
-        KindTimeline => "时间轴",
-        KindDocument => "文本文件",
-        KindMarkdown => "Markdown 文档",
-        KindGeneratorJavaScript => "JavaScript 生成器",
-        KindGeneratorLua => "Lua 生成器",
+        KindVoxel => UiText.Get("体素数据"),
+        KindScene => UiText.Get("场景"),
+        KindPalette => UiText.Get("调色盘"),
+        KindMaterial => UiText.Get("材质"),
+        KindRenderPreset => UiText.Get("渲染预设"),
+        KindAnimationClip => UiText.Get("动画片段"),
+        KindTimeline => UiText.Get("时间轴"),
+        KindDocument => UiText.Get("文本文件"),
+        KindMarkdown => UiText.Get("Markdown 文档"),
+        KindGeneratorJavaScript => UiText.Get("JavaScript 生成器"),
+        KindGeneratorLua => UiText.Get("Lua 生成器"),
         _ => "资产",
     };
 
@@ -398,7 +398,7 @@ internal static class ProjectAssetOperations
             var absolute = Resolve(project, relative);
             if (absolute is not null && !File.Exists(absolute) && !Directory.Exists(absolute)) return relative;
             index++;
-            if (index > 9999) throw new InvalidOperationException("同名资产过多，无法自动命名");
+            if (index > 9999) throw new InvalidOperationException(UiText.Get("同名资产过多，无法自动命名"));
         }
     }
 

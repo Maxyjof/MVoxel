@@ -32,7 +32,7 @@ internal static class Program
         {
             if (editorDirectoryIndex + 1 >= args.Length || string.IsNullOrWhiteSpace(args[editorDirectoryIndex + 1]))
             {
-                Console.Error.WriteLine("错误：--editor-directory 需要指定 MVoxel.exe 所在目录");
+                Console.Error.WriteLine(UiText.Get("错误：--editor-directory 需要指定 MVoxel.exe 所在目录"));
                 return 1;
             }
             try
@@ -41,7 +41,7 @@ internal static class Program
             }
             catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
             {
-                Console.Error.WriteLine($"错误：编辑器目录无效：{exception.Message}");
+                Console.Error.WriteLine(UiText.Format($"错误：编辑器目录无效：{exception.Message}"));
                 return 1;
             }
             args = args.Where((_, index) => index != editorDirectoryIndex && index != editorDirectoryIndex + 1).ToArray();
@@ -64,7 +64,7 @@ internal static class Program
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"错误：{exception.Message}");
+            Console.Error.WriteLine(UiText.Format($"错误：{exception.Message}"));
             return 1;
         }
     }
@@ -76,61 +76,61 @@ internal static class Program
     {
         Console.WriteLine("MVoxel CLI");
         Console.WriteLine("  --mcp");
-        Console.WriteLine("      启动 MCP stdio 服务");
-        Console.WriteLine("  --editor-directory <MVoxel.exe 所在目录>");
-        Console.WriteLine("      CLI 与编辑器分目录部署时显式指定控制端点位置，可与 --mcp 或编辑器命令组合");
-        Console.WriteLine("  --project-info <项目目录>");
-        Console.WriteLine("      输出项目摘要");
-        Console.WriteLine("  --scene-info <场景文件>");
-        Console.WriteLine("      输出场景对象和组件摘要");
-        Console.WriteLine("  --list-scenes <项目目录>");
-        Console.WriteLine("      列出项目 Assets 中的场景文件");
-        Console.WriteLine("  --validate-project <项目目录>");
-        Console.WriteLine("      校验项目清单和场景文件");
-        Console.WriteLine("  --create-project <项目目录> [项目名称] [模板 ID]");
-        Console.WriteLine("      创建项目并生成指定示例模板");
+        Console.WriteLine(UiText.Get("      启动 MCP stdio 服务"));
+        Console.WriteLine(UiText.Get("  --editor-directory <MVoxel.exe 所在目录>"));
+        Console.WriteLine(UiText.Get("      CLI 与编辑器分目录部署时显式指定控制端点位置，可与 --mcp 或编辑器命令组合"));
+        Console.WriteLine(UiText.Get("  --project-info <项目目录>"));
+        Console.WriteLine(UiText.Get("      输出项目摘要"));
+        Console.WriteLine(UiText.Get("  --scene-info <场景文件>"));
+        Console.WriteLine(UiText.Get("      输出场景对象和组件摘要"));
+        Console.WriteLine(UiText.Get("  --list-scenes <项目目录>"));
+        Console.WriteLine(UiText.Get("      列出项目 Assets 中的场景文件"));
+        Console.WriteLine(UiText.Get("  --validate-project <项目目录>"));
+        Console.WriteLine(UiText.Get("      校验项目清单和场景文件"));
+        Console.WriteLine(UiText.Get("  --create-project <项目目录> [项目名称] [模板 ID]"));
+        Console.WriteLine(UiText.Get("      创建项目并生成指定示例模板"));
         Console.WriteLine("  --list-templates");
-        Console.WriteLine("      列出可用项目模板");
-        Console.WriteLine("  --import-mesh <网格文件> <输出.mvmodel> [分辨率] [shell] [RRGGBB]");
-        Console.WriteLine("      把 obj/stl/glb/gltf 网格体素化为世界文件，默认实体填充、分辨率 64");
-        Console.WriteLine("  --export-vox <世界文件> <输出.vox>");
-        Console.WriteLine("      把 .mvmodel/.mvworld 体素世界导出为 MagicaVoxel .vox 交换文件");
-        Console.WriteLine("  --mc-bench <存档目录> <最小区块X> <最小区块Z> <最大区块X> <最大区块Z> [次数]");
-        Console.WriteLine("      Minecraft 导入选区分段性能基准");
-        Console.WriteLine("  --list-plugins <项目目录>");
-        Console.WriteLine("      输出已安装插件和项目启用状态");
-        Console.WriteLine("  --plugin-diagnostics <项目目录>");
-        Console.WriteLine("      诊断项目插件是否已安装");
-        Console.WriteLine("  --enable-plugin <项目目录> <插件 ID>");
-        Console.WriteLine("      在项目中启用插件");
-        Console.WriteLine("  --disable-plugin <项目目录> <插件 ID>");
-        Console.WriteLine("      在项目中禁用插件");
+        Console.WriteLine(UiText.Get("      列出可用项目模板"));
+        Console.WriteLine(UiText.Get("  --import-mesh <网格文件> <输出.mvmodel> [分辨率] [shell] [RRGGBB]"));
+        Console.WriteLine(UiText.Get("      把 obj/stl/glb/gltf 网格体素化为世界文件，默认实体填充、分辨率 64"));
+        Console.WriteLine(UiText.Get("  --export-vox <世界文件> <输出.vox>"));
+        Console.WriteLine(UiText.Get("      把 .mvmodel/.mvworld 体素世界导出为 MagicaVoxel .vox 交换文件"));
+        Console.WriteLine(UiText.Get("  --mc-bench <存档目录> <最小区块X> <最小区块Z> <最大区块X> <最大区块Z> [次数]"));
+        Console.WriteLine(UiText.Get("      Minecraft 导入选区分段性能基准"));
+        Console.WriteLine(UiText.Get("  --list-plugins <项目目录>"));
+        Console.WriteLine(UiText.Get("      输出已安装插件和项目启用状态"));
+        Console.WriteLine(UiText.Get("  --plugin-diagnostics <项目目录>"));
+        Console.WriteLine(UiText.Get("      诊断项目插件是否已安装"));
+        Console.WriteLine(UiText.Get("  --enable-plugin <项目目录> <插件 ID>"));
+        Console.WriteLine(UiText.Get("      在项目中启用插件"));
+        Console.WriteLine(UiText.Get("  --disable-plugin <项目目录> <插件 ID>"));
+        Console.WriteLine(UiText.Get("      在项目中禁用插件"));
         Console.WriteLine("  --editor-status");
-        Console.WriteLine("      输出运行中编辑器状态");
+        Console.WriteLine(UiText.Get("      输出运行中编辑器状态"));
         Console.WriteLine("  --validate-editor-scene");
-        Console.WriteLine("      校验运行中编辑器当前场景");
-        Console.WriteLine("  --open-project <项目目录>");
-        Console.WriteLine("      请求运行中的编辑器打开项目");
+        Console.WriteLine(UiText.Get("      校验运行中编辑器当前场景"));
+        Console.WriteLine(UiText.Get("  --open-project <项目目录>"));
+        Console.WriteLine(UiText.Get("      请求运行中的编辑器打开项目"));
         Console.WriteLine("  --save-editor-project");
-        Console.WriteLine("      请求运行中的编辑器保存当前项目");
+        Console.WriteLine(UiText.Get("      请求运行中的编辑器保存当前项目"));
         Console.WriteLine("  --close-editor-project [--discard]");
-        Console.WriteLine("      请求运行中的编辑器关闭当前项目；有未保存修改时需显式丢弃");
-        Console.WriteLine("  --install-plugin <插件目录或 .mvplugin 包>");
-        Console.WriteLine("      安装编辑器级 JavaScript/Lua 插件，分发包安装前逐文件校验 sha256");
-        Console.WriteLine("  --pack-plugin <插件目录> <输出 .mvplugin>");
-        Console.WriteLine("      把插件目录打包为带校验清单的 .mvplugin 分发包");
+        Console.WriteLine(UiText.Get("      请求运行中的编辑器关闭当前项目；有未保存修改时需显式丢弃"));
+        Console.WriteLine(UiText.Get("  --install-plugin <插件目录或 .mvplugin 包>"));
+        Console.WriteLine(UiText.Get("      安装编辑器级 JavaScript/Lua 插件，分发包安装前逐文件校验 sha256"));
+        Console.WriteLine(UiText.Get("  --pack-plugin <插件目录> <输出 .mvplugin>"));
+        Console.WriteLine(UiText.Get("      把插件目录打包为带校验清单的 .mvplugin 分发包"));
         Console.WriteLine("  --reload-plugins");
-        Console.WriteLine("      请求运行中的编辑器重载插件");
-        Console.WriteLine("  --set-plugin-enabled <插件 ID> <true|false>");
-        Console.WriteLine("      修改运行中项目的插件启停状态");
-        Console.WriteLine("  --invoke-automation <自动化 ID> [JSON 参数]");
-        Console.WriteLine("      调用运行中插件的自动化入口");
-        Console.WriteLine("  --invoke-command <命令 ID> [JSON 参数]");
-        Console.WriteLine("      调用运行中插件的编辑器命令");
-        Console.WriteLine("  --editor-commands [分类]");
-        Console.WriteLine("      列出编辑器里全部可由 MCP 调用的命令与参数");
-        Console.WriteLine("  --editor-exec <命令编号> [JSON 参数]");
-        Console.WriteLine("      执行一条编辑器命令，等同在界面里做同样的操作");
+        Console.WriteLine(UiText.Get("      请求运行中的编辑器重载插件"));
+        Console.WriteLine(UiText.Get("  --set-plugin-enabled <插件 ID> <true|false>"));
+        Console.WriteLine(UiText.Get("      修改运行中项目的插件启停状态"));
+        Console.WriteLine(UiText.Get("  --invoke-automation <自动化 ID> [JSON 参数]"));
+        Console.WriteLine(UiText.Get("      调用运行中插件的自动化入口"));
+        Console.WriteLine(UiText.Get("  --invoke-command <命令 ID> [JSON 参数]"));
+        Console.WriteLine(UiText.Get("      调用运行中插件的编辑器命令"));
+        Console.WriteLine(UiText.Get("  --editor-commands [分类]"));
+        Console.WriteLine(UiText.Get("      列出编辑器里全部可由 MCP 调用的命令与参数"));
+        Console.WriteLine(UiText.Get("  --editor-exec <命令编号> [JSON 参数]"));
+        Console.WriteLine(UiText.Get("      执行一条编辑器命令，等同在界面里做同样的操作"));
     }
 
     /// <summary>
@@ -145,9 +145,9 @@ internal static class Program
             case "--project-info" when args.Length == 2:
             {
                 var project = ProjectLayout.Open(args[1]);
-                Console.WriteLine($"项目：{project.Manifest.Name}");
-                Console.WriteLine($"路径：{project.RootPath}");
-                Console.WriteLine($"引擎版本：{project.Manifest.EngineVersion}");
+                Console.WriteLine(UiText.Format($"项目：{project.Manifest.Name}"));
+                Console.WriteLine(UiText.Format($"路径：{project.RootPath}"));
+                Console.WriteLine(UiText.Format($"引擎版本：{project.Manifest.EngineVersion}"));
                 return 0;
             }
             case "--scene-info" when args.Length == 2:
@@ -198,14 +198,14 @@ internal static class Program
                     {
                         if (exportBindings.TryGetValue(binding.Slot, out var previous) &&
                             !string.Equals(previous, binding.MaterialAsset, StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidOperationException($"材质槽 {binding.Slot} 在不同对象中绑定了不同材质，无法无损导出为 VOX");
+                            throw new InvalidOperationException(UiText.Format($"材质槽 {binding.Slot} 在不同对象中绑定了不同材质，无法无损导出为 VOX"));
                         exportBindings[binding.Slot] = binding.MaterialAsset;
                     }
                     var placement = sceneObject.Transform.Grid.Position;
                     parts.Add(new VoxFormat.VoxScenePart(sceneObject.Name, LargeWorldFormat.Read(worldPath), placement));
                 }
 
-                if (parts.Count == 0) throw new InvalidOperationException("场景里没有可导出的体素模型对象");
+                if (parts.Count == 0) throw new InvalidOperationException(UiText.Get("场景里没有可导出的体素模型对象"));
                 var materials = exportBindings.Select(binding =>
                 {
                     var assetPath = Path.Combine(project.AssetsPath, binding.Value.Replace('/', Path.DirectorySeparatorChar));
@@ -215,41 +215,41 @@ internal static class Program
                         asset.AbsorptionStep ?? -1F, asset.EmissiveScale ?? -1F);
                 }).ToList();
                 VoxFormat.WriteScene(args[2], parts, materials);
-                Console.WriteLine($"已导出场景 .vox：{args[2]}");
-                Console.WriteLine($"对象 {parts.Count} 个，体素 {parts.Sum(part => part.World.OccupiedVoxelCount):N0}，" +
-                                  $"材质 {materials.Count} 个" +
-                                  (skipped > 0 ? $"，跳过 {skipped} 个非网格变换对象" : ""));
+                Console.WriteLine(UiText.Format($"已导出场景 .vox：{args[2]}"));
+                Console.WriteLine(UiText.Format($"对象 {parts.Count} 个，体素 {parts.Sum(part => part.World.OccupiedVoxelCount):N0}，") +
+                                  UiText.Format($"材质 {materials.Count} 个") +
+                                  (skipped > 0 ? UiText.Format($"，跳过 {skipped} 个非网格变换对象") : ""));
                 return 0;
             }
             case "--create-vox-project" when args.Length is 2 or 3:
             {
                 var voxPath = Path.GetFullPath(args[1]);
-                if (!File.Exists(voxPath)) throw new FileNotFoundException("找不到 .vox 文件", voxPath);
+                if (!File.Exists(voxPath)) throw new FileNotFoundException(UiText.Get("找不到 .vox 文件"), voxPath);
                 var root = Path.GetFullPath(args.Length == 3
                     ? args[2]
                     : MVoxel.Editor.Settings.SettingsStore.LoadEditor().ProjectRootPath);
                 var baseName = Path.GetFileNameWithoutExtension(voxPath).Trim();
-                if (baseName.Length == 0) baseName = "导入模型";
+                if (baseName.Length == 0) baseName = UiText.Get("导入模型");
                 var name = baseName;
                 for (var suffix = 2; Directory.Exists(Path.Combine(root, name)); suffix++)
                     name = $"{baseName} {suffix}";
                 var project = ProjectLayout.Create(Path.Combine(root, name), name);
                 var voxels = ProjectTemplateCatalog.PopulateFromVox(project, voxPath);
-                Console.WriteLine($"已从 .vox 创建项目：{project.Manifest.Name}");
-                Console.WriteLine($"路径：{project.RootPath}");
-                Console.WriteLine($"体素：{voxels:N0}");
+                Console.WriteLine(UiText.Format($"已从 .vox 创建项目：{project.Manifest.Name}"));
+                Console.WriteLine(UiText.Format($"路径：{project.RootPath}"));
+                Console.WriteLine(UiText.Format($"体素：{voxels:N0}"));
                 return 0;
             }
             case "--create-project" when args.Length is 2 or 3 or 4:
             {
                 var templateId = ProjectTemplateId.Empty;
                 if (args.Length == 4 && !Enum.TryParse(args[3], true, out templateId))
-                    throw new ArgumentException($"未知项目模板：{args[3]}");
+                    throw new ArgumentException(UiText.Format($"未知项目模板：{args[3]}"));
                 var project = ProjectLayout.Create(args[1], args.Length == 3 ? args[2] : null);
                 ProjectTemplateCatalog.Populate(project, templateId);
-                Console.WriteLine($"已创建项目：{project.Manifest.Name}");
-                Console.WriteLine($"模板：{ProjectTemplateCatalog.Get(templateId).Name}");
-                Console.WriteLine($"路径：{project.RootPath}");
+                Console.WriteLine(UiText.Format($"已创建项目：{project.Manifest.Name}"));
+                Console.WriteLine(UiText.Format($"模板：{ProjectTemplateCatalog.Get(templateId).Name}"));
+                Console.WriteLine(UiText.Format($"路径：{project.RootPath}"));
                 return 0;
             }
             case "--list-templates" when args.Length == 1:
@@ -268,15 +268,15 @@ internal static class Program
                     color = new Rgba32(cr, cg, cb);
                 var world = MeshImport.Import(args[1], color, resolution, fill);
                 LargeWorldFormat.Write(args[2], world);
-                Console.WriteLine($"已体素化 {Path.GetFileName(args[1])}：{world.OccupiedVoxelCount:N0} 体素，" +
-                                  $"分辨率 {resolution}，{(fill ? "实体" : "表面壳")}");
+                Console.WriteLine(UiText.Format($"已体素化 {Path.GetFileName(args[1])}：{world.OccupiedVoxelCount:N0} 体素，") +
+                                  UiText.Format($"分辨率 {resolution}，{(fill ? UiText.Get("实体") : UiText.Get("表面壳"))}"));
                 return 0;
             }
             case "--export-vox" when args.Length == 3:
             {
                 var world = LargeWorldFormat.Read(args[1]);
                 VoxFormat.Write(args[2], world);
-                Console.WriteLine($"已导出 .vox：{args[2]}（{world.OccupiedVoxelCount:N0} 体素）");
+                Console.WriteLine(UiText.Format($"已导出 .vox：{args[2]}（{world.OccupiedVoxelCount:N0} 体素）"));
                 return 0;
             }
             case "--list-plugins" when args.Length == 2:
@@ -284,23 +284,23 @@ internal static class Program
                 var project = ProjectLayout.Open(args[1]);
                 var enabled = PluginManager.ListEnabled(project).ToHashSet(StringComparer.Ordinal);
                 foreach (var package in PluginManager.ListInstalled())
-                    Console.WriteLine($"{(enabled.Contains(package.Id) ? "[启用]" : "[停用]")} {package.Id} {package.Version}");
+                    Console.WriteLine($"{(enabled.Contains(package.Id) ? UiText.Get("[启用]") : UiText.Get("[停用]"))} {package.Id} {package.Version}");
                 return 0;
             }
             case "--plugin-diagnostics" when args.Length == 2:
             {
                 var project = ProjectLayout.Open(args[1]);
                 foreach (var diagnostic in PluginManager.Diagnose(project))
-                    Console.WriteLine($"{(diagnostic.Installed ? "[已安装]" : "[缺失]")} {diagnostic.PluginId} {diagnostic.Version ?? string.Empty} {diagnostic.Status}");
+                    Console.WriteLine($"{(diagnostic.Installed ? UiText.Get("[已安装]") : UiText.Get("[缺失]"))} {diagnostic.PluginId} {diagnostic.Version ?? string.Empty} {diagnostic.Status}");
                 return 0;
             }
             case "--enable-plugin" when args.Length == 3:
                 PluginManager.Enable(ProjectLayout.Open(args[1]), args[2]);
-                Console.WriteLine($"已启用插件：{args[2]}");
+                Console.WriteLine(UiText.Format($"已启用插件：{args[2]}"));
                 return 0;
             case "--disable-plugin" when args.Length == 3:
                 PluginManager.Disable(ProjectLayout.Open(args[1]), args[2]);
-                Console.WriteLine($"已禁用插件：{args[2]}");
+                Console.WriteLine(UiText.Format($"已禁用插件：{args[2]}"));
                 return 0;
             case "--editor-status" when args.Length == 1:
             {
@@ -347,13 +347,13 @@ internal static class Program
                 var package = args[1].EndsWith(".mvplugin", StringComparison.OrdinalIgnoreCase)
                     ? PluginManager.InstallFromPackage(args[1])
                     : PluginManager.InstallFromDirectory(args[1]);
-                Console.WriteLine($"已安装插件：{package.Id} {package.Version}");
+                Console.WriteLine(UiText.Format($"已安装插件：{package.Id} {package.Version}"));
                 return 0;
             }
             case "--pack-plugin" when args.Length == 3:
             {
                 var output = PluginManager.PackPlugin(args[1], args[2]);
-                Console.WriteLine($"已打包分发包：{output}");
+                Console.WriteLine(UiText.Format($"已打包分发包：{output}"));
                 return 0;
             }
             case "--reload-plugins" when args.Length == 1:
@@ -403,7 +403,7 @@ internal static class Program
                 var result = McWorldImporter.ConvertRange(info,
                     long.Parse(args[2]), long.Parse(args[3]), long.Parse(args[4]), long.Parse(args[5]));
                 LargeWorldFormat.Write(args[6], result.Terrain);
-                Console.WriteLine($"已写出 {result.Terrain.OccupiedVoxelCount:N0} 体素到 {args[6]}");
+                Console.WriteLine(UiText.Format($"已写出 {result.Terrain.OccupiedVoxelCount:N0} 体素到 {args[6]}"));
                 return 0;
             }
             case "--mc-bench" when args.Length is >= 6 and <= 7:
@@ -430,8 +430,8 @@ internal static class Program
         var info = MinecraftSaveScanner.Inspect(savePath, "overworld");
         var width = maxChunkX - minChunkX + 1;
         var depth = maxChunkZ - minChunkZ + 1;
-        Console.WriteLine($"存档：{info.LevelName}  版本：{info.MinecraftVersion}  DataVersion {info.DataVersion}");
-        Console.WriteLine($"选区：{width}×{depth} = {width * depth} 区块，Y {info.MinBlockY}..{info.MaxBlockY}");
+        Console.WriteLine(UiText.Format($"存档：{info.LevelName}  版本：{info.MinecraftVersion}  DataVersion {info.DataVersion}"));
+        Console.WriteLine(UiText.Format($"选区：{width}×{depth} = {width * depth} 区块，Y {info.MinBlockY}..{info.MaxBlockY}"));
         var outputDirectory = Path.Combine(Path.GetTempPath(), "MVoxel", "mc-bench");
         Directory.CreateDirectory(outputDirectory);
         for (var run = 1; run <= runs; run++)
@@ -482,11 +482,11 @@ internal static class Program
             }
 
             var allocatedMb = (GC.GetTotalAllocatedBytes(true) - allocatedBefore) / 1048576.0;
-            Console.WriteLine($"run {run}：转换 {convertMs:F0}ms" +
+            Console.WriteLine(UiText.Format($"run {run}：转换 {convertMs:F0}ms") +
                               string.Concat(result.Timings.Select(timings => $"｜{timings.Name} {timings.Milliseconds:F0}ms")) +
-                              $"｜写模型 {writeMs:F0}ms｜回填树体素 {rebuildMs:F0}ms｜分层归属 {ownershipMs:F0}ms");
-            Console.WriteLine($"　体素 {result.Terrain.OccupiedVoxelCount:N0}，" +
-                              $"树 {result.Layers.Count}，归属 {ownershipTotal:N0}，分配 {allocatedMb:N0} MB");
+                              UiText.Format($"｜写模型 {writeMs:F0}ms｜回填树体素 {rebuildMs:F0}ms｜分层归属 {ownershipMs:F0}ms"));
+            Console.WriteLine(UiText.Format($"　体素 {result.Terrain.OccupiedVoxelCount:N0}，") +
+                              UiText.Format($"树 {result.Layers.Count}，归属 {ownershipTotal:N0}，分配 {allocatedMb:N0} MB"));
         }
 
         return 0;
@@ -549,7 +549,7 @@ internal static class Program
             "ping" => new { },
             "tools/list" => new { tools = ToolDefinitions },
             "tools/call" => CallTool(parameters),
-            _ => throw new McpProtocolException(-32601, $"不支持的 MCP 方法：{method}"),
+            _ => throw new McpProtocolException(-32601, UiText.Format($"不支持的 MCP 方法：{method}")),
         };
     }
 
@@ -598,7 +598,7 @@ internal static class Program
             "editor.reloadPlugins" => CallEditor("editor.reloadPlugins", arguments),
             "editor.installPlugin" => CallEditor("editor.installPlugin", arguments),
             "editor.setPluginEnabled" => CallEditor("editor.setPluginEnabled", arguments),
-            _ => throw new McpProtocolException(-32601, $"未找到 MCP 工具：{name}"),
+            _ => throw new McpProtocolException(-32601, UiText.Format($"未找到 MCP 工具：{name}")),
         };
         return new { content = new[] { new { type = "text", text = JsonSerializer.Serialize(result, JsonOptions) } }, structuredContent = result };
     }
@@ -611,7 +611,7 @@ internal static class Program
         var templateId = ProjectTemplateId.Empty;
         if (arguments.TryGetProperty("templateId", out var template) &&
             !Enum.TryParse(template.GetString(), true, out templateId))
-            throw new ArgumentException($"未知项目模板：{template.GetString()}");
+            throw new ArgumentException(UiText.Format($"未知项目模板：{template.GetString()}"));
         return CreateProjectCore(arguments.GetProperty("path").GetString()!,
             arguments.TryGetProperty("name", out var name) ? name.GetString() : null, templateId);
     }
@@ -707,7 +707,7 @@ internal static class Program
         var project = ProjectLayout.Open(arguments.GetProperty("projectPath").GetString()!, ensureDirectories: false);
         var errors = new List<string>();
         var missingDirectories = Directory.Exists(project.AssetsPath) ? Array.Empty<string>() : ["Assets"];
-        errors.AddRange(missingDirectories.Select(directory => $"缺少资产目录：{directory}"));
+        errors.AddRange(missingDirectories.Select(directory => UiText.Format($"缺少资产目录：{directory}")));
         var scenePaths = Directory.Exists(project.AssetsPath)
             ? Directory.EnumerateFiles(project.AssetsPath, "*.mvox", SearchOption.AllDirectories).ToArray()
             : [];
@@ -772,16 +772,16 @@ internal static class Program
     /// <returns>编辑器返回结果</returns>
     private static object CallEditor(string method, JsonElement arguments)
     {
-        if (!File.Exists(_editorEndpointPath)) throw new InvalidOperationException($"没有发现运行中的 MVoxel 编辑器：{_editorEndpointPath}；分目录部署请使用 --editor-directory 指定 MVoxel.exe 所在目录");
+        if (!File.Exists(_editorEndpointPath)) throw new InvalidOperationException(UiText.Format($"没有发现运行中的 MVoxel 编辑器：{_editorEndpointPath}；分目录部署请使用 --editor-directory 指定 MVoxel.exe 所在目录"));
         var pipeName = File.ReadAllText(_editorEndpointPath).Trim();
-        if (string.IsNullOrWhiteSpace(pipeName)) throw new InvalidDataException("编辑器控制端点为空");
+        if (string.IsNullOrWhiteSpace(pipeName)) throw new InvalidDataException(UiText.Get("编辑器控制端点为空"));
         using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         client.Connect(2000);
         using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
         using var reader = new StreamReader(client, Encoding.UTF8, leaveOpen: true);
         var request = new Dictionary<string, object?> { ["method"] = method, ["arguments"] = arguments };
         writer.WriteLine(JsonSerializer.Serialize(request, JsonOptions));
-        var response = reader.ReadLine() ?? throw new IOException("编辑器控制端点没有返回结果");
+        var response = reader.ReadLine() ?? throw new IOException(UiText.Get("编辑器控制端点没有返回结果"));
         using var document = JsonDocument.Parse(response);
         if (!document.RootElement.TryGetProperty("ok", out var ok) || !ok.GetBoolean())
         {
@@ -789,8 +789,8 @@ internal static class Program
                 ? error.GetString()
                 : null;
             throw new InvalidOperationException(string.IsNullOrWhiteSpace(message)
-                ? "编辑器控制命令失败"
-                : $"编辑器控制命令失败：{message}");
+                ? UiText.Get("编辑器控制命令失败")
+                : UiText.Format($"编辑器控制命令失败：{message}"));
         }
         return document.RootElement.TryGetProperty("result", out var result) ? result.Clone() : new { };
     }
@@ -809,42 +809,42 @@ internal static class Program
 
     private static readonly object[] ToolDefinitions =
     [
-        new { name = "project.create", description = "创建 MVoxel 项目并生成可选示例模板", inputSchema = new { type = "object", properties = new { path = new { type = "string" }, name = new { type = "string" }, templateId = new { type = "string", description = "ProjectTemplateId 枚举值，默认 Empty" } }, required = new[] { "path" } } },
-        new { name = "project.listTemplates", description = "读取可用项目模板", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "project.pluginDiagnostics", description = "诊断项目插件安装状态", inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
-        new { name = "project.listScenes", description = "列出项目 Assets 中的场景文件", inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
-        new { name = "project.validate", description = "校验项目清单并加载检查所有场景", inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
-        new { name = "scene.info", description = "读取场景对象和组件摘要", inputSchema = new { type = "object", properties = new { scenePath = new { type = "string" } }, required = new[] { "scenePath" } } },
-        new { name = "project.info", description = "读取项目摘要", inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
-        new { name = "project.listPlugins", description = "读取编辑器级插件和项目启用状态", inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
-        new { name = "project.enablePlugin", description = "在项目中启用编辑器级插件", inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" }, pluginId = new { type = "string" } }, required = new[] { "projectPath", "pluginId" } } },
-        new { name = "project.disablePlugin", description = "在项目中禁用编辑器级插件", inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" }, pluginId = new { type = "string" } }, required = new[] { "projectPath", "pluginId" } } },
-        new { name = "plugin.install", description = "安装编辑器级 JavaScript 插件", inputSchema = new { type = "object", properties = new { sourceDirectory = new { type = "string" } }, required = new[] { "sourceDirectory" } } },
-        new { name = "editor.status", description = "读取运行中编辑器状态和插件自动化入口", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "scene.validate", description = "校验运行中编辑器当前打开的场景结构", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "editor.saveProject", description = "请求运行中的编辑器保存当前项目", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "editor.closeProject", description = "请求关闭当前项目：save=true 先保存后关闭，discard=true 丢弃修改直接关闭，都不传且有未保存修改时弹出界面确认框，用 editor.pendingDialog 读取、editor.answerDialog 回答", inputSchema = new { type = "object", properties = new { save = new { type = "boolean", description = "先保存项目与时间轴再关闭" }, discard = new { type = "boolean", description = "明确丢弃未保存修改" }, timelinePath = new { type = "string", description = "临时时间轴的保存路径（相对 Assets），save 时使用" }, overwrite = new { type = "boolean", description = "允许覆盖已存在的时间轴资产" } } } },
-        new { name = "editor.openProject", description = "请求运行中的编辑器打开项目；saveBeforeSwitch 可先保存当前项目，discard 跳过未保存确认，保存失败时取消切换", inputSchema = new { type = "object", properties = new { path = new { type = "string" }, saveBeforeSwitch = new { type = "boolean" }, discard = new { type = "boolean", description = "明确丢弃未保存修改后切换" } }, required = new[] { "path" } } },
-        new { name = "editor.pendingDialog", description = "读取当前待处理的确认框：退出、关闭项目、切换项目、时间轴保存与撤销警告，含 kind 与可执行动作", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "editor.answerDialog", description = "回答当前确认框，动作与界面按钮一致：save / saveAs / discard / cancel / confirm；时间轴 saveAs 需要 path", inputSchema = new { type = "object", properties = new { action = new { type = "string", @enum = new[] { "save", "saveAs", "discard", "cancel", "confirm" } }, path = new { type = "string", description = "saveAs 的目标时间轴路径（相对 Assets）" }, overwrite = new { type = "boolean", description = "允许覆盖已存在的时间轴资产" } }, required = new[] { "action" } } },
-        new { name = "editor.exitEditor", description = "请求退出编辑器：save 先保存后退出，discard 直接退出，都不传时按界面流程弹确认框", inputSchema = new { type = "object", properties = new { save = new { type = "boolean" }, discard = new { type = "boolean" }, timelinePath = new { type = "string", description = "临时时间轴的保存路径（相对 Assets）" }, overwrite = new { type = "boolean" } } } },
-        new { name = "editor.showPanelMenu", description = "打开检查器停靠面板的窗口创建菜单", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "editor.showWindowMenu", description = "在编辑器中打开窗口分类菜单", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "editor.captureWindow", description = "从 Vulkan 帧捕获编辑器画面（不含系统标题栏），不受窗口遮挡影响；使用 editor.captureStatus 查询", inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
-        new { name = "editor.captureView", description = "保存渲染PNG；默认路径追踪，pathTracing=false 使用实时渲染，captureStatus返回采样元数据，已有文件不会覆盖", inputSchema = new { type = "object", properties = new { path = new { type = "string" }, cameraName = new { type = "string", description = "可选的场景相机名称，名称必须唯一" }, width = new { type = "integer", minimum = 16, maximum = 8192 }, height = new { type = "integer", minimum = 16, maximum = 8192 }, samples = new { type = "integer", minimum = 1, maximum = 16384, description = "路径追踪累积样本数，默认128" }, pathTracing = new { type = "boolean", description = "是否使用路径追踪，默认 true" }, sunShadowMethod = new { type = "string", @enum = new[] { "Progressive", "Reconstructed", "ShadowMap" } }, rain = new { type = "number", minimum = 0, maximum = 1 }, snow = new { type = "number", minimum = 0, maximum = 1 }, heatHaze = new { type = "number", minimum = 0, maximum = 1 }, storm = new { type = "number", minimum = 0, maximum = 1 }, lightning = new { type = "number", minimum = 0, maximum = 4 }, weatherSeed = new { type = "integer", minimum = 0, maximum = 65535 }, weatherViewDistance = new { type = "number", minimum = 1, maximum = 256 }, weatherTime = new { type = "number", minimum = 0, maximum = 1000000, description = "固定天气时刻（秒）；省略时使用当前时间轴帧" }, timelinePath = new { type = "string", description = "相对 Assets 的 .mvtimeline.json；给出后按时间轴采样对象轨道" }, timelineFrame = new { type = "integer", minimum = 0, maximum = 10000000, description = "按该帧应用对象与天气轨道；指定了 timelinePath 时省略为 0" }, waterFiltering = new { type = "number", minimum = 0, maximum = 2 }, hardwareAcceleration = new { type = "boolean" }, timeoutSeconds = new { type = "integer", minimum = 1, maximum = 600 }, directSampling = new { type = "boolean" }, lightTree = new { type = "boolean" }, denoise = new { type = "boolean" }, position = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 }, target = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 } }, required = new[] { "path" } } },
-        new { name = "editor.selectObject", description = "选中场景对象，供界面验证使用", inputSchema = new { type = "object", properties = new { id = new { type = "string", description = "对象标识，优先使用" }, name = new { type = "string", description = "对象名称，id 缺省时按名称精确匹配" } } } },
-        new { name = "editor.selection", description = "读取当前选中对象的摘要与缩放倍数", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "editor.commands", description = "列出编辑器里全部可由 MCP 调用的命令：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目与性能。先用它发现能力，再用 editor.exec 调用", inputSchema = new { type = "object", properties = new { category = new { type = "string", description = "可选分类过滤：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目、性能" } } } },
-        new { name = "editor.exec", description = "执行一条编辑器命令，等同在界面里做同样的操作（新建/改名/删除对象、改变换、改相机、改材质、改渲染设置、缩放模型、编排时间轴、导出视频、开关面板、读写曲线渲染器与树生成器、创建与管理资产、保存资产编辑空间）", inputSchema = new { type = "object", properties = new { commandId = new { type = "string", description = "命令编号，见 editor.commands" }, arguments = new { type = "object", description = "命令参数对象" } }, required = new[] { "commandId" } } },
-        new { name = "editor.captureStatus", description = "查询截图任务状态", inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
-        new { name = "editor.exportVideo", description = "按时间轴导出 MP4：后台准备体素与动画快照后逐帧渲染并编码，返回排队信息；用 editor.exportStatus 查询进度，目标文件不会覆盖", inputSchema = new { type = "object", properties = new { path = new { type = "string", description = "输出 MP4 绝对路径" }, timelinePath = new { type = "string", description = "相对 Assets 的 .mvtimeline.json；省略时用编辑器当前时间轴" }, frameRate = new { type = "integer", minimum = 1, maximum = 240, description = "输出帧率，省略时取导出设置" } }, required = new[] { "path" } } },
-        new { name = "editor.exportStatus", description = "读取视频导出状态：preparing/rendering/encoding/completed/failed/canceled，含帧进度、帧率与帧目录", inputSchema = new { type = "object", properties = new { path = new { type = "string", description = "可选，指定输出路径；省略时列出最近任务" } } } },
-        new { name = "editor.cancelExport", description = "取消指定视频导出：排队帧整批中止，编码中的任务取消编码进程", inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
-        new { name = "editor.invokeAutomation", description = "调用当前项目插件注册的自动化入口", inputSchema = new { type = "object", properties = new { automationId = new { type = "string" }, payload = new { type = "object" } }, required = new[] { "automationId" } } },
-        new { name = "editor.invokeCommand", description = "调用当前项目插件注册的编辑器命令", inputSchema = new { type = "object", properties = new { commandId = new { type = "string" }, payload = new { type = "object" } }, required = new[] { "commandId" } } },
-        new { name = "editor.reloadPlugins", description = "请求运行中的编辑器重新加载当前项目插件", inputSchema = new { type = "object", properties = new { } } },
-        new { name = "editor.installPlugin", description = "让运行中的编辑器安装 JavaScript 插件并重载", inputSchema = new { type = "object", properties = new { sourceDirectory = new { type = "string" } }, required = new[] { "sourceDirectory" } } },
-        new { name = "editor.setPluginEnabled", description = "修改当前项目插件启停状态并重载", inputSchema = new { type = "object", properties = new { pluginId = new { type = "string" }, enabled = new { type = "boolean" } }, required = new[] { "pluginId", "enabled" } } },
+        new { name = "project.create", description = UiText.Get("创建 MVoxel 项目并生成可选示例模板"), inputSchema = new { type = "object", properties = new { path = new { type = "string" }, name = new { type = "string" }, templateId = new { type = "string", description = UiText.Get("ProjectTemplateId 枚举值，默认 Empty") } }, required = new[] { "path" } } },
+        new { name = "project.listTemplates", description = UiText.Get("读取可用项目模板"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "project.pluginDiagnostics", description = UiText.Get("诊断项目插件安装状态"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
+        new { name = "project.listScenes", description = UiText.Get("列出项目 Assets 中的场景文件"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
+        new { name = "project.validate", description = UiText.Get("校验项目清单并加载检查所有场景"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
+        new { name = "scene.info", description = UiText.Get("读取场景对象和组件摘要"), inputSchema = new { type = "object", properties = new { scenePath = new { type = "string" } }, required = new[] { "scenePath" } } },
+        new { name = "project.info", description = UiText.Get("读取项目摘要"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
+        new { name = "project.listPlugins", description = UiText.Get("读取编辑器级插件和项目启用状态"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
+        new { name = "project.enablePlugin", description = UiText.Get("在项目中启用编辑器级插件"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" }, pluginId = new { type = "string" } }, required = new[] { "projectPath", "pluginId" } } },
+        new { name = "project.disablePlugin", description = UiText.Get("在项目中禁用编辑器级插件"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" }, pluginId = new { type = "string" } }, required = new[] { "projectPath", "pluginId" } } },
+        new { name = "plugin.install", description = UiText.Get("安装编辑器级 JavaScript 插件"), inputSchema = new { type = "object", properties = new { sourceDirectory = new { type = "string" } }, required = new[] { "sourceDirectory" } } },
+        new { name = "editor.status", description = UiText.Get("读取运行中编辑器状态和插件自动化入口"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "scene.validate", description = UiText.Get("校验运行中编辑器当前打开的场景结构"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.saveProject", description = UiText.Get("请求运行中的编辑器保存当前项目"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.closeProject", description = UiText.Get("请求关闭当前项目：save=true 先保存后关闭，discard=true 丢弃修改直接关闭，都不传且有未保存修改时弹出界面确认框，用 editor.pendingDialog 读取、editor.answerDialog 回答"), inputSchema = new { type = "object", properties = new { save = new { type = "boolean", description = UiText.Get("先保存项目与时间轴再关闭") }, discard = new { type = "boolean", description = UiText.Get("明确丢弃未保存修改") }, timelinePath = new { type = "string", description = UiText.Get("临时时间轴的保存路径（相对 Assets），save 时使用") }, overwrite = new { type = "boolean", description = UiText.Get("允许覆盖已存在的时间轴资产") } } } },
+        new { name = "editor.openProject", description = UiText.Get("请求运行中的编辑器打开项目；saveBeforeSwitch 可先保存当前项目，discard 跳过未保存确认，保存失败时取消切换"), inputSchema = new { type = "object", properties = new { path = new { type = "string" }, saveBeforeSwitch = new { type = "boolean" }, discard = new { type = "boolean", description = UiText.Get("明确丢弃未保存修改后切换") } }, required = new[] { "path" } } },
+        new { name = "editor.pendingDialog", description = UiText.Get("读取当前待处理的确认框：退出、关闭项目、切换项目、时间轴保存与撤销警告，含 kind 与可执行动作"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.answerDialog", description = UiText.Get("回答当前确认框，动作与界面按钮一致：save / saveAs / discard / cancel / confirm；时间轴 saveAs 需要 path"), inputSchema = new { type = "object", properties = new { action = new { type = "string", @enum = new[] { "save", "saveAs", "discard", "cancel", "confirm" } }, path = new { type = "string", description = UiText.Get("saveAs 的目标时间轴路径（相对 Assets）") }, overwrite = new { type = "boolean", description = UiText.Get("允许覆盖已存在的时间轴资产") } }, required = new[] { "action" } } },
+        new { name = "editor.exitEditor", description = UiText.Get("请求退出编辑器：save 先保存后退出，discard 直接退出，都不传时按界面流程弹确认框"), inputSchema = new { type = "object", properties = new { save = new { type = "boolean" }, discard = new { type = "boolean" }, timelinePath = new { type = "string", description = UiText.Get("临时时间轴的保存路径（相对 Assets）") }, overwrite = new { type = "boolean" } } } },
+        new { name = "editor.showPanelMenu", description = UiText.Get("打开检查器停靠面板的窗口创建菜单"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.showWindowMenu", description = UiText.Get("在编辑器中打开窗口分类菜单"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.captureWindow", description = UiText.Get("从 Vulkan 帧捕获编辑器画面（不含系统标题栏），不受窗口遮挡影响；使用 editor.captureStatus 查询"), inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
+        new { name = "editor.captureView", description = UiText.Get("保存渲染PNG；默认路径追踪，pathTracing=false 使用实时渲染，captureStatus返回采样元数据，已有文件不会覆盖"), inputSchema = new { type = "object", properties = new { path = new { type = "string" }, cameraName = new { type = "string", description = UiText.Get("可选的场景相机名称，名称必须唯一") }, width = new { type = "integer", minimum = 16, maximum = 8192 }, height = new { type = "integer", minimum = 16, maximum = 8192 }, samples = new { type = "integer", minimum = 1, maximum = 16384, description = UiText.Get("路径追踪累积样本数，默认128") }, pathTracing = new { type = "boolean", description = UiText.Get("是否使用路径追踪，默认 true") }, sunShadowMethod = new { type = "string", @enum = new[] { "Progressive", "Reconstructed", "ShadowMap" } }, rain = new { type = "number", minimum = 0, maximum = 1 }, snow = new { type = "number", minimum = 0, maximum = 1 }, heatHaze = new { type = "number", minimum = 0, maximum = 1 }, storm = new { type = "number", minimum = 0, maximum = 1 }, lightning = new { type = "number", minimum = 0, maximum = 4 }, weatherSeed = new { type = "integer", minimum = 0, maximum = 65535 }, weatherViewDistance = new { type = "number", minimum = 1, maximum = 256 }, weatherTime = new { type = "number", minimum = 0, maximum = 1000000, description = UiText.Get("固定天气时刻（秒）；省略时使用当前时间轴帧") }, timelinePath = new { type = "string", description = UiText.Get("相对 Assets 的 .mvtimeline.json；给出后按时间轴采样对象轨道") }, timelineFrame = new { type = "integer", minimum = 0, maximum = 10000000, description = UiText.Get("按该帧应用对象与天气轨道；指定了 timelinePath 时省略为 0") }, waterFiltering = new { type = "number", minimum = 0, maximum = 2 }, hardwareAcceleration = new { type = "boolean" }, timeoutSeconds = new { type = "integer", minimum = 1, maximum = 600 }, directSampling = new { type = "boolean" }, lightTree = new { type = "boolean" }, denoise = new { type = "boolean" }, position = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 }, target = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 } }, required = new[] { "path" } } },
+        new { name = "editor.selectObject", description = UiText.Get("选中场景对象，供界面验证使用"), inputSchema = new { type = "object", properties = new { id = new { type = "string", description = UiText.Get("对象标识，优先使用") }, name = new { type = "string", description = UiText.Get("对象名称，id 缺省时按名称精确匹配") } } } },
+        new { name = "editor.selection", description = UiText.Get("读取当前选中对象的摘要与缩放倍数"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.commands", description = UiText.Get("列出编辑器里全部可由 MCP 调用的命令：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目与性能。先用它发现能力，再用 editor.exec 调用"), inputSchema = new { type = "object", properties = new { category = new { type = "string", description = UiText.Get("可选分类过滤：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目、性能") } } } },
+        new { name = "editor.exec", description = UiText.Get("执行一条编辑器命令，等同在界面里做同样的操作（新建/改名/删除对象、改变换、改相机、改材质、改渲染设置、缩放模型、编排时间轴、导出视频、开关面板、读写曲线渲染器与树生成器、创建与管理资产、保存资产编辑空间）"), inputSchema = new { type = "object", properties = new { commandId = new { type = "string", description = UiText.Get("命令编号，见 editor.commands") }, arguments = new { type = "object", description = UiText.Get("命令参数对象") } }, required = new[] { "commandId" } } },
+        new { name = "editor.captureStatus", description = UiText.Get("查询截图任务状态"), inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
+        new { name = "editor.exportVideo", description = UiText.Get("按时间轴导出 MP4：后台准备体素与动画快照后逐帧渲染并编码，返回排队信息；用 editor.exportStatus 查询进度，目标文件不会覆盖"), inputSchema = new { type = "object", properties = new { path = new { type = "string", description = UiText.Get("输出 MP4 绝对路径") }, timelinePath = new { type = "string", description = UiText.Get("相对 Assets 的 .mvtimeline.json；省略时用编辑器当前时间轴") }, frameRate = new { type = "integer", minimum = 1, maximum = 240, description = UiText.Get("输出帧率，省略时取导出设置") } }, required = new[] { "path" } } },
+        new { name = "editor.exportStatus", description = UiText.Get("读取视频导出状态：preparing/rendering/encoding/completed/failed/canceled，含帧进度、帧率与帧目录"), inputSchema = new { type = "object", properties = new { path = new { type = "string", description = UiText.Get("可选，指定输出路径；省略时列出最近任务") } } } },
+        new { name = "editor.cancelExport", description = UiText.Get("取消指定视频导出：排队帧整批中止，编码中的任务取消编码进程"), inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
+        new { name = "editor.invokeAutomation", description = UiText.Get("调用当前项目插件注册的自动化入口"), inputSchema = new { type = "object", properties = new { automationId = new { type = "string" }, payload = new { type = "object" } }, required = new[] { "automationId" } } },
+        new { name = "editor.invokeCommand", description = UiText.Get("调用当前项目插件注册的编辑器命令"), inputSchema = new { type = "object", properties = new { commandId = new { type = "string" }, payload = new { type = "object" } }, required = new[] { "commandId" } } },
+        new { name = "editor.reloadPlugins", description = UiText.Get("请求运行中的编辑器重新加载当前项目插件"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.installPlugin", description = UiText.Get("让运行中的编辑器安装 JavaScript 插件并重载"), inputSchema = new { type = "object", properties = new { sourceDirectory = new { type = "string" } }, required = new[] { "sourceDirectory" } } },
+        new { name = "editor.setPluginEnabled", description = UiText.Get("修改当前项目插件启停状态并重载"), inputSchema = new { type = "object", properties = new { pluginId = new { type = "string" }, enabled = new { type = "boolean" } }, required = new[] { "pluginId", "enabled" } } },
     ];
 
     private sealed record ProjectValidationResult(

@@ -392,7 +392,7 @@ internal static class AppBranding
                         2 => (byte)(raw + up),
                         3 => (byte)(raw + ((left + up) / 2)),
                         4 => (byte)(raw + Paeth(left, up, upperLeft)),
-                        _ => throw new InvalidDataException("品牌图包含未知 PNG 过滤类型"),
+                        _ => throw new InvalidDataException(UiText.Get("品牌图包含未知 PNG 过滤类型")),
                     };
                 }
             }

@@ -52,13 +52,13 @@ public sealed class AnvilRegionFile : IDisposable
             || !int.TryParse(parts[1], out var regionX)
             || !int.TryParse(parts[2], out var regionZ))
         {
-            throw new ArgumentException($"区域文件名不符合 r.X.Z.mca 规范：{fileName}", nameof(path));
+            throw new ArgumentException(UiText.Format($"区域文件名不符合 r.X.Z.mca 规范：{fileName}"), nameof(path));
         }
 
         var data = File.ReadAllBytes(path);
         if (data.Length < 8192)
         {
-            throw new InvalidDataException($"区域文件过小，缺少扇区表：{fileName}");
+            throw new InvalidDataException(UiText.Format($"区域文件过小，缺少扇区表：{fileName}"));
         }
 
         return new AnvilRegionFile(path, regionX, regionZ, data);
@@ -93,20 +93,20 @@ public sealed class AnvilRegionFile : IDisposable
         var chunkStart = (long)offset * 4096;
         if (chunkStart + 5 > _data.Length)
         {
-            throw new InvalidDataException("区块扇区起始位置越界");
+            throw new InvalidDataException(UiText.Get("区块扇区起始位置越界"));
         }
 
         var length = BinaryPrimitives.ReadInt32BigEndian(_data.AsSpan((int)chunkStart, 4));
         if (length < 1)
         {
-            throw new InvalidDataException("区块数据长度非法");
+            throw new InvalidDataException(UiText.Get("区块数据长度非法"));
         }
 
         var compressionType = _data[(int)chunkStart + 4];
         var dataStart = chunkStart + 5;
         if (dataStart + (length - 1) > _data.Length)
         {
-            throw new InvalidDataException("区块压缩数据越界");
+            throw new InvalidDataException(UiText.Get("区块压缩数据越界"));
         }
 
         var compressed = _data.AsSpan((int)dataStart, length - 1).ToArray();
@@ -132,7 +132,7 @@ public sealed class AnvilRegionFile : IDisposable
     {
         if ((uint)localX >= 32 || (uint)localZ >= 32)
         {
-            throw new ArgumentOutOfRangeException(nameof(localX), "局部坐标必须在 0..31 之间");
+            throw new ArgumentOutOfRangeException(nameof(localX), UiText.Get("局部坐标必须在 0..31 之间"));
         }
 
         var index = (localX & 31) + (localZ & 31) * 32;
@@ -158,7 +158,7 @@ public sealed class AnvilRegionFile : IDisposable
         {
             1 => new GZipStream(new MemoryStream(compressed, writable: false), CompressionMode.Decompress),
             2 => new ZLibStream(new MemoryStream(compressed, writable: false), CompressionMode.Decompress),
-            _ => throw new InvalidDataException($"不支持的区块压缩类型 {compressionType}"),
+            _ => throw new InvalidDataException(UiText.Format($"不支持的区块压缩类型 {compressionType}")),
         };
 
         using (decompressor)
@@ -173,7 +173,7 @@ public sealed class AnvilRegionFile : IDisposable
                 total += read;
                 if (total > max)
                 {
-                    throw new InvalidDataException("解压后的区块数据超出上限");
+                    throw new InvalidDataException(UiText.Get("解压后的区块数据超出上限"));
                 }
 
                 output.Write(buffer, 0, read);
@@ -297,7 +297,7 @@ public sealed class AnvilSection
     {
         if ((uint)x >= 16 || (uint)y >= 16 || (uint)z >= 16)
         {
-            throw new ArgumentOutOfRangeException(nameof(x), "section 局部坐标必须在 0..15 之间");
+            throw new ArgumentOutOfRangeException(nameof(x), UiText.Get("section 局部坐标必须在 0..15 之间"));
         }
 
         EnsureUnpacked();
@@ -328,7 +328,7 @@ public sealed class AnvilSection
             var paletteIndex = (int)((_data[slot] >> shift) & mask);
             if ((uint)paletteIndex >= _palette.Count)
             {
-                throw new InvalidDataException("方块索引超出 palette 范围");
+                throw new InvalidDataException(UiText.Get("方块索引超出 palette 范围"));
             }
 
             blocks[index] = _palette[paletteIndex];

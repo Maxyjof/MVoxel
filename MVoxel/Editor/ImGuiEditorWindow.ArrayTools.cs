@@ -42,27 +42,27 @@ internal sealed partial class ImGuiEditorWindow
         // 再加最小尺寸约束，避免上次被拖窄后这次仍然挤成一团看不清参数
         ImGui.SetNextWindowSize(new Vector2(430F, 600F), ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSizeConstraints(new Vector2(390F, 480F), new Vector2(float.MaxValue, float.MaxValue));
-        if (!BeginToolWindow("阵列填充##ArrayWindow", PanelWindowFlags, () => _showArrayWindow = false))
+        if (!BeginToolWindow(UiText.Get("阵列填充##ArrayWindow"), PanelWindowFlags, () => _showArrayWindow = false))
         {
             ImGui.End();
             return;
         }
 
-        ImGui.TextWrapped("副本是独立对象；旋转与镜像会把体素烘焙成内嵌数据。");
+        ImGui.TextWrapped(UiText.Get("副本是独立对象；旋转与镜像会把体素烘焙成内嵌数据。"));
         var roots = GetArrayRoots();
         if (_sceneDocument is null)
         {
-            ImGui.TextDisabled("请先打开场景");
+            ImGui.TextDisabled(UiText.Get("请先打开场景"));
             ImGui.End();
             return;
         }
 
-        if (roots.Count == 0) ImGui.TextDisabled("先在层级或场景里选中一个或多个对象");
+        if (roots.Count == 0) ImGui.TextDisabled(UiText.Get("先在层级或场景里选中一个或多个对象"));
         else
         {
             var locked = CountLockedSelection();
-            ImGui.TextDisabled($"选中 {roots.Count} 个对象（不含子对象重复计数）" +
-                               (locked > 0 ? $"，锁定对象 {locked} 个将被跳过" : string.Empty));
+            ImGui.TextDisabled(UiText.Format($"选中 {roots.Count} 个对象（不含子对象重复计数）") +
+                               (locked > 0 ? UiText.Format($"，锁定对象 {locked} 个将被跳过") : string.Empty));
         }
         var settings = _arraySettings.Normalize();
         var bounds = TryGetArrayBounds(roots, out var minimum, out var maximum);
@@ -72,9 +72,9 @@ internal sealed partial class ImGuiEditorWindow
             (float)((minimum.Y + maximum.Y + 1) * 0.5D),
             (float)((minimum.Z + maximum.Z + 1) * 0.5D));
         var modeIndex = (int)settings.Mode;
-        if (ImGui.Combo("方式##ArrayMode", ref modeIndex, "矩形\0环形\0镜像\0"))
+        if (ImGui.Combo(UiText.Get("方式##ArrayMode"), ref modeIndex, UiText.Get("矩形\0环形\0镜像\0")))
             settings = settings with { Mode = (SceneArrayMode)modeIndex };
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("矩形按三轴复制；环形绕轴转一圈；镜像越过中心平面翻一份");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("矩形按三轴复制；环形绕轴转一圈；镜像越过中心平面翻一份"));
 
         if (settings.Mode == SceneArrayMode.Rectangular)
         {
@@ -82,15 +82,15 @@ internal sealed partial class ImGuiEditorWindow
             var countX = (int)counts.X;
             var countY = (int)counts.Y;
             var countZ = (int)counts.Z;
-            ImGui.TextDisabled("份数");
-            if (InspectorDragIntField("X 份数", "沿 X 轴复制多少份，包含原件。", ref countX, 1, 256))
+            ImGui.TextDisabled(UiText.Get("份数"));
+            if (InspectorDragIntField(UiText.Get("X 份数"), UiText.Get("沿 X 轴复制多少份，包含原件。"), ref countX, 1, 256))
                 settings = settings with { Counts = settings.Counts with { X = countX } };
-            if (InspectorDragIntField("Y 份数", null, ref countY, 1, 256))
+            if (InspectorDragIntField(UiText.Get("Y 份数"), null, ref countY, 1, 256))
                 settings = settings with { Counts = settings.Counts with { Y = countY } };
-            if (InspectorDragIntField("Z 份数", null, ref countZ, 1, 256))
+            if (InspectorDragIntField(UiText.Get("Z 份数"), null, ref countZ, 1, 256))
                 settings = settings with { Counts = settings.Counts with { Z = countZ } };
             var spacingIndex = (int)settings.Spacing;
-                if (ImGui.Combo("间距口径##ArraySpacing", ref spacingIndex, "按格数\0按包围盒\0"))
+                if (ImGui.Combo(UiText.Get("间距口径##ArraySpacing"), ref spacingIndex, UiText.Get("按格数\0按包围盒\0")))
                 settings = settings with { Spacing = (SceneArraySpacing)spacingIndex };
             if (settings.Spacing == SceneArraySpacing.Cells)
             {
@@ -98,74 +98,74 @@ internal sealed partial class ImGuiEditorWindow
                 var stepX = (int)steps.X;
                 var stepY = (int)steps.Y;
                 var stepZ = (int)steps.Z;
-                if (InspectorDragIntField("X 间距（格）", "相邻两份之间沿 X 的格数差，可为负。", ref stepX, -4096, 4096))
+                if (InspectorDragIntField(UiText.Get("X 间距（格）"), UiText.Get("相邻两份之间沿 X 的格数差，可为负。"), ref stepX, -4096, 4096))
                     settings = settings with { Steps = settings.Steps with { X = stepX } };
-                if (InspectorDragIntField("Y 间距（格）", null, ref stepY, -4096, 4096))
+                if (InspectorDragIntField(UiText.Get("Y 间距（格）"), null, ref stepY, -4096, 4096))
                     settings = settings with { Steps = settings.Steps with { Y = stepY } };
-                if (InspectorDragIntField("Z 间距（格）", null, ref stepZ, -4096, 4096))
+                if (InspectorDragIntField(UiText.Get("Z 间距（格）"), null, ref stepZ, -4096, 4096))
                     settings = settings with { Steps = settings.Steps with { Z = stepZ } };
             }
             else
             {
                 var gap = settings.Gap;
-                if (InspectorDragIntField("间隔（格）", "按选中内容的包围尺寸自动排开，这里只加额外空隙。", ref gap, 0, 256))
+                if (InspectorDragIntField(UiText.Get("间隔（格）"), UiText.Get("按选中内容的包围尺寸自动排开，这里只加额外空隙。"), ref gap, 0, 256))
                     settings = settings with { Gap = gap };
             }
         }
         else if (settings.Mode == SceneArrayMode.Ring)
         {
             var axis = settings.Axis;
-                if (ImGui.Combo("旋转轴##ArrayRingAxis", ref axis, "X 轴\0Y 轴\0Z 轴\0")) settings = settings with { Axis = axis };
+                if (ImGui.Combo(UiText.Get("旋转轴##ArrayRingAxis"), ref axis, UiText.Get("X 轴\0Y 轴\0Z 轴\0"))) settings = settings with { Axis = axis };
             var ringCount = settings.RingCount;
-            if (InspectorDragIntField("份数", "绕轴一圈的份数，包含原件；非 90 度倍数的份数会对体素重采样。", ref ringCount, 4, 64))
+            if (InspectorDragIntField(UiText.Get("份数"), UiText.Get("绕轴一圈的份数，包含原件；非 90 度倍数的份数会对体素重采样。"), ref ringCount, 4, 64))
                 settings = settings with { RingCount = ringCount };
-            ImGui.TextDisabled($"每份旋转 {360F / Math.Max(4, ringCount):0.##}°");
-            ImGui.TextDisabled("单个对象默认绕世界原点转；想绕其他点就在下面填自定义中心");
+            ImGui.TextDisabled(UiText.Format($"每份旋转 {360F / Math.Max(4, ringCount):0.##}°"));
+            ImGui.TextDisabled(UiText.Get("单个对象默认绕世界原点转；想绕其他点就在下面填自定义中心"));
         }
         else
         {
             var axis = settings.Axis;
-                if (ImGui.Combo("镜像轴##ArrayMirrorAxis", ref axis, "X 轴\0Y 轴\0Z 轴\0")) settings = settings with { Axis = axis };
-            ImGui.TextDisabled("单个对象沿自身原点平面翻，多选时沿选中内容包围盒中心翻");
+                if (ImGui.Combo(UiText.Get("镜像轴##ArrayMirrorAxis"), ref axis, UiText.Get("X 轴\0Y 轴\0Z 轴\0"))) settings = settings with { Axis = axis };
+            ImGui.TextDisabled(UiText.Get("单个对象沿自身原点平面翻，多选时沿选中内容包围盒中心翻"));
         }
 
         if (settings.Mode != SceneArrayMode.Rectangular)
         {
             var custom = settings.Center.HasValue;
-            if (ImGui.Checkbox("自定义中心##ArrayCustomCenter", ref custom))
+            if (ImGui.Checkbox(UiText.Get("自定义中心##ArrayCustomCenter"), ref custom))
                 settings = settings with { Center = custom ? autoCenter : null };
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("环形与镜像都绕这个点计算。单个对象默认绕自身中心，副本会叠回原位，所以要复制成一圈时应指向外部中心");
+                ImGui.SetTooltip(UiText.Get("环形与镜像都绕这个点计算。单个对象默认绕自身中心，副本会叠回原位，所以要复制成一圈时应指向外部中心"));
             if (settings.Center is { } center)
             {
                 var centerX = center.X;
                 var centerY = center.Y;
                 var centerZ = center.Z;
-                if (InspectorDragFloatField("中心 X", null, ref centerX, .5F, -4096F, 4096F, "%.1f"))
+                if (InspectorDragFloatField(UiText.Get("中心 X"), null, ref centerX, .5F, -4096F, 4096F, "%.1f"))
                     settings = settings with { Center = new Vector3(centerX, centerY, centerZ) };
-                if (InspectorDragFloatField("中心 Y", null, ref centerY, .5F, -4096F, 4096F, "%.1f"))
+                if (InspectorDragFloatField(UiText.Get("中心 Y"), null, ref centerY, .5F, -4096F, 4096F, "%.1f"))
                     settings = settings with { Center = new Vector3(centerX, centerY, centerZ) };
-                if (InspectorDragFloatField("中心 Z", null, ref centerZ, .5F, -4096F, 4096F, "%.1f"))
+                if (InspectorDragFloatField(UiText.Get("中心 Z"), null, ref centerZ, .5F, -4096F, 4096F, "%.1f"))
                     settings = settings with { Center = new Vector3(centerX, centerY, centerZ) };
             }
         }
 
         var group = settings.Group;
-        if (ImGui.Checkbox("打组到新建父对象##ArrayGroup", ref group)) settings = settings with { Group = group };
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("把副本收进一个新建父对象，避免平铺的几十个对象撑乱层级");
+        if (ImGui.Checkbox(UiText.Get("打组到新建父对象##ArrayGroup"), ref group)) settings = settings with { Group = group };
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("把副本收进一个新建父对象，避免平铺的几十个对象撑乱层级"));
 
         _arraySettings = settings;
         var copies = SceneObjectArrayMath.Plan(settings, size);
         ImGui.Separator();
         if (bounds)
         {
-            ImGui.TextDisabled($"内容包围：{size.X} × {size.Y} × {size.Z} 格 · " +
-                               $"中心 {(minimum.X + maximum.X + 1) * 0.5:0.#},{(minimum.Y + maximum.Y + 1) * 0.5:0.#},{(minimum.Z + maximum.Z + 1) * 0.5:0.#}");
+            ImGui.TextDisabled(UiText.Format($"内容包围：{size.X} × {size.Y} × {size.Z} 格 · ") +
+                               UiText.Format($"中心 {(minimum.X + maximum.X + 1) * 0.5:0.#},{(minimum.Y + maximum.Y + 1) * 0.5:0.#},{(minimum.Z + maximum.Z + 1) * 0.5:0.#}"));
         }
 
-        ImGui.TextDisabled($"将生成 {copies.Count} 份副本");
+        ImGui.TextDisabled(UiText.Format($"将生成 {copies.Count} 份副本"));
         ImGui.BeginDisabled(roots.Count == 0 || copies.Count == 0);
-        if (ImGui.Button("应用##ArrayApply", new Vector2(-1F, 0F)))
+        if (ImGui.Button(UiText.Get("应用##ArrayApply"), new Vector2(-1F, 0F)))
         {
             var result = ApplyObjectArray(settings, roots);
             _arrayMessage = result.Message;
@@ -184,12 +184,12 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>执行结果</returns>
     internal ObjectArrayResult ApplyObjectArray(SceneArraySettings settings, IReadOnlyList<SceneObject>? roots = null)
     {
-        if (_sceneDocument is not { } scene) return new ObjectArrayResult(0, 0, false, [], "请先打开场景");
+        if (_sceneDocument is not { } scene) return new ObjectArrayResult(0, 0, false, [], UiText.Get("请先打开场景"));
         roots ??= GetArrayRoots();
-        if (roots.Count == 0) return new ObjectArrayResult(0, 0, false, [], "请先选中要阵列的对象");
+        if (roots.Count == 0) return new ObjectArrayResult(0, 0, false, [], UiText.Get("请先选中要阵列的对象"));
         var data = settings.Normalize();
         if (!TryGetArrayBounds(roots, out var minimum, out var maximum))
-            return new ObjectArrayResult(0, 0, false, [], "选中对象没有可用于定位的坐标或体素");
+            return new ObjectArrayResult(0, 0, false, [], UiText.Get("选中对象没有可用于定位的坐标或体素"));
         var size = maximum - minimum + new VoxelCoord64(1, 1, 1);
         var pivot = new Vector3(
             (float)((minimum.X + maximum.X + 1) * 0.5D),
@@ -209,7 +209,7 @@ internal sealed partial class ImGuiEditorWindow
         // 用户显式给了中心就以它为准：环形转一圈、镜像绕外部平面都需要这个
         if (data.Center is { } customCenter) pivot = customCenter;
         var copies = SceneObjectArrayMath.Plan(data, size);
-        if (copies.Count == 0) return new ObjectArrayResult(0, 0, false, [], "当前参数没有产生副本");
+        if (copies.Count == 0) return new ObjectArrayResult(0, 0, false, [], UiText.Get("当前参数没有产生副本"));
 
         SceneObject? group = null;
         if (data.Group)
@@ -234,18 +234,18 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         if (newRoots.Count == 0) return new ObjectArrayResult(0, objectCount, group is not null, [],
-            "没有生成任何副本");
+            UiText.Get("没有生成任何副本"));
         SetSceneSelection(newRoots);
         foreach (var root in roots) UpdateTransformMarker(root);
         MarkSceneDocumentDirty();
         RebuildObjectVoxelWorld();
         _pipeline?.ResetAccumulation();
         _accumulationSignature = string.Empty;
-        SetStatus($"阵列完成：{copies.Count} 份副本、{objectCount} 个新对象" +
-                  (baked > 0 ? $"，其中 {baked} 个对象烘焙为内嵌体素" : string.Empty));
+        SetStatus(UiText.Format($"阵列完成：{copies.Count} 份副本、{objectCount} 个新对象") +
+                  (baked > 0 ? UiText.Format($"，其中 {baked} 个对象烘焙为内嵌体素") : string.Empty));
         return new ObjectArrayResult(copies.Count, objectCount, group is not null, newRoots,
-            $"已生成 {copies.Count} 份副本、{objectCount} 个新对象" +
-            (baked > 0 ? $"，{baked} 个旋转或镜像副本已烘焙为内嵌体素" : string.Empty));
+            UiText.Format($"已生成 {copies.Count} 份副本、{objectCount} 个新对象") +
+            (baked > 0 ? UiText.Format($"，{baked} 个旋转或镜像副本已烘焙为内嵌体素") : string.Empty));
     }
 
     /// <summary>
@@ -471,8 +471,8 @@ internal sealed partial class ImGuiEditorWindow
         var model = clone.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel);
         if (model is null)
         {
-            model = SceneComponentTypes.CreateVoxelModel(string.Empty, world.OccupiedVoxelCount, "阵列副本",
-                string.IsNullOrWhiteSpace(clone.Name) ? "阵列副本" : clone.Name);
+            model = SceneComponentTypes.CreateVoxelModel(string.Empty, world.OccupiedVoxelCount, UiText.Get("阵列副本"),
+                string.IsNullOrWhiteSpace(clone.Name) ? UiText.Get("阵列副本") : clone.Name);
             clone.Components.Add(model);
             return;
         }

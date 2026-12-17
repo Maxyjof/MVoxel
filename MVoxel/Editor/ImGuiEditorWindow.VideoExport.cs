@@ -69,18 +69,18 @@ internal sealed partial class ImGuiEditorWindow
         for (var index = 0; index < timeline.ActivationRanges.Count; index++)
         {
             var range = timeline.ActivationRanges[index];
-            if (string.IsNullOrWhiteSpace(range.ObjectId)) issues.Add($"对象启用轨道第 {index + 1} 条尚未选择对象");
-            if (range.EndFrame < range.StartFrame) issues.Add($"对象启用轨道第 {index + 1} 条结束帧早于起始帧");
+            if (string.IsNullOrWhiteSpace(range.ObjectId)) issues.Add(UiText.Format($"对象启用轨道第 {index + 1} 条尚未选择对象"));
+            if (range.EndFrame < range.StartFrame) issues.Add(UiText.Format($"对象启用轨道第 {index + 1} 条结束帧早于起始帧"));
         }
         for (var index = 0; index < timeline.Clips.Count; index++)
         {
             var clip = timeline.Clips[index];
-            if (string.IsNullOrWhiteSpace(clip.ObjectId)) issues.Add($"动画片段轨道第 {index + 1} 条尚未选择对象");
-            else if (string.IsNullOrWhiteSpace(clip.ClipAsset)) issues.Add($"动画片段轨道第 {index + 1} 条尚未选择片段");
-            if (clip.EndFrame < clip.StartFrame) issues.Add($"动画片段轨道第 {index + 1} 条结束帧早于起始帧");
+            if (string.IsNullOrWhiteSpace(clip.ObjectId)) issues.Add(UiText.Format($"动画片段轨道第 {index + 1} 条尚未选择对象"));
+            else if (string.IsNullOrWhiteSpace(clip.ClipAsset)) issues.Add(UiText.Format($"动画片段轨道第 {index + 1} 条尚未选择片段"));
+            if (clip.EndFrame < clip.StartFrame) issues.Add(UiText.Format($"动画片段轨道第 {index + 1} 条结束帧早于起始帧"));
         }
         for (var index = 0; index < timeline.Events.Count; index++)
-            if (string.IsNullOrWhiteSpace(timeline.Events[index].Action)) issues.Add($"条件事件第 {index + 1} 条尚未填写动作");
+            if (string.IsNullOrWhiteSpace(timeline.Events[index].Action)) issues.Add(UiText.Format($"条件事件第 {index + 1} 条尚未填写动作"));
         return issues;
     }
 
@@ -89,14 +89,14 @@ internal sealed partial class ImGuiEditorWindow
     {
         try
         {
-            if (_project is null || _sceneDocument is null) throw new InvalidOperationException("请先打开项目和场景");
+            if (_project is null || _sceneDocument is null) throw new InvalidOperationException(UiText.Get("请先打开项目和场景"));
             var videoGate = EvaluateExportGate(ResolveRenderSettings(GetActiveRenderCameraObject(),
                 _projectSettings?.ExportRenderSettings ?? _editorSettings.ExportRenderSettings));
             if (!videoGate.CanQueue) throw new InvalidOperationException(videoGate.Reason);
             var issues = CollectTimelineExportIssues(sourceTimeline);
             if (issues.Count > 0) throw new InvalidOperationException(issues[0]);
             var timeline = JsonSerializer.Deserialize<TimelineAsset>(JsonSerializer.Serialize(sourceTimeline))
-                ?? throw new InvalidDataException("时间轴数据无效");
+                ?? throw new InvalidDataException(UiText.Get("时间轴数据无效"));
             timeline.Normalize();
             frameRate = Math.Clamp(frameRate, 1, 240);
             var frameCount = checked((int)Math.Ceiling(timeline.LengthFrames * (double)frameRate / timeline.FrameRate));
@@ -104,13 +104,13 @@ internal sealed partial class ImGuiEditorWindow
             var width = Math.Max(16, (int)(size.X * scale));
             var height = Math.Max(16, (int)(size.Y * scale));
             if ((width & 1) != 0 || (height & 1) != 0)
-                throw new InvalidOperationException("H.264 视频的宽和高必须为偶数，请调整导出分辨率");
+                throw new InvalidOperationException(UiText.Get("H.264 视频的宽和高必须为偶数，请调整导出分辨率"));
             outputPath = Path.GetFullPath(outputPath);
             if (!outputPath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) outputPath += ".mp4";
-            if (File.Exists(outputPath)) throw new IOException("目标视频已存在，请选择其他文件名");
+            if (File.Exists(outputPath)) throw new IOException(UiText.Get("目标视频已存在，请选择其他文件名"));
             //同一个路径不能有两条待完成或正在编码的视频，否则后完成的会覆盖前者
-            if (IsVideoOutputPending(outputPath)) throw new IOException("该路径已有视频任务在排队或编码，请选择其他文件名");
-            var directory = Path.GetDirectoryName(outputPath) ?? throw new IOException("输出路径无效");
+            if (IsVideoOutputPending(outputPath)) throw new IOException(UiText.Get("该路径已有视频任务在排队或编码，请选择其他文件名"));
+            var directory = Path.GetDirectoryName(outputPath) ?? throw new IOException(UiText.Get("输出路径无效"));
             var project = _project;
             var originalScene = _sceneDocument;
             var sceneJson = SceneSerializer.ToJson(originalScene);
@@ -120,7 +120,7 @@ internal sealed partial class ImGuiEditorWindow
             var cameraId = GetActiveRenderCameraObject()?.Id;
             var camera = GetRenderViewCamera();
             var mask = GetActiveRenderCullingMask();
-            var cameraName = GetActiveRenderCameraObject()?.Name ?? "场景视角";
+            var cameraName = GetActiveRenderCameraObject()?.Name ?? UiText.Get("场景视角");
             var frameSettings = ResolveRenderSettings(GetActiveRenderCameraObject(), _projectSettings!.ExportRenderSettings);
             frameSettings.PathSamplesPerFrame = 1;
             RefreshRuntimeMaterialTable();
@@ -131,9 +131,9 @@ internal sealed partial class ImGuiEditorWindow
                 OutputPath = outputPath, FramesDirectory = framesDirectory, FrameRate = frameRate,
                 FrameCount = frameCount, StartedAt = NowMilliseconds(), UpdatedAt = NowMilliseconds(),
                 TimelinePath = string.IsNullOrWhiteSpace(timelinePath) ? null : timelinePath,
-                Message = "正在准备动画资产和体素快照",
+                Message = UiText.Get("正在准备动画资产和体素快照"),
             };
-            var started = _projectOperation.TryStart("准备视频导出", "正在准备动画资产和体素快照…",
+            var started = _projectOperation.TryStart(UiText.Get("准备视频导出"), UiText.Get("正在准备动画资产和体素快照…"),
                 (cancellation, report) =>
                 {
                     var clips = new Dictionary<string, AnimationClip>(StringComparer.OrdinalIgnoreCase);
@@ -145,7 +145,7 @@ internal sealed partial class ImGuiEditorWindow
                         if (clips.ContainsKey(clipPath)) continue;
                         var fullPath = Path.Combine(project.RootPath, clipPath.Replace('/', Path.DirectorySeparatorChar));
                         var clip = JsonSerializer.Deserialize<AnimationClip>(File.ReadAllText(fullPath))
-                            ?? throw new InvalidDataException($"动画片段无效：{clipPath}");
+                            ?? throw new InvalidDataException(UiText.Format($"动画片段无效：{clipPath}"));
                         clip.Normalize();
                         clips.Add(clipPath, clip);
                         foreach (var key in clip.Keyframes.Where(item => item.ComponentType == "VoxelModel" && item.Parameter == "VoxelData" && !string.IsNullOrWhiteSpace(item.SnapshotAsset)))
@@ -160,11 +160,11 @@ internal sealed partial class ImGuiEditorWindow
                     foreach (var (id, world) in sourceWorlds)
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        report(new BlockingOperationProgress($"正在复制体素对象（{worlds.Count + 1}/{sourceWorlds.Count}）…",
+                        report(new BlockingOperationProgress(UiText.Format($"正在复制体素对象（{worlds.Count + 1}/{sourceWorlds.Count}）…"),
                             .1F + .8F * worlds.Count / Math.Max(1, sourceWorlds.Count), true));
                         worlds.Add(id, world.Clone(cancellation));
                         if (world.ContentVersion != sourceVersions[id])
-                            throw new InvalidOperationException("准备期间体素发生变化，请重新导出");
+                            throw new InvalidOperationException(UiText.Get("准备期间体素发生变化，请重新导出"));
                     }
                     return new VideoExportBatch
                     {
@@ -182,13 +182,13 @@ internal sealed partial class ImGuiEditorWindow
                             !ReferenceEquals(current, item.Value) || current.ContentVersion != sourceVersions[item.Key]))
                     {
                         info.Phase = "failed";
-                        info.Message = "准备期间场景发生变化，已中止视频导出";
+                        info.Message = UiText.Get("准备期间场景发生变化，已中止视频导出");
                         info.UpdatedAt = NowMilliseconds();
-                        SetStatus("准备期间场景发生变化，已中止视频导出，请重新导出");
+                        SetStatus(UiText.Get("准备期间场景发生变化，已中止视频导出，请重新导出"));
                         return;
                     }
                     info.Phase = "rendering";
-                    info.Message = "正在渲染视频帧";
+                    info.Message = UiText.Get("正在渲染视频帧");
                     info.UpdatedAt = NowMilliseconds();
                     var first = new ExportJob(Path.Combine(batch.FramesDirectory, "帧-000000.png"), frameSettings)
                     {
@@ -198,7 +198,7 @@ internal sealed partial class ImGuiEditorWindow
                     batch.Template = first;
                     batch.Status = info;
                     _exportQueue.Enqueue(first);
-                    SetStatus($"已加入视频导出：{frameCount} 帧，{frameRate} 帧/秒");
+                    SetStatus(UiText.Format($"已加入视频导出：{frameCount} 帧，{frameRate} 帧/秒"));
                 },
                 exception =>
                 {
@@ -206,28 +206,28 @@ internal sealed partial class ImGuiEditorWindow
                     info.Message = exception.Message;
                     info.UpdatedAt = NowMilliseconds();
                     MVoxelLog.Error("准备视频导出失败", exception);
-                    SetStatus($"无法开始视频导出：{exception.Message}");
+                    SetStatus(UiText.Format($"无法开始视频导出：{exception.Message}"));
                 },
                 () =>
                 {
                     info.Phase = "canceled";
-                    info.Message = "已取消准备视频导出";
+                    info.Message = UiText.Get("已取消准备视频导出");
                     info.UpdatedAt = NowMilliseconds();
-                    SetStatus("已取消准备视频导出");
+                    SetStatus(UiText.Get("已取消准备视频导出"));
                 });
             if (!started)
             {
-                var message = "已有项目操作正在进行，请稍后重试";
+                var message = UiText.Get("已有项目操作正在进行，请稍后重试");
                 SetStatus(message);
                 return new VideoExportStart(false, outputPath, frameRate, frameCount, message);
             }
             TrackVideoExport(info);
-            SetStatus("正在后台准备视频导出…");
-            return new VideoExportStart(true, outputPath, frameRate, frameCount, "已加入视频导出队列");
+            SetStatus(UiText.Get("正在后台准备视频导出…"));
+            return new VideoExportStart(true, outputPath, frameRate, frameCount, UiText.Get("已加入视频导出队列"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException or JsonException or ArgumentException)
         {
-            SetStatus($"无法开始视频导出：{exception.Message}");
+            SetStatus(UiText.Format($"无法开始视频导出：{exception.Message}"));
             return new VideoExportStart(false, outputPath, frameRate, 0, exception.Message);
         }
     }
@@ -285,7 +285,7 @@ internal sealed partial class ImGuiEditorWindow
         if (batch.Aborted) return;
         if (!succeeded)
         {
-            AbortVideoExport(batch, "视频帧渲染中止", failed: true);
+            AbortVideoExport(batch, UiText.Get("视频帧渲染中止"), failed: true);
             return;
         }
         batch.Completed++;
@@ -294,7 +294,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (batch.Template is not { } template)
             {
-                AbortVideoExport(batch, "视频导出缺少模板帧任务", failed: true);
+                AbortVideoExport(batch, UiText.Get("视频导出缺少模板帧任务"), failed: true);
                 return;
             }
             var outputIndex = batch.Completed;
@@ -306,22 +306,22 @@ internal sealed partial class ImGuiEditorWindow
                 Materials = template.Materials,
             };
             _exportQueue.Enqueue(next);
-            SetStatus($"正在渲染视频：{batch.Completed}/{batch.FrameCount} 帧");
+            SetStatus(UiText.Format($"正在渲染视频：{batch.Completed}/{batch.FrameCount} 帧"));
             return;
         }
         //编码前先核对帧数，缺帧直接中止，不产出不完整的成片
         if (!HasAllVideoFrames(batch, out var written))
         {
-            AbortVideoExport(batch, $"视频帧不完整（应有 {batch.FrameCount} 帧，实际 {written} 帧），已停止编码", failed: true);
+            AbortVideoExport(batch, UiText.Format($"视频帧不完整（应有 {batch.FrameCount} 帧，实际 {written} 帧），已停止编码"), failed: true);
             return;
         }
         if (batch.Status is { } encodingInfo)
         {
             encodingInfo.Phase = "encoding";
-            encodingInfo.Message = "正在编码 MP4";
+            encodingInfo.Message = UiText.Get("正在编码 MP4");
             encodingInfo.UpdatedAt = NowMilliseconds();
         }
-        SetStatus("视频帧渲染完成，正在后台编码 MP4…");
+        SetStatus(UiText.Get("视频帧渲染完成，正在后台编码 MP4…"));
         var cancellation = new CancellationTokenSource();
         var encoding = new VideoEncoding(batch, cancellation);
         _videoEncodings.Add(encoding);
@@ -334,22 +334,22 @@ internal sealed partial class ImGuiEditorWindow
                     if (batch.Status is { } info) info.UpdatedAt = NowMilliseconds();
                     if (task.IsCompletedSuccessfully)
                     {
-                        if (batch.Status is { } done) { done.Phase = "completed"; done.Message = "视频已导出"; }
-                        SetStatus($"视频已导出：{batch.OutputPath}");
+                        if (batch.Status is { } done) { done.Phase = "completed"; done.Message = UiText.Get("视频已导出"); }
+                        SetStatus(UiText.Format($"视频已导出：{batch.OutputPath}"));
                         TryDeleteVideoFrames(batch.FramesDirectory);
                     }
                     else if (task.IsCanceled)
                     {
-                        var reason = batch.Aborted && batch.AbortReason.Length > 0 ? batch.AbortReason : "视频编码已取消";
+                        var reason = batch.Aborted && batch.AbortReason.Length > 0 ? batch.AbortReason : UiText.Get("视频编码已取消");
                         if (batch.Status is { } canceled) { canceled.Phase = "canceled"; canceled.Message = reason; }
-                        SetStatus($"{reason}；成片未生成，帧保留在 {batch.FramesDirectory}");
+                        SetStatus(UiText.Format($"{reason}；成片未生成，帧保留在 {batch.FramesDirectory}"));
                     }
                     else
                     {
-                        var error = task.Exception?.GetBaseException().Message ?? "未知错误";
+                        var error = task.Exception?.GetBaseException().Message ?? UiText.Get("未知错误");
                         if (batch.Status is { } failed) { failed.Phase = "failed"; failed.Message = error; }
                         MVoxelLog.Error($"视频编码失败：{error}");
-                        SetStatus($"视频编码失败：{error}；帧保留在 {batch.FramesDirectory}");
+                        SetStatus(UiText.Format($"视频编码失败：{error}；帧保留在 {batch.FramesDirectory}"));
                     }
                     cancellation.Dispose();
                 });
@@ -377,14 +377,14 @@ internal sealed partial class ImGuiEditorWindow
         foreach (var encoding in cancelling) encoding.Cancellation.Cancel();
         //编码进行中的情况由编码回调给出最终状态
         if (cancelling.Length == 0)
-            SetStatus($"{reason}；视频未生成，已渲染的帧保留在 {batch.FramesDirectory}");
+            SetStatus(UiText.Format($"{reason}；视频未生成，已渲染的帧保留在 {batch.FramesDirectory}"));
     }
 
     /// <summary>取消尚未开始的导出任务；视频帧取消等于中止整条视频</summary>
     private void CancelWaitingExportJob(ExportJob job)
     {
-        if (job.Video is { } batch) AbortVideoExport(batch, "已取消排队中的视频帧", failed: false);
-        else SetStatus($"已取消等待中的导出：{Path.GetFileName(job.Path)}");
+        if (job.Video is { } batch) AbortVideoExport(batch, UiText.Get("已取消排队中的视频帧"), failed: false);
+        else SetStatus(UiText.Format($"已取消等待中的导出：{Path.GetFileName(job.Path)}"));
     }
 
     /// <summary>退出前取消编码并限时等待清理，避免遗留半成品或继续占用输出文件</summary>

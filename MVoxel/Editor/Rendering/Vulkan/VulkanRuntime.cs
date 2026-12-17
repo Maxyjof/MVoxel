@@ -60,7 +60,7 @@ internal sealed class VulkanRuntime : IDisposable
                     true,
                     Vk.Version10,
                     FormatVersion(Vk.Version10),
-                    $"Vulkan Loader 已加载，但读取实例版本失败：{result}");
+                    UiText.Format($"Vulkan Loader 已加载，但读取实例版本失败：{result}"));
                 runtime = new VulkanRuntime(api, info);
                 return false;
             }
@@ -69,7 +69,7 @@ internal sealed class VulkanRuntime : IDisposable
                 true,
                 apiVersion,
                 FormatVersion(apiVersion),
-                "Vulkan Loader 已加载");
+                UiText.Get("Vulkan Loader 已加载"));
             runtime = new VulkanRuntime(api, info);
             return true;
         }
@@ -78,8 +78,8 @@ internal sealed class VulkanRuntime : IDisposable
             info = new VulkanRuntimeInfo(
                 false,
                 0,
-                "不可用",
-                $"无法加载 Vulkan Loader：{exception.Message}");
+                UiText.Get("不可用"),
+                UiText.Format($"无法加载 Vulkan Loader：{exception.Message}"));
             runtime = null;
             return false;
         }

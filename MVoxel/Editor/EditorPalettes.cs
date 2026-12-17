@@ -122,7 +122,7 @@ public static class EditorPalettes
         var path = Path.GetFullPath(Path.Combine(assetsRoot,
             normalized.Replace('/', Path.DirectorySeparatorChar)));
         if (!path.StartsWith(assetsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("调色板路径必须位于 Assets 下", nameof(relativePath));
+            throw new ArgumentException(UiText.Get("调色板路径必须位于 Assets 下"), nameof(relativePath));
         return path;
     }
 

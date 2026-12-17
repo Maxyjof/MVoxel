@@ -124,7 +124,7 @@ public sealed class MaterialAsset
     public static MaterialAsset Parse(string json)
     {
         var material = JsonSerializer.Deserialize<MaterialAsset>(json, JsonOptions)
-            ?? throw new InvalidDataException("材质文件为空");
+            ?? throw new InvalidDataException(UiText.Get("材质文件为空"));
         material.Normalize();
         return material;
     }
@@ -156,7 +156,7 @@ public sealed class MaterialAsset
         foreach (var slot in materials.Keys)
         {
             if (slot is < 0 or >= TableSlots)
-                throw new ArgumentOutOfRangeException(nameof(materials), slot, "材质槽必须在0到65535之间");
+                throw new ArgumentOutOfRangeException(nameof(materials), slot, UiText.Get("材质槽必须在0到65535之间"));
             slotCount = Math.Max(slotCount, slot + 1);
         }
 

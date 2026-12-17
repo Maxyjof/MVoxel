@@ -27,7 +27,7 @@ internal sealed partial class ImGuiEditorWindow
             if (ImGui.IsKeyPressed(ImGuiKey.Escape))
             {
                 _screenColorSampling = false;
-                SetStatus("已取消取色");
+                SetStatus(UiText.Get("已取消取色"));
             }
             else if (_screenColorSamplingArmed && ImGui.IsItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             {
@@ -41,9 +41,9 @@ internal sealed partial class ImGuiEditorWindow
                     _sampledBrushColor = color;
                     _activeTool = EditorTool.Draw;
                     _screenColorSampling = false;
-                    SetStatus($"已取显示颜色：RGB({color.R}, {color.G}, {color.B})");
+                    SetStatus(UiText.Format($"已取显示颜色：RGB({color.R}, {color.G}, {color.B})"));
                 }
-                else SetStatus("无法读取此处颜色，请在编辑器窗口内重试或按 Esc 取消");
+                else SetStatus(UiText.Get("无法读取此处颜色，请在编辑器窗口内重试或按 Esc 取消"));
             }
         }
         ImGui.End();
@@ -70,7 +70,7 @@ internal sealed partial class ImGuiEditorWindow
         EnsureModelBrushMaterialTarget();
         SetModelBrushMaterialSlot(value.MaterialSlot);
         _brushEmissive = (value.Flags & (byte)MVoxel.Voxels.VoxelFlags.Emissive) != 0;
-        SetStatus($"已取体素原色：RGB({value.Color.R}, {value.Color.G}, {value.Color.B})，并取样材质与发光标记");
+        SetStatus(UiText.Format($"已取体素原色：RGB({value.Color.R}, {value.Color.G}, {value.Color.B})，并取样材质与发光标记"));
         return true;
     }
 }

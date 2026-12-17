@@ -34,9 +34,9 @@ public sealed class VoxExportPlan
     public IReadOnlyList<string> Write(string path, bool confirmLoss = false)
     {
         if (LossSummary.RequiresMaterialDecision)
-            throw new InvalidOperationException("材质种类超过VOX的255项容量，需要进一步确认材质简化策略");
+            throw new InvalidOperationException(UiText.Get("材质种类超过VOX的255项容量，需要进一步确认材质简化策略"));
         if (LossSummary.HasLoss && !confirmLoss)
-            throw new InvalidOperationException("VOX导出存在损失，请先查看LossSummary并明确确认");
+            throw new InvalidOperationException(UiText.Get("VOX导出存在损失，请先查看LossSummary并明确确认"));
         return _write(path);
     }
 }

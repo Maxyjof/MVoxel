@@ -43,13 +43,13 @@ internal sealed class MeshData
     internal MeshData Validate()
     {
         if (Positions.Length % 3 != 0 || Positions.Length == 0)
-            throw new InvalidDataException("网格顶点数组不是有限的三元组序列");
+            throw new InvalidDataException(UiText.Get("网格顶点数组不是有限的三元组序列"));
         if (VertexCount > MaximumVertexCount)
-            throw new InvalidDataException($"网格顶点数 {VertexCount} 超过上限 {MaximumVertexCount}");
+            throw new InvalidDataException(UiText.Format($"网格顶点数 {VertexCount} 超过上限 {MaximumVertexCount}"));
         if (Indices.Length == 0 || Indices.Length % 3 != 0)
-            throw new InvalidDataException("网格索引数组不是非空的三角形序列");
+            throw new InvalidDataException(UiText.Get("网格索引数组不是非空的三角形序列"));
         if (Indices.Length > MaximumIndexCount)
-            throw new InvalidDataException($"网格索引数 {Indices.Length} 超过上限 {MaximumIndexCount}");
+            throw new InvalidDataException(UiText.Format($"网格索引数 {Indices.Length} 超过上限 {MaximumIndexCount}"));
 
         var min = new Vector3(float.MaxValue);
         var max = new Vector3(float.MinValue);
@@ -59,7 +59,7 @@ internal sealed class MeshData
             var y = Positions[i + 1];
             var z = Positions[i + 2];
             if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
-                throw new InvalidDataException("网格顶点包含 NaN 或无穷坐标");
+                throw new InvalidDataException(UiText.Get("网格顶点包含 NaN 或无穷坐标"));
             min = Vector3.Min(min, new Vector3(x, y, z));
             max = Vector3.Max(max, new Vector3(x, y, z));
         }
@@ -67,12 +67,12 @@ internal sealed class MeshData
         for (var i = 0; i < Indices.Length; i++)
         {
             if (Indices[i] < 0 || Indices[i] >= VertexCount)
-                throw new InvalidDataException($"网格索引 {Indices[i]} 超出顶点范围");
+                throw new InvalidDataException(UiText.Format($"网格索引 {Indices[i]} 超出顶点范围"));
         }
 
         // 退化包围盒（任一无限延伸或全部零跨度）无法建立体素映射
         if (max.X - min.X < 1e-6F && max.Y - min.Y < 1e-6F && max.Z - min.Z < 1e-6F)
-            throw new InvalidDataException("网格包围盒退化，无法体素化");
+            throw new InvalidDataException(UiText.Get("网格包围盒退化，无法体素化"));
 
         BoundsMin = min;
         BoundsMax = max;

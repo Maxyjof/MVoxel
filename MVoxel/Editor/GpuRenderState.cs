@@ -198,18 +198,18 @@ internal sealed class GpuPipelineStatus
     /// <summary>设备不可恢复时把管线标记为失败</summary>
     internal void MarkUnavailable(string reason, int deviceGeneration)
     {
-        RecordTerminalFailure("设备恢复", reason, deviceGeneration);
+        RecordTerminalFailure(UiText.Get("设备恢复"), reason, deviceGeneration);
     }
 
     /// <summary>阶段名称，供界面区分编译、等待与失败</summary>
     internal string StageLabel => State switch
     {
-        GpuPipelineState.Compiling => "编译中",
-        GpuPipelineState.PreparingWorkset => "准备工作集",
-        GpuPipelineState.Drawable => "可绘制",
-        GpuPipelineState.WaitingRetry => "等待重试",
-        GpuPipelineState.Failed => "失败",
-        _ => "未创建",
+        GpuPipelineState.Compiling => UiText.Get("编译中"),
+        GpuPipelineState.PreparingWorkset => UiText.Get("准备工作集"),
+        GpuPipelineState.Drawable => UiText.Get("可绘制"),
+        GpuPipelineState.WaitingRetry => UiText.Get("等待重试"),
+        GpuPipelineState.Failed => UiText.Get("失败"),
+        _ => UiText.Get("未创建"),
     };
 
     /// <summary>简短状态文本，包含重试倒计时与失败原因</summary>
@@ -217,17 +217,17 @@ internal sealed class GpuPipelineStatus
     {
         return State switch
         {
-            GpuPipelineState.Compiling => "显卡管线编译中",
-            GpuPipelineState.PreparingWorkset => "正在准备显卡工作集",
-            GpuPipelineState.WaitingRetry => $"{RemainingRetrySeconds(nowMs)}秒后重试：{Shorten(LastReason)}",
-            GpuPipelineState.Failed => $"失败：{Shorten(LastReason)}",
+            GpuPipelineState.Compiling => UiText.Get("显卡管线编译中"),
+            GpuPipelineState.PreparingWorkset => UiText.Get("正在准备显卡工作集"),
+            GpuPipelineState.WaitingRetry => UiText.Format($"{RemainingRetrySeconds(nowMs)}秒后重试：{Shorten(LastReason)}"),
+            GpuPipelineState.Failed => UiText.Format($"失败：{Shorten(LastReason)}"),
             _ => string.Empty,
         };
     }
 
     private static string Shorten(string reason)
     {
-        if (string.IsNullOrWhiteSpace(reason)) return "未知原因";
+        if (string.IsNullOrWhiteSpace(reason)) return UiText.Get("未知原因");
         var oneLine = reason.Replace('\r', ' ').Replace('\n', ' ').Trim();
         return oneLine.Length <= 80 ? oneLine : string.Concat(oneLine.AsSpan(0, 79), "…");
     }
@@ -451,9 +451,9 @@ internal sealed partial class ImGuiEditorWindow
         var parts = new List<string>(3);
         if (!string.IsNullOrEmpty(_gpuState.DeviceNotice)) parts.Add(_gpuState.DeviceNotice);
         var renderText = _gpuState.Render.Describe(nowMs);
-        if (renderText.Length > 0) parts.Add("渲染：" + renderText);
+        if (renderText.Length > 0) parts.Add(UiText.Get("渲染：") + renderText);
         var sceneText = _gpuState.Scene.Describe(nowMs);
-        if (sceneText.Length > 0) parts.Add("场景：" + sceneText);
+        if (sceneText.Length > 0) parts.Add(UiText.Get("场景：") + sceneText);
         var text = string.Join("；", parts);
         _pipelineStatus = text.Length > 200 ? string.Concat(text.AsSpan(0, 199), "…") : text;
     }
@@ -466,20 +466,20 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>可用性结论与原因</returns>
     private GpuExportGate EvaluateExportGate(RenderSettings settings, string? outputPath = null)
     {
-        if (_project is null || _sceneDocument is null) return GpuExportGate.Blocked("请先打开项目");
-        if (_gpuState.DeviceUnrecoverable) return GpuExportGate.Blocked("显卡设备不可用，无法执行显卡导出");
+        if (_project is null || _sceneDocument is null) return GpuExportGate.Blocked(UiText.Get("请先打开项目"));
+        if (_gpuState.DeviceUnrecoverable) return GpuExportGate.Blocked(UiText.Get("显卡设备不可用，无法执行显卡导出"));
         // 预览后端选择CPU只影响视口演示，导出始终使用独立显卡管线，设备可用时仍允许排队
         if (!string.IsNullOrWhiteSpace(outputPath) && !IsValidExportOutputPath(outputPath))
-            return GpuExportGate.Blocked("输出路径无效");
+            return GpuExportGate.Blocked(UiText.Get("输出路径无效"));
         if (_exportQueueStatus.Paused)
-            return GpuExportGate.Blocked($"导出已暂停：{_exportQueueStatus.Reason}");
-        if (_gpuState.DeviceRecovering) return GpuExportGate.OnlyQueue("显卡设备恢复中，任务会在恢复后执行");
-        if (_vulkan is null || _imguiRenderer is null) return GpuExportGate.Blocked("渲染设备不可用，无法执行显卡导出");
+            return GpuExportGate.Blocked(UiText.Format($"导出已暂停：{_exportQueueStatus.Reason}"));
+        if (_gpuState.DeviceRecovering) return GpuExportGate.OnlyQueue(UiText.Get("显卡设备恢复中，任务会在恢复后执行"));
+        if (_vulkan is null || _imguiRenderer is null) return GpuExportGate.Blocked(UiText.Get("渲染设备不可用，无法执行显卡导出"));
         var exportText = _gpuState.Export.Describe(Environment.TickCount64);
         if (_gpuState.Export.State == GpuPipelineState.WaitingRetry)
-            return GpuExportGate.OnlyQueue("导出管线" + exportText);
+            return GpuExportGate.OnlyQueue(UiText.Get("导出管线") + exportText);
         if (_gpuState.Export.State == GpuPipelineState.Failed)
-            return GpuExportGate.Blocked("导出管线不可用：" + _gpuState.Export.LastReason);
+            return GpuExportGate.Blocked(UiText.Get("导出管线不可用：") + _gpuState.Export.LastReason);
         return GpuExportGate.Ready;
     }
 
@@ -521,7 +521,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_gpuState.DeviceUnrecoverable) return;
         var alreadyRecovering = _gpuState.DeviceRecovering;
-        _gpuState.MarkDeviceLost("显卡设备丢失，正在恢复渲染设备…");
+        _gpuState.MarkDeviceLost(UiText.Get("显卡设备丢失，正在恢复渲染设备…"));
         if (!alreadyRecovering) MVoxelLog.Warn($"检测到Vulkan设备丢失，开始恢复渲染设备：{reason}");
         RefreshGpuCompatibilityFields();
     }
@@ -605,26 +605,26 @@ internal sealed partial class ImGuiEditorWindow
         _exportQueueStatus.ResetForDevice();
         var snapshotPath = TryPreserveUnsavedSnapshotForGpuFailure();
         var message = new System.Text.StringBuilder();
-        message.AppendLine("显卡设备丢失后自动恢复失败，GPU渲染与导出已停止。");
+        message.AppendLine(UiText.Get("显卡设备丢失后自动恢复失败，GPU渲染与导出已停止。"));
         if (_project is not null)
         {
-            message.AppendLine($"项目位置：{_project.RootPath}");
-            message.AppendLine($"日志位置：{AppPaths.LogFilePath}");
+            message.AppendLine(UiText.Format($"项目位置：{_project.RootPath}"));
+            message.AppendLine(UiText.Format($"日志位置：{AppPaths.LogFilePath}"));
         }
         if (snapshotPath is not null)
-            message.AppendLine($"未保存内容已另存为恢复快照：{snapshotPath}，原项目文件未被覆盖。");
+            message.AppendLine(UiText.Format($"未保存内容已另存为恢复快照：{snapshotPath}，原项目文件未被覆盖。"));
         else if (_sceneDocumentDirty)
-            message.AppendLine("未能写入未保存内容的恢复快照，原项目文件未被覆盖，请勿直接覆盖原场景。");
+            message.AppendLine(UiText.Get("未能写入未保存内容的恢复快照，原项目文件未被覆盖，请勿直接覆盖原场景。"));
         else
-            message.AppendLine("当前没有未保存的场景修改。");
-        message.AppendLine("可以先复制项目目录，再关闭编辑器并重启。");
-        SetStatus("显卡设备不可用，自动恢复已停止");
+            message.AppendLine(UiText.Get("当前没有未保存的场景修改。"));
+        message.AppendLine(UiText.Get("可以先复制项目目录，再关闭编辑器并重启。"));
+        SetStatus(UiText.Get("显卡设备不可用，自动恢复已停止"));
         MVoxelLog.Error("GPU设备恢复失败：" + message.ToString().Replace(Environment.NewLine, " "));
         // 允许窗口在无呈现能力时正常关闭，避免卡死
         _allowWindowClose = true;
         if (_gpuUnrecoverablePrompted) return;
         _gpuUnrecoverablePrompted = true;
-        NativeDialogs.ShowSystemMessage("MVoxel 显卡设备不可用", message.ToString().TrimEnd(), error: true);
+        NativeDialogs.ShowSystemMessage(UiText.Get("MVoxel 显卡设备不可用"), message.ToString().TrimEnd(), error: true);
     }
 
     /// <summary>
@@ -663,13 +663,13 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_gpuState.DeviceUnrecoverable)
         {
-            SetStatus("显卡设备不可用，无法重试导出");
+            SetStatus(UiText.Get("显卡设备不可用，无法重试导出"));
             return;
         }
         _exportQueueStatus.Resume();
         _gpuState.Export.RequestRetry();
         RefreshGpuCompatibilityFields();
-        SetStatus("已恢复导出队列，将重新尝试当前任务");
+        SetStatus(UiText.Get("已恢复导出队列，将重新尝试当前任务"));
     }
 
     /// <summary>导出暂停后用户选择取消当前任务或等待任务</summary>
@@ -688,7 +688,7 @@ internal sealed partial class ImGuiEditorWindow
             foreach (var job in pending) CancelWaitingExportJob(job);
         }
         RefreshGpuCompatibilityFields();
-        SetStatus("已取消暂停的导出任务");
+        SetStatus(UiText.Get("已取消暂停的导出任务"));
     }
 
     /// <summary>判断当前是否允许排队导出，并给出不可用原因</summary>
@@ -732,19 +732,19 @@ internal sealed partial class ImGuiEditorWindow
         {
             // 初始化阶段失败必须释放失效实例并暂停同类任务，等待用户选择重试或取消
             DisposeExportPipeline();
-            var reason = $"{stage}失败：{exception.Message}";
+            var reason = UiText.Format($"{stage}失败：{exception.Message}");
             _gpuState.Export.RecordTerminalFailure(stage, exception.Message, _gpuState.DeviceGeneration);
             _exportQueueStatus.PauseForInitializationFailure(stage, reason);
             RefreshGpuCompatibilityFields();
-            SetStatus($"导出已暂停：{reason}");
+            SetStatus(UiText.Format($"导出已暂停：{reason}"));
             MVoxelLog.Error($"导出管线{stage}失败，已释放失效实例并暂停队列", exception);
             return;
         }
         MVoxelLog.Error("导出渲染任务失败", exception);
-        SetStatus($"导出失败：{exception.Message}");
+        SetStatus(UiText.Format($"导出失败：{exception.Message}"));
         if (job is not null) CompleteVideoFrame(job, false);
         _activeExport = null;
-        var paused = _exportQueueStatus.RecordTaskFailure(stage, $"{stage}失败：{exception.Message}");
+        var paused = _exportQueueStatus.RecordTaskFailure(stage, UiText.Format($"{stage}失败：{exception.Message}"));
         if (paused)
         {
             RefreshGpuCompatibilityFields();

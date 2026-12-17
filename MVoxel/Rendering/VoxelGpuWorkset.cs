@@ -556,7 +556,7 @@ public sealed class VoxelGpuWorkset
         if (pairs.Length == 0) return pairs;
         if (localCells.Length < VoxelWorld.ChunkVolume)
         {
-            throw new ArgumentException("区块局部缓冲长度不足", nameof(localCells));
+            throw new ArgumentException(UiText.Get("区块局部缓冲长度不足"), nameof(localCells));
         }
 
         // 先把本区块写进密集数组：区块内邻居查询因此退化成一次数组下标，
@@ -798,7 +798,7 @@ public sealed class VoxelGpuWorkset
         var extent = checked(maximum - minimum + 1L);
         if (extent <= 0 || extent > int.MaxValue)
         {
-            throw new InvalidDataException($"GPU 工作集{parameterName}范围超出 32 位局部坐标限制");
+            throw new InvalidDataException(UiText.Format($"GPU 工作集{parameterName}范围超出 32 位局部坐标限制"));
         }
 
         return extent;

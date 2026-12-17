@@ -28,7 +28,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private void DrawHistoryConfirmationDialog()
     {
-        const string title = "确认撤销或重做##HistoryWarning";
+        var title = UiText.Get("确认撤销或重做##HistoryWarning");
         if (_openHistoryConfirmation)
         {
             ImGui.OpenPopup(title);
@@ -51,7 +51,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.SetNextWindowSize(new System.Numerics.Vector2(dialogWidth, 0F), ImGuiCond.Appearing);
         ImGui.SetNextWindowSizeConstraints(new System.Numerics.Vector2(280F, 0F), ImGui.GetIO().DisplaySize * .9F);
         if (!CenteredModal.Begin(title, ImGuiWindowFlags.AlwaysAutoResize)) return;
-        ImGui.TextWrapped($"即将{(pending.Forward ? "重做" : "撤销")}：{pending.Command.Name}");
+        ImGui.TextWrapped(UiText.Format($"即将{(pending.Forward ? UiText.Get("重做") : UiText.Get("撤销"))}：{pending.Command.Name}"));
         ImGui.Separator();
         var warningHeight = Math.Min(ImGui.GetIO().DisplaySize.Y * .5F,
             ImGui.CalcTextSize(pending.Warning, false, Math.Max(1F, ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ScrollbarSize)).Y + ImGui.GetStyle().WindowPadding.Y * 2F);
@@ -59,11 +59,11 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.TextWrapped(pending.Warning);
         ImGui.EndChild();
         ImGui.Spacing();
-        ImGui.TextWrapped("请确认以上影响。取消不会修改数据或移动撤销/重做记录。");
+        ImGui.TextWrapped(UiText.Get("请确认以上影响。取消不会修改数据或移动撤销/重做记录。"));
         ImGui.Spacing();
-        var confirm = ImGui.Button("确认执行");
+        var confirm = ImGui.Button(UiText.Get("确认执行"));
         ImGui.SameLine();
-        var cancel = ImGui.Button("取消") || ImGui.IsKeyPressed(ImGuiKey.Escape, false);
+        var cancel = ImGui.Button(UiText.Get("取消")) || ImGui.IsKeyPressed(ImGuiKey.Escape, false);
         ImGui.SetItemDefaultFocus();
         if (confirm || cancel)
         {
@@ -87,7 +87,7 @@ internal sealed partial class ImGuiEditorWindow
         nameof(_sceneSliceKeepGreater), nameof(_worldLoadFailed),
         nameof(_editingMaterialPath),
     }.Select(name => typeof(ImGuiEditorWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic))
-        .Select(field => field ?? throw new InvalidOperationException("撤销状态字段不存在")).ToArray();
+        .Select(field => field ?? throw new InvalidOperationException(UiText.Get("撤销状态字段不存在"))).ToArray();
 
     private bool AcceptsHistoryFile(string path)
     {
@@ -173,10 +173,10 @@ internal sealed partial class ImGuiEditorWindow
         {
             var created = after.Objects.Keys.Count(id => !before.Objects.ContainsKey(id));
             var removed = before.Objects.Keys.Count(id => !after.Objects.ContainsKey(id));
-            var name = _historyCommands.FirstOrDefault()?.Name ?? (created > 0 && removed > 0 ? "导入或替换场景对象" :
-                created > 0 ? $"创建对象（{created}）" : removed > 0 ? $"移除对象（{removed}）" : files is not null ? "资产与配置修改" :
-                before.SceneJson != after.SceneJson ? "场景属性与层级修改" :
-                before.EditorSettings != after.EditorSettings || before.ProjectSettings != after.ProjectSettings ? "配置修改" : "编辑器操作");
+            var name = _historyCommands.FirstOrDefault()?.Name ?? (created > 0 && removed > 0 ? UiText.Get("导入或替换场景对象") :
+                created > 0 ? UiText.Format($"创建对象（{created}）") : removed > 0 ? UiText.Format($"移除对象（{removed}）") : files is not null ? UiText.Get("资产与配置修改") :
+                before.SceneJson != after.SceneJson ? UiText.Get("场景属性与层级修改") :
+                before.EditorSettings != after.EditorSettings || before.ProjectSettings != after.ProjectSettings ? UiText.Get("配置修改") : UiText.Get("编辑器操作"));
             _historyCommitting = true;
             try { _voxelHistory.RecordExecuted(new EditorTransaction(this, name, before, after, _historyCommands.ToArray(), files)); }
             finally { _historyCommitting = false; }
@@ -300,7 +300,7 @@ internal sealed partial class ImGuiEditorWindow
             var source = forward ? before : after;
             var target = forward ? after : before;
             var removed = source.Objects.Keys.Count(id => !target.Objects.ContainsKey(id));
-            if (removed > 0) warnings.Add($"此操作会从场景移除 {removed} 个对象及其组件和模型数据。");
+            if (removed > 0) warnings.Add(UiText.Format($"此操作会从场景移除 {removed} 个对象及其组件和模型数据。"));
             // 体素数据的撤销重做属于日常编辑，直接用新的世界引用覆盖旧引用即可，不再弹窗确认；
             // 只有对象增删和磁盘文件冲突这类真正不可逆的后果才需要提醒。
             return warnings.Count == 0 ? null : string.Join("\n\n", warnings);

@@ -36,6 +36,6 @@ internal sealed partial class ImGuiEditorWindow
         });
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         AtomicFile.WriteText(path, JsonSerializer.Serialize(clip, new JsonSerializerOptions { WriteIndented = true }));
-        SetStatus($"录制体素动画第{animation.CurrentFrame}帧：{changedCellCount:N0}格");
+        SetStatus(UiText.Format($"录制体素动画第{animation.CurrentFrame}帧：{changedCellCount:N0}格"));
     }
 }

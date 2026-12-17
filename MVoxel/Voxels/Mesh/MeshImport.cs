@@ -24,7 +24,7 @@ public static class MeshImport
             ".obj" => ObjReader.Read(path),
             ".stl" => StlReader.Read(path),
             ".glb" or ".gltf" => GltfReader.Read(path),
-            _ => throw new InvalidDataException($"不支持的网格格式：{extension}"),
+            _ => throw new InvalidDataException(UiText.Format($"不支持的网格格式：{extension}")),
         };
     }
 

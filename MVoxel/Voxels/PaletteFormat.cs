@@ -21,7 +21,7 @@ public static class PaletteFormat
         ArgumentNullException.ThrowIfNull(colors);
         if (colors.Length != VoxelPalette.EntryCount)
         {
-            throw new ArgumentException($"调色板必须恰好 {VoxelPalette.EntryCount} 项", nameof(colors));
+            throw new ArgumentException(UiText.Format($"调色板必须恰好 {VoxelPalette.EntryCount} 项"), nameof(colors));
         }
 
         var bytes = new byte[FileSize];
@@ -60,7 +60,7 @@ public static class PaletteFormat
         ArgumentNullException.ThrowIfNull(bytes);
         if (bytes.Length != FileSize)
         {
-            throw new InvalidDataException($"调色板文件应为 {FileSize} 字节，实际 {bytes.Length} 字节");
+            throw new InvalidDataException(UiText.Format($"调色板文件应为 {FileSize} 字节，实际 {bytes.Length} 字节"));
         }
 
         var colors = new Rgba32[VoxelPalette.EntryCount];

@@ -103,9 +103,9 @@ internal static unsafe class VulkanHardwareRayTracing
         var supportsAddress = (extensions.Contains(KhrBufferDeviceAddress.ExtensionName) ||
             properties.ApiVersion >= Vk.Version12) && bufferAddress.BufferDeviceAddress;
         var supportsDeferred = extensions.Contains(KhrDeferredHostOperations.ExtensionName);
-        var diagnostic = $"设备 {name}，AS={supportsAcceleration}，Pipeline={supportsPipeline}，" +
+        var diagnostic = UiText.Format($"设备 {name}，AS={supportsAcceleration}，Pipeline={supportsPipeline}，") +
             $"RayQuery={supportsRayQuery}，BDA={supportsAddress}，DeferredHost={supportsDeferred}，SPIRV14={spirv14}，" +
-            $"阶段资源={properties.Limits.MaxPerStageResources}，AS描述符={accelerationLimits.MaxPerStageDescriptorAccelerationStructures}/{accelerationLimits.MaxDescriptorSetAccelerationStructures}";
+            UiText.Format($"阶段资源={properties.Limits.MaxPerStageResources}，AS描述符={accelerationLimits.MaxPerStageDescriptorAccelerationStructures}/{accelerationLimits.MaxDescriptorSetAccelerationStructures}");
         return new VulkanHardwareRayTracingCapabilities(name, supportsAcceleration, supportsPipeline,
             supportsRayQuery, supportsAddress, supportsDeferred, diagnostic);
     }
@@ -153,6 +153,6 @@ internal static unsafe class VulkanHardwareRayTracing
             length++;
         }
 
-        return Marshal.PtrToStringUTF8((nint)value, length) ?? "未命名 Vulkan 设备";
+        return Marshal.PtrToStringUTF8((nint)value, length) ?? UiText.Get("未命名 Vulkan 设备");
     }
 }

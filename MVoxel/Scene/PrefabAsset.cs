@@ -90,7 +90,7 @@ public static class PrefabSerializer
         ArgumentNullException.ThrowIfNull(source);
         var json = JsonSerializer.Serialize(source, Options);
         return JsonSerializer.Deserialize<PrefabAsset>(json, Options)
-            ?? throw new InvalidDataException("无法复制预制体资产");
+            ?? throw new InvalidDataException(UiText.Get("无法复制预制体资产"));
     }
 
     /// <summary>

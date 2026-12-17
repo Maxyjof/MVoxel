@@ -172,7 +172,7 @@ internal sealed partial class ImGuiEditorWindow
                 DrawWorldCircle(drawList, origin, size, camera, pointWorld, ToWorld(planeUp), ToWorld(planeRight),
                     rollRadius, ToPackedColor(EditorPalette.Accent), 2F);
                 drawList.AddText(pivotScreen + new Vector2(10F, 10F),
-                    ToPackedColor(EditorPalette.MutedText), "截面滚转");
+                    ToPackedColor(EditorPalette.MutedText), UiText.Get("截面滚转"));
                 return;
             }
             case SceneGizmoMode.Scale:
@@ -193,16 +193,16 @@ internal sealed partial class ImGuiEditorWindow
             var color = ToPackedColor(CurveRotationColor);
             DrawWorldLine(drawList, origin, size, camera, pointWorld, upHandle, color, 1.6F);
             drawList.AddCircleFilled(upScreen, 4.5F, color, 12);
-            drawList.AddText(upScreen + new Vector2(6F, -4F), color, "朝向");
+            drawList.AddText(upScreen + new Vector2(6F, -4F), color, UiText.Get("朝向"));
         }
 
         // 直线插值不参与切线运算，画切线手柄只会让人以为它有效
         if (data.Interpolation != CurveInterpolation.Linear)
         {
             DrawCurveTangentHandle(drawList, origin, size, camera, pointWorld, point.TangentIn,
-                ToPackedColor(CurveTangentInColor), "入");
+                ToPackedColor(CurveTangentInColor), UiText.Get("入"));
             DrawCurveTangentHandle(drawList, origin, size, camera, pointWorld, point.TangentOut,
-                ToPackedColor(CurveTangentOutColor), "出");
+                ToPackedColor(CurveTangentOutColor), UiText.Get("出"));
         }
     }
 
@@ -628,7 +628,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!changed) return;
         MarkSceneDocumentDirty();
         _pipeline?.ResetAccumulation();
-        SetStatus("曲线已更新，体素已同步重建");
+        SetStatus(UiText.Get("曲线已更新，体素已同步重建"));
     }
 
     /// <summary>
@@ -645,7 +645,7 @@ internal sealed partial class ImGuiEditorWindow
         points.RemoveAt(index);
         SceneComponentTypes.WriteCurveRenderer(component, data with { Points = points.ToArray() });
         _curvePointIndex = points.Count == 0 ? -1 : Math.Clamp(index - 1, 0, points.Count - 1);
-        RebuildGeneratedVoxels(sceneObject, component, points.Count == 0 ? "已删除最后一个控制点" : "已删除控制点");
+        RebuildGeneratedVoxels(sceneObject, component, points.Count == 0 ? UiText.Get("已删除最后一个控制点") : UiText.Get("已删除控制点"));
     }
 
     /// <summary>
@@ -666,7 +666,7 @@ internal sealed partial class ImGuiEditorWindow
         CurveSpline.RecomputeAutoTangents(points, data.Closed);
         SceneComponentTypes.WriteCurveRenderer(component, data with { Points = points.ToArray() });
         _curvePointIndex = afterIndex + 1;
-        RebuildGeneratedVoxels(sceneObject, component, "已在曲线上插入控制点");
+        RebuildGeneratedVoxels(sceneObject, component, UiText.Get("已在曲线上插入控制点"));
     }
 
     /// <summary>

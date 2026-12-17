@@ -10,7 +10,7 @@ internal static class EmissiveLightHierarchy
 
     internal static Node[] Build(Vector3[] positions, float[] powers)
     {
-        if (positions.Length != powers.Length) throw new ArgumentException("光源位置和功率数量不一致");
+        if (positions.Length != powers.Length) throw new ArgumentException(UiText.Get("光源位置和功率数量不一致"));
         if (positions.Length == 0) return [];
         var nodes = new List<Node>();
         BuildRange(0, positions.Length);

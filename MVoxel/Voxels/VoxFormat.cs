@@ -48,7 +48,7 @@ public static class VoxFormat
     {
         ArgumentNullException.ThrowIfNull(world);
         if (!world.TryGetBounds(out _, out _))
-            throw new InvalidOperationException("空模型不能导出 VOX，请先绘制方块。");
+            throw new InvalidOperationException(UiText.Get("空模型不能导出 VOX，请先绘制方块。"));
         WriteSceneFiles(path, [new VoxScenePart("模型", world, VoxelCoord64.Zero)]);
     }
 
@@ -87,10 +87,10 @@ public static class VoxFormat
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(parts);
         if (WorldRegionExtent % MaximumAxisExtent != 0 || WorldRegionExtent < MaximumAxisExtent)
-            throw new InvalidOperationException("VOX 世界分区必须大于等于单模型上限且为整数倍");
+            throw new InvalidOperationException(UiText.Get("VOX 世界分区必须大于等于单模型上限且为整数倍"));
 
         var regions = CollectRegions(parts);
-        if (regions.Count == 0) throw new InvalidOperationException("没有可导出的体素，请先绘制方块。");
+        if (regions.Count == 0) throw new InvalidOperationException(UiText.Get("没有可导出的体素，请先绘制方块。"));
 
         var directory = Path.GetDirectoryName(path) ?? string.Empty;
         var stem = Path.GetFileNameWithoutExtension(path);
@@ -100,7 +100,7 @@ public static class VoxFormat
         foreach (var (minimum, partChunks) in regions)
         {
             if (partChunks.Sum(item => item.Chunks.Count) > MaximumModels)
-                throw new InvalidOperationException("场景切块后超过 VOX 模型数量上限。");
+                throw new InvalidOperationException(UiText.Get("场景切块后超过 VOX 模型数量上限。"));
             var target = regions.Count == 1
                 ? path
                 : Path.Combine(directory, FormattableString.Invariant(
@@ -246,7 +246,7 @@ public static class VoxFormat
     /// <returns>合并后的世界</returns>
     public static VoxelWorld Read(string path)
     {
-        if (new FileInfo(path).Length > MaximumFileBytes) throw new InvalidDataException("VOX 文件超过读取上限。");
+        if (new FileInfo(path).Length > MaximumFileBytes) throw new InvalidDataException(UiText.Get("VOX 文件超过读取上限。"));
         return Read(File.ReadAllBytes(path));
     }
 
@@ -262,7 +262,7 @@ public static class VoxFormat
     /// <returns>解析结果</returns>
     public static VoxDocument ReadDocument(string path)
     {
-        if (new FileInfo(path).Length > MaximumFileBytes) throw new InvalidDataException("VOX 文件超过读取上限。");
+        if (new FileInfo(path).Length > MaximumFileBytes) throw new InvalidDataException(UiText.Get("VOX 文件超过读取上限。"));
         return ReadDocument(File.ReadAllBytes(path));
     }
 
@@ -272,8 +272,8 @@ public static class VoxFormat
     public static VoxDocument ReadDocument(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        if (bytes.Length < 20 || bytes.Length > MaximumFileBytes) throw new InvalidDataException("VOX 文件长度无效。");
-        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes) != Magic) throw new InvalidDataException("不是 VOX 文件。");
+        if (bytes.Length < 20 || bytes.Length > MaximumFileBytes) throw new InvalidDataException(UiText.Get("VOX 文件长度无效。"));
+        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes) != Magic) throw new InvalidDataException(UiText.Get("不是 VOX 文件。"));
         return VoxDocumentReader.Read(bytes);
     }
 
@@ -521,7 +521,7 @@ public static class VoxFormat
 
     /// <summary>场景图平移是 int32，超出范围直接报错，不做静默截断</summary>
     private static int ToInt32(long value) => value is < int.MinValue or > int.MaxValue
-        ? throw new InvalidOperationException("模型位置超出 .vox 场景图可表示的整数范围")
+        ? throw new InvalidOperationException(UiText.Get("模型位置超出 .vox 场景图可表示的整数范围"))
         : (int)value;
 
     /// <summary>单位旋转：bit0-1=0、bit2-3=1、符号位全为零</summary>

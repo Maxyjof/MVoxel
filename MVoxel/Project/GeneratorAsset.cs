@@ -190,26 +190,26 @@ generator.define({
         try
         {
             asset = JsonSerializer.Deserialize<GeneratorAsset>(json, JsonOptions)
-                ?? throw new InvalidDataException("生成器文件为空");
+                ?? throw new InvalidDataException(UiText.Get("生成器文件为空"));
         }
         catch (JsonException exception)
         {
-            throw new InvalidDataException($"生成器文件不是合法 JSON：{exception.Message}");
+            throw new InvalidDataException(UiText.Format($"生成器文件不是合法 JSON：{exception.Message}"));
         }
 
         if (asset.FormatVersion != CurrentFormatVersion)
         {
-            throw new InvalidDataException($"生成器文件版本 {asset.FormatVersion} 不受支持");
+            throw new InvalidDataException(UiText.Format($"生成器文件版本 {asset.FormatVersion} 不受支持"));
         }
 
         if (asset.Language is not (JavaScriptLanguage or LuaLanguage))
         {
-            throw new InvalidDataException("生成器语言必须是 javascript 或 lua");
+            throw new InvalidDataException(UiText.Get("生成器语言必须是 javascript 或 lua"));
         }
 
         if (string.IsNullOrWhiteSpace(asset.Source))
         {
-            throw new InvalidDataException("生成器源码为空");
+            throw new InvalidDataException(UiText.Get("生成器源码为空"));
         }
 
         return asset;
@@ -223,7 +223,7 @@ generator.define({
     {
         if (Language is not (JavaScriptLanguage or LuaLanguage))
         {
-            throw new InvalidDataException("生成器语言必须是 javascript 或 lua");
+            throw new InvalidDataException(UiText.Get("生成器语言必须是 javascript 或 lua"));
         }
 
         AtomicFile.WriteText(path, JsonSerializer.Serialize(this, JsonOptions));

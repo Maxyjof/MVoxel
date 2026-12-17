@@ -174,7 +174,7 @@ internal sealed class ImGuiWelcomeContent
             ImGui.ColorConvertFloat4ToU32(ToColor(EditorPalette.Border)), 1F);
         drawList.AddText(titleBarPosition + new Vector2(UiScale.Px(14F),
                 (titleBarHeight - ImGui.GetTextLineHeight()) * 0.5F),
-            ImGui.ColorConvertFloat4ToU32(ToColor(EditorPalette.Text)), "欢迎使用 MVoxel");
+            ImGui.ColorConvertFloat4ToU32(ToColor(EditorPalette.Text)), UiText.Get("欢迎使用 MVoxel"));
         ImGui.SetCursorPos(new Vector2(0F, titleBarHeight));
 
         DrawCrashNotice(display);
@@ -196,22 +196,30 @@ internal sealed class ImGuiWelcomeContent
         if (_fonts is not null) ImGui.PushFont(_fonts.Title);
         ImGui.TextColored(ToColor(EditorPalette.Text), "MVoxel");
         if (_fonts is not null) ImGui.PopFont();
-        ImGui.TextColored(ToColor(EditorPalette.Accent), "用小方块，创造大世界");
-        ImGui.TextDisabled("欢迎使用 MVoxel 体素建模软件");
+        ImGui.TextColored(ToColor(EditorPalette.Accent), UiText.Get("用小方块，创造大世界"));
+        ImGui.TextDisabled(UiText.Get("欢迎使用 MVoxel 体素建模软件"));
+        ImGui.SameLine();
+        if (ImGui.SmallButton(UiText.NextEnglish ? "简体中文" : "English"))
+            UiText.Select(!UiText.NextEnglish);
+        if (UiText.SaveError is not null || UiText.English != UiText.NextEnglish)
+        {
+            ImGui.SameLine();
+            ImGui.TextWrapped(UiText.SaveError ?? (UiText.NextEnglish ? "Restart to apply" : "重启后生效"));
+        }
         ImGui.EndGroup();
         ImGui.EndGroup();
 
         ImGui.Dummy(new Vector2(0F, UiScale.Px(16F)));
         ImGui.SetCursorPosX(Math.Max(34F, (display.X - contentWidth) / 2F));
-        if (ImGui.Button("新建项目", UiScale.Size(200F, 40F))) BeginPathDialog(1);
+        if (UiScale.Button(UiText.Get("新建项目"), 200F, 40F)) BeginPathDialog(1);
         ImGui.SameLine();
-        if (ImGui.Button("打开项目", UiScale.Size(200F, 40F))) BeginPathDialog(2);
+        if (UiScale.Button(UiText.Get("打开项目"), 200F, 40F)) BeginPathDialog(2);
         ImGui.SameLine();
-        if (ImGui.Button("从 .vox 新建", UiScale.Size(200F, 40F))) CreateProjectFromVoxFile();
+        if (UiScale.Button(UiText.Get("从 .vox 新建"), 200F, 40F)) CreateProjectFromVoxFile();
 
         ImGui.Dummy(new Vector2(0F, UiScale.Px(12F)));
         ImGui.SetCursorPosX(Math.Max(34F, (display.X - contentWidth) / 2F));
-        ImGui.TextColored(ToColor(EditorPalette.Text), "最近打开的项目");
+        ImGui.TextColored(ToColor(EditorPalette.Text), UiText.Get("最近打开的项目"));
         ImGui.Separator();
 
         ImGui.SetCursorPosX(contentLeft);
@@ -225,7 +233,7 @@ internal sealed class ImGuiWelcomeContent
         {
             ImGui.Dummy(new Vector2(0F, UiScale.Px(18F)));
             ImGui.SetCursorPosX(18F);
-            ImGui.TextWrapped("还没有最近项目。点击上方“新建项目”，开始你的第一个作品。");
+            ImGui.TextWrapped(UiText.Get("还没有最近项目。点击上方“新建项目”，开始你的第一个作品。"));
         }
         else
         {
@@ -237,8 +245,8 @@ internal sealed class ImGuiWelcomeContent
                 var rowMin = ImGui.GetCursorScreenPos();
                 var buttonHeight = ImGui.GetFrameHeight();
                 var buttonPadding = ImGui.GetStyle().FramePadding.X * 2F;
-                var folderWidth = ImGui.CalcTextSize("打开文件夹").X + buttonPadding;
-                var deleteWidth = ImGui.CalcTextSize("删除").X + buttonPadding;
+                var folderWidth = ImGui.CalcTextSize(UiText.Get("打开文件夹")).X + buttonPadding;
+                var deleteWidth = ImGui.CalcTextSize(UiText.Get("删除")).X + buttonPadding;
                 var actionWidth = folderWidth + deleteWidth + ImGui.GetStyle().ItemSpacing.X + 16F;
                 var cardWidth = Math.Max(1F, rowWidth - actionWidth);
                 var clicked = ImGui.InvisibleButton("##RecentProjectCard", new Vector2(cardWidth, rowHeight));
@@ -270,7 +278,7 @@ internal sealed class ImGuiWelcomeContent
                     _editor.OpenRecentProject(entry.Path);
                 }
                 ImGui.SetCursorScreenPos(rowMin + new Vector2(cardWidth + 4F, (rowHeight - buttonHeight) * .5F));
-                if (ImGui.Button("打开文件夹", new Vector2(folderWidth, buttonHeight)))
+                if (ImGui.Button(UiText.Get("打开文件夹"), new Vector2(folderWidth, buttonHeight)))
                 {
                     try
                     {
@@ -280,11 +288,11 @@ internal sealed class ImGuiWelcomeContent
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                                           System.ComponentModel.Win32Exception or InvalidOperationException)
                     {
-                        _errorText = $"打开文件夹失败：{exception.Message}";
+                        _errorText = UiText.Format($"打开文件夹失败：{exception.Message}");
                     }
                 }
                 ImGui.SameLine();
-                if (ImGui.Button("删除", new Vector2(deleteWidth, buttonHeight)))
+                if (ImGui.Button(UiText.Get("删除"), new Vector2(deleteWidth, buttonHeight)))
                 {
                     _deleteRecentProject = entry;
                     _requestDeleteRecentPopup = true;
@@ -304,7 +312,7 @@ internal sealed class ImGuiWelcomeContent
         }
         else
         {
-            ImGui.TextDisabled("仅显示最近打开的 5 个有效项目。");
+            ImGui.TextDisabled(UiText.Get("仅显示最近打开的 5 个有效项目。"));
         }
         ImGui.PopTextWrapPos();
 
@@ -356,25 +364,25 @@ internal sealed class ImGuiWelcomeContent
         if (_requestDeleteRecentPopup)
         {
             _requestDeleteRecentPopup = false;
-            ImGui.OpenPopup("删除最近项目##RecentProjectDelete");
+            ImGui.OpenPopup(UiText.Get("删除最近项目##RecentProjectDelete"));
         }
         // 欢迎窗口为了自绘标题栏把窗口内边距清成了 0；弹窗必须恢复自己的内边距，
         // 否则标题与正文会紧贴边框，同时给一个舒适的最小宽度让长路径正常换行
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(UiScale.Px(16F), UiScale.Px(14F)));
         ImGui.SetNextWindowSizeConstraints(new Vector2(UiScale.Px(380F), 0F),
             new Vector2(UiScale.Px(560F), float.MaxValue));
-        if (!CenteredModal.Begin("删除最近项目##RecentProjectDelete", ImGuiWindowFlags.AlwaysAutoResize))
+        if (!CenteredModal.Begin(UiText.Get("删除最近项目##RecentProjectDelete"), ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.PopStyleVar();
             return;
         }
         if (_deleteRecentProject is { } entry)
         {
-            ImGui.TextWrapped($"项目：{entry.Name}");
+            ImGui.TextWrapped(UiText.Format($"项目：{entry.Name}"));
             ImGui.TextWrapped(entry.Path);
-            ImGui.TextWrapped("移出列表会保留项目文件；删除项目会将整个项目文件夹移入回收站。");
+            ImGui.TextWrapped(UiText.Get("移出列表会保留项目文件；删除项目会将整个项目文件夹移入回收站。"));
             ImGui.Dummy(new Vector2(0F, UiScale.Px(4F)));
-            if (ImGui.Button("仅移出列表"))
+            if (ImGui.Button(UiText.Get("仅移出列表")))
             {
                 try
                 {
@@ -386,19 +394,19 @@ internal sealed class ImGuiWelcomeContent
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                                       System.Text.Json.JsonException or ArgumentException)
                 {
-                    _errorText = $"移出最近列表失败：{exception.Message}";
+                    _errorText = UiText.Format($"移出最近列表失败：{exception.Message}");
                     ImGui.CloseCurrentPopup();
                 }
             }
             ImGui.SameLine();
-            if (ImGui.Button("删除项目到回收站"))
+            if (ImGui.Button(UiText.Get("删除项目到回收站")))
             {
                 try
                 {
                     var fullPath = Path.GetFullPath(entry.Path);
                     if (!File.Exists(Path.Combine(fullPath, ProjectLayout.ProjectFileName)) ||
                         string.Equals(fullPath, Path.GetPathRoot(fullPath), StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("项目文件夹无效或已不存在");
+                        throw new IOException(UiText.Get("项目文件夹无效或已不存在"));
                     FileSystem.DeleteDirectory(fullPath, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin,
                         UICancelOption.ThrowException);
                     CleanProjectRecoveryCache(fullPath);
@@ -411,12 +419,12 @@ internal sealed class ImGuiWelcomeContent
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                                       System.Text.Json.JsonException or ArgumentException or NotSupportedException)
                 {
-                    _errorText = $"删除项目失败：{exception.Message}";
+                    _errorText = UiText.Format($"删除项目失败：{exception.Message}");
                     ImGui.CloseCurrentPopup();
                 }
             }
             ImGui.SameLine();
-            if (ImGui.Button("取消")) { _deleteRecentProject = null; ImGui.CloseCurrentPopup(); }
+            if (ImGui.Button(UiText.Get("取消"))) { _deleteRecentProject = null; ImGui.CloseCurrentPopup(); }
         }
         ImGui.EndPopup();
         ImGui.PopStyleVar();
@@ -438,8 +446,8 @@ internal sealed class ImGuiWelcomeContent
         const float margin = 22F;
         var width = display.X - margin * 2F;
         var textWidth = Math.Max(1F, width - ImGui.GetStyle().WindowPadding.X * 2F - 2F);
-        var summary = $"时间：{crash.OccurredAt:yyyy-MM-dd HH:mm:ss}  ·  {crash.Summary}";
-        var logPath = $"详细日志：{crash.ReportPath}";
+        var summary = UiText.Format($"时间：{crash.OccurredAt:yyyy-MM-dd HH:mm:ss}  ·  {crash.Summary}");
+        var logPath = UiText.Format($"详细日志：{crash.ReportPath}");
         var lineSpacing = ImGui.GetTextLineHeightWithSpacing();
         var contentHeight = ImGui.GetStyle().WindowPadding.Y * 2F + lineSpacing +
                             ImGui.CalcTextSize(summary, false, textWidth).Y +
@@ -473,19 +481,19 @@ internal sealed class ImGuiWelcomeContent
         var width = display.X - margin * 2F;
         var height = MeasureCrashNoticeHeight(display) - 20F;
         var textWidth = Math.Max(1F, width - ImGui.GetStyle().WindowPadding.X * 2F - 2F);
-        var summary = $"时间：{crash.OccurredAt:yyyy-MM-dd HH:mm:ss}  ·  {crash.Summary}";
-        var logPath = $"详细日志：{crash.ReportPath}";
+        var summary = UiText.Format($"时间：{crash.OccurredAt:yyyy-MM-dd HH:mm:ss}  ·  {crash.Summary}");
+        var logPath = UiText.Format($"详细日志：{crash.ReportPath}");
         var childFlags = height <= display.Y - UiScale.Px(TitleBarHeight) - 20F
             ? ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
             : ImGuiWindowFlags.None;
         ImGui.SetCursorPos(new Vector2(margin, TitleBarHeight + 10F));
         ImGui.BeginChild("##PreviousCrashNotice", new Vector2(width, height), ImGuiChildFlags.Borders, childFlags);
-        ImGui.TextColored(ToColor(EditorPalette.Error), "检测到上次运行异常退出");
+        ImGui.TextColored(ToColor(EditorPalette.Error), UiText.Get("检测到上次运行异常退出"));
         ImGui.TextWrapped(summary);
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + textWidth);
         ImGui.TextDisabled(logPath);
         ImGui.PopTextWrapPos();
-        if (ImGui.Button("我知道了##PreviousCrash"))
+        if (ImGui.Button(UiText.Get("我知道了##PreviousCrash")))
         {
             MVoxelLog.AcknowledgePreviousCrash();
         }
@@ -498,8 +506,8 @@ internal sealed class ImGuiWelcomeContent
     /// </summary>
     private void CreateProjectFromVoxFile()
     {
-        var path = NativeDialogs.PickFile("选择 MagicaVoxel 文件",
-            "MagicaVoxel 模型\0*.vox\0全部文件\0*.*\0\0");
+        var path = NativeDialogs.PickFile(UiText.Get("选择 MagicaVoxel 文件"),
+            UiText.Get("MagicaVoxel 模型\0*.vox\0全部文件\0*.*\0\0"));
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
@@ -514,7 +522,7 @@ internal sealed class ImGuiWelcomeContent
         _pathMode = mode;
         if (mode == 1) _selectedTemplate = ProjectTemplateId.DefaultRoom;
         _templateAutoName = string.Empty;
-        _pathText = mode == 1 ? Path.Combine(_editor.DefaultProjectRootPath, "新项目") : string.Empty;
+        _pathText = mode == 1 ? Path.Combine(_editor.DefaultProjectRootPath, UiText.Get("新项目")) : string.Empty;
         if (mode == 1)
         {
             _pathText = ApplyTemplateProjectName(_pathText, _templateAutoName,
@@ -560,7 +568,7 @@ internal sealed class ImGuiWelcomeContent
             var windowSize = ImGui.GetWindowSize();
             draw.AddLine(window + new Vector2(3F, 9F), window + new Vector2(3F, windowSize.Y - 9F),
                 ToPackedColor(EditorPalette.Accent), 3F);
-            ImGui.TextColored(ToColor(EditorPalette.Text), _pathMode == 1 ? "新建 MVoxel 项目" : "打开 MVoxel 项目");
+            ImGui.TextColored(ToColor(EditorPalette.Text), _pathMode == 1 ? UiText.Get("新建 MVoxel 项目") : UiText.Get("打开 MVoxel 项目"));
             ImGui.Dummy(new Vector2(0F, UiScale.Px(6F)));
             ImGui.Dummy(new Vector2(0F, UiScale.Px(14F)));
             if (_pathMode == 1)
@@ -583,13 +591,13 @@ internal sealed class ImGuiWelcomeContent
             }
 
             ImGui.Dummy(new Vector2(0F, UiScale.Px(14F)));
-            if (ImGui.Button(_pathMode == 1 ? "创建项目" : "打开项目", UiScale.Size(120F, 36F)))
+            if (ImGui.Button(_pathMode == 1 ? UiText.Get("创建项目") : UiText.Get("打开项目"), UiScale.Size(120F, 36F)))
             {
                 SubmitPath();
             }
 
             ImGui.SameLine();
-            if (ImGui.Button("取消", UiScale.Size(100F, 36F)))
+            if (UiScale.Button(UiText.Get("取消"), 100F, 36F))
             {
                 _pathMode = 0;
                 _errorText = string.Empty;
@@ -605,7 +613,7 @@ internal sealed class ImGuiWelcomeContent
         var path = (_pathMode == 2 ? _browserSelectedPath ?? string.Empty : _pathText).Trim().Trim('"');
         if (string.IsNullOrWhiteSpace(path))
         {
-            _errorText = _pathMode == 2 ? "请先选择一个项目文件夹。" : "请先输入项目文件夹路径。";
+            _errorText = _pathMode == 2 ? UiText.Get("请先选择一个项目文件夹。") : UiText.Get("请先输入项目文件夹路径。");
             return;
         }
 
@@ -619,7 +627,7 @@ internal sealed class ImGuiWelcomeContent
         {
             if (!IsProjectFolder(path))
             {
-                _errorText = "所选文件夹不是 MVoxel 项目（缺少 Project.mvoxproj）。";
+                _errorText = UiText.Get("所选文件夹不是 MVoxel 项目（缺少 Project.mvoxproj）。");
                 return;
             }
             _editor.OpenProjectFromWelcome(path);
@@ -631,7 +639,7 @@ internal sealed class ImGuiWelcomeContent
 
     private void DrawProjectBrowser()
     {
-        ImGui.TextColored(ToColor(EditorPalette.MutedText), "选择 MVoxel 项目文件夹");
+        ImGui.TextColored(ToColor(EditorPalette.MutedText), UiText.Get("选择 MVoxel 项目文件夹"));
         ImGui.TextDisabled(_browserPath);
         ImGui.SameLine();
         ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.PanelHeader));
@@ -651,7 +659,7 @@ internal sealed class ImGuiWelcomeContent
                 var name = Path.GetFileName(directory);
                 var isProject = IsProjectFolder(directory);
                 var selected = string.Equals(_browserSelectedPath, directory, StringComparison.OrdinalIgnoreCase);
-                var label = $"目录  {name}{(isProject ? "    · MVoxel 项目" : string.Empty)}##{directory}";
+                var label = UiText.Format($"目录  {name}{(isProject ? UiText.Get("    · MVoxel 项目") : string.Empty)}##{directory}");
                 if (ImGui.Selectable(label, selected, ImGuiSelectableFlags.SpanAllColumns, new Vector2(0F, UiScale.Px(30F))))
                 {
                     _browserSelectedPath = directory;
@@ -659,16 +667,16 @@ internal sealed class ImGuiWelcomeContent
                     if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) EnterProjectBrowser(directory);
                 }
             }
-            if (directories.Length == 0) ImGui.TextDisabled("当前文件夹没有可浏览的子文件夹");
+            if (directories.Length == 0) ImGui.TextDisabled(UiText.Get("当前文件夹没有可浏览的子文件夹"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            _browserError = "无法读取当前文件夹：" + exception.Message;
+            _browserError = UiText.Get("无法读取当前文件夹：") + exception.Message;
             ImGui.TextColored(ToColor(EditorPalette.Error), _browserError);
         }
         ImGui.EndChild();
         if (!string.IsNullOrWhiteSpace(_browserSelectedPath))
-            ImGui.TextDisabled(IsProjectFolder(_browserSelectedPath) ? "已选择 MVoxel 项目" : "已选择普通文件夹");
+            ImGui.TextDisabled(IsProjectFolder(_browserSelectedPath) ? UiText.Get("已选择 MVoxel 项目") : UiText.Get("已选择普通文件夹"));
     }
 
     private void EnterProjectBrowser(string path)
@@ -709,7 +717,7 @@ internal sealed class ImGuiWelcomeContent
     private void DrawTemplatePicker()
     {
         var selected = ProjectTemplateCatalog.Get(_selectedTemplate);
-        if (ImGui.BeginCombo("项目模板", selected.Name))
+        if (ImGui.BeginCombo(UiText.Get("项目模板"), UiText.Get(selected.Name)))
         {
             string? category = null;
             foreach (var template in ProjectTemplateCatalog.All)
@@ -718,13 +726,13 @@ internal sealed class ImGuiWelcomeContent
                 if (category != nextCategory)
                 {
                     category = nextCategory;
-                    ImGui.SeparatorText(category);
+                    ImGui.SeparatorText(UiText.Get(category));
                 }
                 var isSelected = template.Id == _selectedTemplate;
-                if (ImGui.Selectable(template.Name, isSelected))
+                if (ImGui.Selectable(UiText.Get(template.Name), isSelected))
                 {
                     _selectedTemplate = template.Id;
-                    _pathText = ApplyTemplateProjectName(_pathText, _templateAutoName, template.Name, out var autoName);
+                    _pathText = ApplyTemplateProjectName(_pathText, _templateAutoName, UiText.Get(template.Name), out var autoName);
                     if (autoName is not null) _templateAutoName = autoName;
                 }
 
@@ -752,7 +760,7 @@ internal sealed class ImGuiWelcomeContent
         if (string.IsNullOrWhiteSpace(pathText)) return pathText;
         var separatorIndex = pathText.LastIndexOfAny(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
         var folder = separatorIndex < 0 ? pathText : pathText[(separatorIndex + 1)..];
-        if (folder != "新项目" && folder != templateAutoName) return pathText;
+        if (folder != UiText.Get("新项目") && folder != templateAutoName) return pathText;
         var safeName = new string(templateName.Where(character =>
             !Path.GetInvalidFileNameChars().Contains(character)).ToArray()).Trim();
         if (safeName.Length == 0) return pathText;

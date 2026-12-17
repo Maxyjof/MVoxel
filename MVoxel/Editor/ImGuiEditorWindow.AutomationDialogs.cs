@@ -16,8 +16,8 @@ internal sealed partial class ImGuiEditorWindow
             {
                 visible = true,
                 kind = "timeline",
-                title = "保存时间轴修改？",
-                message = "时间轴有未保存的修改，继续前是否保存？",
+                title = UiText.Get("保存时间轴修改？"),
+                message = UiText.Get("时间轴有未保存的修改，继续前是否保存？"),
                 actions = new[] { "save", "saveAs", "discard", "cancel" },
                 requiresPath = string.IsNullOrWhiteSpace(_timelineAssetPath),
                 assetPath = string.IsNullOrWhiteSpace(_timelineAssetPath) ? null : _timelineAssetPath,
@@ -29,8 +29,8 @@ internal sealed partial class ImGuiEditorWindow
             {
                 visible = true,
                 kind = _afterProjectClose is null ? "closeProject" : "switchProject",
-                title = "关闭项目",
-                message = "当前项目有未保存的场景或生成器源码。请选择如何处理这些修改。",
+                title = UiText.Get("关闭项目"),
+                message = UiText.Get("当前项目有未保存的场景或生成器源码。请选择如何处理这些修改。"),
                 actions = new[] { "save", "discard", "cancel" },
                 projectName = _project?.Manifest.Name,
                 sceneDirty = _sceneDocumentDirty,
@@ -41,8 +41,8 @@ internal sealed partial class ImGuiEditorWindow
             {
                 visible = true,
                 kind = "exit",
-                title = "退出编辑器",
-                message = "当前项目有未保存的场景或生成器源码。退出前要保存吗？",
+                title = UiText.Get("退出编辑器"),
+                message = UiText.Get("当前项目有未保存的场景或生成器源码。退出前要保存吗？"),
                 actions = new[] { "save", "discard", "cancel" },
                 sceneDirty = _sceneDocumentDirty,
                 generatorDirty = _generatorDirty,
@@ -52,8 +52,8 @@ internal sealed partial class ImGuiEditorWindow
             {
                 visible = true,
                 kind = "history",
-                title = "确认撤销或重做",
-                message = $"即将{(history.Forward ? "重做" : "撤销")}：{history.Command.Name}",
+                title = UiText.Get("确认撤销或重做"),
+                message = UiText.Format($"即将{(history.Forward ? UiText.Get("重做") : UiText.Get("撤销"))}：{history.Command.Name}"),
                 actions = new[] { "confirm", "cancel" },
                 warning = history.Warning,
             };
@@ -70,9 +70,9 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>回答当前确认框，动作名与界面按钮一一对应</summary>
     private object AnswerDialog(JsonElement arguments) => RunOnUi(() =>
     {
-        RequireAutomationArguments(arguments, "确认框", "action", "path", "overwrite");
+        RequireAutomationArguments(arguments, UiText.Get("确认框"), "action", "path", "overwrite");
         var rawAction = ReadString(arguments, "action");
-        if (string.IsNullOrWhiteSpace(rawAction)) throw new ArgumentException("缺少 action");
+        if (string.IsNullOrWhiteSpace(rawAction)) throw new ArgumentException(UiText.Get("缺少 action"));
         var action = rawAction.Trim().ToLowerInvariant();
         var path = ReadString(arguments, "path");
         var overwrite = ReadBoolean(arguments, "overwrite") ?? false;
@@ -82,12 +82,12 @@ internal sealed partial class ImGuiEditorWindow
             {
                 case "save":
                     if (string.IsNullOrWhiteSpace(_timelineAssetPath))
-                        throw new InvalidOperationException("当前是临时时间轴，请改用 saveAs 并传 path");
-                    if (!TryConfirmTimelineSave()) throw new InvalidOperationException("时间轴保存未完成");
+                        throw new InvalidOperationException(UiText.Get("当前是临时时间轴，请改用 saveAs 并传 path"));
+                    if (!TryConfirmTimelineSave()) throw new InvalidOperationException(UiText.Get("时间轴保存未完成"));
                     break;
                 case "saveas":
-                    if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("saveAs 需要 path");
-                    if (!TryConfirmTimelineSave(path: path, overwrite: overwrite)) throw new InvalidOperationException("时间轴保存未完成");
+                    if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException(UiText.Get("saveAs 需要 path"));
+                    if (!TryConfirmTimelineSave(path: path, overwrite: overwrite)) throw new InvalidOperationException(UiText.Get("时间轴保存未完成"));
                     break;
                 case "discard":
                     ConfirmTimelineDiscard();
@@ -96,7 +96,7 @@ internal sealed partial class ImGuiEditorWindow
                     CancelTimelineConfirmation();
                     break;
                 default:
-                    throw new ArgumentException($"时间轴确认框不支持操作：{action}");
+                    throw new ArgumentException(UiText.Format($"时间轴确认框不支持操作：{action}"));
             }
         }
         else if (_projectCloseDialogOpen)
@@ -106,7 +106,7 @@ internal sealed partial class ImGuiEditorWindow
                 case "save": ConfirmCloseProjectSave(); break;
                 case "discard": ConfirmCloseProjectDiscard(); break;
                 case "cancel": CancelCloseProjectConfirmation(); break;
-                default: throw new ArgumentException($"项目确认框不支持操作：{action}");
+                default: throw new ArgumentException(UiText.Format($"项目确认框不支持操作：{action}"));
             }
         }
         else if (_exitDialogOpen)
@@ -116,7 +116,7 @@ internal sealed partial class ImGuiEditorWindow
                 case "save": ConfirmExitSave(); break;
                 case "discard": ConfirmExitDiscard(); break;
                 case "cancel": CancelExitConfirmation(); break;
-                default: throw new ArgumentException($"退出确认框不支持操作：{action}");
+                default: throw new ArgumentException(UiText.Format($"退出确认框不支持操作：{action}"));
             }
         }
         else if (_historyConfirmation is { } history)
@@ -137,20 +137,20 @@ internal sealed partial class ImGuiEditorWindow
                     _undoHeldSeconds = _undoRepeatAccumulator = 0F;
                     break;
                 default:
-                    throw new ArgumentException($"撤销确认框不支持操作：{action}");
+                    throw new ArgumentException(UiText.Format($"撤销确认框不支持操作：{action}"));
             }
         }
-        else throw new InvalidOperationException("当前没有待处理的确认框");
+        else throw new InvalidOperationException(UiText.Get("当前没有待处理的确认框"));
         return new { accepted = true, action, pendingDialog = DescribePendingDialog() };
     });
 
     /// <summary>请求退出编辑器；save 先保存，discard 直接退出，都不传时按界面流程弹确认框</summary>
     private object QueueExitEditor(JsonElement arguments) => RunOnUi(() =>
     {
-        RequireAutomationArguments(arguments, "退出编辑器", "save", "discard", "timelinePath", "overwrite");
+        RequireAutomationArguments(arguments, UiText.Get("退出编辑器"), "save", "discard", "timelinePath", "overwrite");
         var save = ReadBoolean(arguments, "save") ?? false;
         var discard = ReadBoolean(arguments, "discard") ?? false;
-        if (save && discard) throw new ArgumentException("save 与 discard 不能同时为真");
+        if (save && discard) throw new ArgumentException(UiText.Get("save 与 discard 不能同时为真"));
         if (discard)
         {
             _allowWindowClose = true;
@@ -167,16 +167,16 @@ internal sealed partial class ImGuiEditorWindow
                     return new
                     {
                         queued = false, closing = false, requiresSave = true,
-                        message = "当前是临时时间轴，请传 timelinePath 指定保存位置",
+                        message = UiText.Get("当前是临时时间轴，请传 timelinePath 指定保存位置"),
                         pendingDialog = DescribePendingDialog(),
                     };
                 if (!TryConfirmTimelineSave(path: timelinePath, overwrite: ReadBoolean(arguments, "overwrite") ?? false))
-                    return new { queued = false, closing = false, requiresSave = true, message = "时间轴保存未完成", pendingDialog = DescribePendingDialog() };
+                    return new { queued = false, closing = false, requiresSave = true, message = UiText.Get("时间轴保存未完成"), pendingDialog = DescribePendingDialog() };
             }
             SaveProject();
             if (_generatorDirty) SaveGeneratorSource();
             if (_sceneDocumentDirty || _generatorDirty)
-                return new { queued = false, closing = false, requiresSave = true, message = "项目保存未完成", pendingDialog = DescribePendingDialog() };
+                return new { queued = false, closing = false, requiresSave = true, message = UiText.Get("项目保存未完成"), pendingDialog = DescribePendingDialog() };
             _allowWindowClose = true;
             DismissExitDialog();
             _pendingActions.Enqueue(Close);

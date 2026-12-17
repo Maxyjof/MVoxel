@@ -41,7 +41,7 @@ internal static class ObjReader
                     positions.Add(ParseFloat(fields[2]));
                     positions.Add(ParseFloat(fields[3]));
                     if (positions.Count > MeshData.MaximumVertexCount * 3)
-                        throw new InvalidDataException("网格顶点数超过上限");
+                        throw new InvalidDataException(UiText.Get("网格顶点数超过上限"));
                     break;
                 case "f" when fields.Length >= 4:
                     ParseFace(fields, positions.Count / 3, indices);
@@ -65,10 +65,10 @@ internal static class ObjReader
             var slash = field.IndexOf('/');
             var indexText = slash < 0 ? field : field[..slash];
             if (!int.TryParse(indexText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rawIndex))
-                throw new InvalidDataException($"面顶点索引非法：{field}");
+                throw new InvalidDataException(UiText.Format($"面顶点索引非法：{field}"));
             var resolved = rawIndex > 0 ? rawIndex - 1 : vertexCount + rawIndex;
             if (resolved < 0 || resolved >= vertexCount)
-                throw new InvalidDataException($"面顶点索引越界：{field}");
+                throw new InvalidDataException(UiText.Format($"面顶点索引越界：{field}"));
             corners.Add(resolved);
         }
 
@@ -83,7 +83,7 @@ internal static class ObjReader
     private static float ParseFloat(string text)
     {
         if (!float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !float.IsFinite(value))
-            throw new InvalidDataException($"顶点坐标非法：{text}");
+            throw new InvalidDataException(UiText.Format($"顶点坐标非法：{text}"));
         return value;
     }
 }

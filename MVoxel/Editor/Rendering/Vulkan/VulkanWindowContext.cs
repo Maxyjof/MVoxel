@@ -237,10 +237,10 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         DeviceLocalMemoryBytes = deviceLocalBytes;
         HybridGraphicsSummary = DescribeHybridGraphics();
         MVoxelLog.Info(
-            $"Vulkan 设备详情：厂商 0x{properties.VendorID:X4}，设备 0x{properties.DeviceID:X4}，类型 {properties.DeviceType}，" +
-            $"API {api >> 22}.{api >> 12 & 0x3FF}.{api & 0xFFF}，驱动 0x{driver:X8}，" +
-            $"时间戳支持={_supportsTimestamps}，时间戳有效位={_timestampValidBits}，时间戳周期={_timestampPeriodNanoseconds:0.###}ns，" +
-            $"管线缓存启动大小={_pipelineCacheInitialBytes / 1024} KB");
+            UiText.Format($"Vulkan 设备详情：厂商 0x{properties.VendorID:X4}，设备 0x{properties.DeviceID:X4}，类型 {properties.DeviceType}，") +
+            UiText.Format($"API {api >> 22}.{api >> 12 & 0x3FF}.{api & 0xFFF}，驱动 0x{driver:X8}，") +
+            UiText.Format($"时间戳支持={_supportsTimestamps}，时间戳有效位={_timestampValidBits}，时间戳周期={_timestampPeriodNanoseconds:0.###}ns，") +
+            UiText.Format($"管线缓存启动大小={_pipelineCacheInitialBytes / 1024} KB"));
     }
 
     /// <summary>
@@ -249,9 +249,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// <param name="properties">当前物理设备属性</param>
     private unsafe void ReadDriverIdentifier(PhysicalDeviceProperties properties)
     {
-        DriverName = "未知";
-        DriverIdText = "未知";
-        DriverInfo = "未知";
+        DriverName = UiText.Get("未知");
+        DriverIdText = UiText.Get("未知");
+        DriverInfo = UiText.Get("未知");
         if (properties.ApiVersion < Vk.Version12) return;
         PhysicalDeviceDriverProperties driverProperties = new()
         {
@@ -278,11 +278,11 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         {
             uint count = 0;
             if (_api.EnumeratePhysicalDevices(_instance, ref count, null) != Result.Success || count == 0)
-                return "未知";
+                return UiText.Get("未知");
             PhysicalDevice[] devices = new PhysicalDevice[count];
             fixed (PhysicalDevice* pointer = devices)
             {
-                if (_api.EnumeratePhysicalDevices(_instance, ref count, pointer) != Result.Success) return "未知";
+                if (_api.EnumeratePhysicalDevices(_instance, ref count, pointer) != Result.Success) return UiText.Get("未知");
             }
 
             int discrete = 0, integrated = 0, other = 0;
@@ -299,11 +299,11 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             }
 
             var hybrid = (discrete > 0 && integrated > 0) || discrete + integrated > 1;
-            return $"{(hybrid ? "是" : "否")}（Vulkan 可见 {devices.Length} 个设备：独立 {discrete}，集成 {integrated}，其他 {other}）";
+            return UiText.Format($"{(hybrid ? UiText.Get("是") : UiText.Get("否"))}（Vulkan 可见 {devices.Length} 个设备：独立 {discrete}，集成 {integrated}，其他 {other}）");
         }
         catch (Exception)
         {
-            return "未知";
+            return UiText.Get("未知");
         }
     }
 
@@ -379,28 +379,28 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     internal uint DeviceIdValue => DeviceId;
 
     /// <summary>当前物理设备类型名称</summary>
-    internal string DeviceTypeText { get; private set; } = "未知";
+    internal string DeviceTypeText { get; private set; } = UiText.Get("未知");
 
     /// <summary>当前物理设备 API 版本文本</summary>
-    internal string ApiVersionText { get; private set; } = "未知";
+    internal string ApiVersionText { get; private set; } = UiText.Get("未知");
 
     /// <summary>当前物理设备驱动版本文本</summary>
-    internal string DriverVersionText { get; private set; } = "未知";
+    internal string DriverVersionText { get; private set; } = UiText.Get("未知");
 
     /// <summary>当前物理设备驱动实现名称</summary>
-    internal string DriverName { get; private set; } = "未知";
+    internal string DriverName { get; private set; } = UiText.Get("未知");
 
     /// <summary>当前物理设备驱动识别码名称</summary>
-    internal string DriverIdText { get; private set; } = "未知";
+    internal string DriverIdText { get; private set; } = UiText.Get("未知");
 
     /// <summary>当前物理设备驱动附加信息</summary>
-    internal string DriverInfo { get; private set; } = "未知";
+    internal string DriverInfo { get; private set; } = UiText.Get("未知");
 
     /// <summary>当前物理设备本地显存字节数</summary>
     internal long DeviceLocalMemoryBytes { get; private set; }
 
     /// <summary>依据 Vulkan 设备列表判断的混合显卡摘要</summary>
-    internal string HybridGraphicsSummary { get; private set; } = "未知";
+    internal string HybridGraphicsSummary { get; private set; } = UiText.Get("未知");
 
     /// <summary>物理设备是否支持加速结构</summary>
     internal bool SupportsAccelerationStructure => _rayTracingCapabilities.SupportsAccelerationStructure;
@@ -562,11 +562,11 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         ArgumentNullException.ThrowIfNull(recordCommands);
         if (_deviceLost || _disposed) return;
         var submitWatch = System.Diagnostics.Stopwatch.StartNew();
-        Check(_api.ResetCommandBuffer(_immediateCommandBuffer, 0), "重置 Vulkan 立即提交命令缓冲");
+        Check(_api.ResetCommandBuffer(_immediateCommandBuffer, 0), UiText.Get("重置 Vulkan 立即提交命令缓冲"));
         CommandBufferBeginInfo beginInfo = new() { SType = StructureType.CommandBufferBeginInfo };
-        Check(_api.BeginCommandBuffer(_immediateCommandBuffer, in beginInfo), "开始 Vulkan 立即提交命令");
+        Check(_api.BeginCommandBuffer(_immediateCommandBuffer, in beginInfo), UiText.Get("开始 Vulkan 立即提交命令"));
         recordCommands(_immediateCommandBuffer);
-        Check(_api.EndCommandBuffer(_immediateCommandBuffer), "结束 Vulkan 立即提交命令");
+        Check(_api.EndCommandBuffer(_immediateCommandBuffer), UiText.Get("结束 Vulkan 立即提交命令"));
         CommandBuffer commandBuffer = _immediateCommandBuffer;
         SubmitInfo submitInfo = new()
         {
@@ -575,9 +575,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             PCommandBuffers = &commandBuffer
         };
         Fence fence = _immediateFence;
-        Check(_api.QueueSubmit(_queue, 1, in submitInfo, fence), "提交 Vulkan 立即提交命令");
-        Check(_api.WaitForFences(_device, 1, in fence, true, ulong.MaxValue), "等待 Vulkan 立即提交命令");
-        Check(_api.ResetFences(_device, 1, in fence), "复位 Vulkan 立即提交栅栏");
+        Check(_api.QueueSubmit(_queue, 1, in submitInfo, fence), UiText.Get("提交 Vulkan 立即提交命令"));
+        Check(_api.WaitForFences(_device, 1, in fence, true, ulong.MaxValue), UiText.Get("等待 Vulkan 立即提交命令"));
+        Check(_api.ResetFences(_device, 1, in fence), UiText.Get("复位 Vulkan 立即提交栅栏"));
         ImmediateSubmitCount += 1;
         ImmediateSubmitMs += submitWatch.Elapsed.TotalMilliseconds;
     }
@@ -592,7 +592,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     {
         if (_deviceLost || _disposed || _inFlight.Handle == 0) return;
         Fence fence = _inFlight;
-        Check(_api.WaitForFences(_device, 1, in fence, true, ulong.MaxValue), "等待窗口帧栅栏");
+        Check(_api.WaitForFences(_device, 1, in fence, true, ulong.MaxValue), UiText.Get("等待窗口帧栅栏"));
     }
 
     /// <summary>
@@ -628,7 +628,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             CommandBufferCount = 1,
             PCommandBuffers = &local,
         };
-        Check(_api.QueueSubmit(_queue, 1, in submitInfo, fence), "异步提交分块计算命令");
+        Check(_api.QueueSubmit(_queue, 1, in submitInfo, fence), UiText.Get("异步提交分块计算命令"));
         AsyncSubmitCount += 1;
     }
 
@@ -640,8 +640,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         Fence local = fence;
-        Check(_api.WaitForFences(_device, 1, in local, true, ulong.MaxValue), "等待分块计算栅栏");
-        Check(_api.ResetFences(_device, 1, in local), "复位分块计算栅栏");
+        Check(_api.WaitForFences(_device, 1, in local, true, ulong.MaxValue), UiText.Get("等待分块计算栅栏"));
+        Check(_api.ResetFences(_device, 1, in local), UiText.Get("复位分块计算栅栏"));
         FenceWaitMs += watch.Elapsed.TotalMilliseconds;
     }
 
@@ -707,7 +707,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         var mark = System.Diagnostics.Stopwatch.GetTimestamp();
         if (traceFrame) MVoxelLog.Info("AMD 诊断：开始等待上一帧栅栏");
         Fence frameFence = _inFlight;
-        Check(_api.WaitForFences(_device, 1, in frameFence, true, ulong.MaxValue), "等待 Vulkan 帧栅栏");
+        Check(_api.WaitForFences(_device, 1, in frameFence, true, ulong.MaxValue), UiText.Get("等待 Vulkan 帧栅栏"));
         LastFrameFenceWaitMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
 
         uint imageIndex = 0;
@@ -725,15 +725,15 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
 
         if (result is not (Result.Success or Result.SuboptimalKhr))
         {
-            throw new InvalidOperationException($"Vulkan 获取交换链图像失败：{result}");
+            throw new InvalidOperationException(UiText.Format($"Vulkan 获取交换链图像失败：{result}"));
         }
 
         if (result == Result.SuboptimalKhr) _resizePending = true;
 
         // 必须先等上一帧的命令缓冲执行完，才能重置并重新录制它
         mark = System.Diagnostics.Stopwatch.GetTimestamp();
-        Check(_api.ResetFences(_device, 1, in frameFence), "复位 Vulkan 帧栅栏");
-        Check(_api.ResetCommandBuffer(_commandBuffer, 0), "重置 Vulkan 帧命令缓冲");
+        Check(_api.ResetFences(_device, 1, in frameFence), UiText.Get("复位 Vulkan 帧栅栏"));
+        Check(_api.ResetCommandBuffer(_commandBuffer, 0), UiText.Get("重置 Vulkan 帧命令缓冲"));
 
         mark = System.Diagnostics.Stopwatch.GetTimestamp();
         CommandBufferBeginInfo beginInfo = new()
@@ -790,7 +790,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             PSignalSemaphores = &renderFinished
         };
         if (traceFrame) MVoxelLog.Info("AMD 诊断：开始提交窗口帧");
-        Check(_api.QueueSubmit(_queue, 1, in submitInfo, _inFlight), "提交 Vulkan 帧命令");
+        Check(_api.QueueSubmit(_queue, 1, in submitInfo, _inFlight), UiText.Get("提交 Vulkan 帧命令"));
         LastSubmitMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
 
         if (capturePath is not null)
@@ -798,7 +798,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             try
             {
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：窗口截图已提交，等待 GPU 回读");
-                Check(_api.WaitForFences(_device, 1, in _inFlight, true, ulong.MaxValue), "等待窗口截图");
+                Check(_api.WaitForFences(_device, 1, in _inFlight, true, ulong.MaxValue), UiText.Get("等待窗口截图"));
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：窗口截图栅栏已返回，开始映射并编码 PNG");
                 WriteWindowCapture(capturePath, captureMemory);
                 captureComplete?.Invoke("completed");
@@ -827,7 +827,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
 
         if (result is not (Result.Success or Result.SuboptimalKhr or Result.ErrorOutOfDateKhr))
         {
-            throw new InvalidOperationException($"Vulkan 呈现交换链图像失败：{result}");
+            throw new InvalidOperationException(UiText.Format($"Vulkan 呈现交换链图像失败：{result}"));
         }
 
         LastPresentMs = System.Diagnostics.Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
@@ -837,20 +837,20 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
 
     internal void QueueWindowCapture(string path, Action<string> complete)
     {
-        if (_windowCapturePath is not null) { complete("已有窗口截图任务"); return; }
+        if (_windowCapturePath is not null) { complete(UiText.Get("已有窗口截图任务")); return; }
         _windowCapturePath = path; _windowCaptureComplete = complete;
     }
 
     private void RecordWindowCapture(uint imageIndex, out Silk.NET.Vulkan.Buffer buffer, out DeviceMemory memory)
     {
         buffer = default; memory = default;
-        if (!_supportsWindowCapture) throw new InvalidOperationException("显卡交换链不支持窗口截图");
+        if (!_supportsWindowCapture) throw new InvalidOperationException(UiText.Get("显卡交换链不支持窗口截图"));
         if (_format is not (Format.B8G8R8A8Unorm or Format.B8G8R8A8Srgb or Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb))
-            throw new InvalidOperationException($"窗口截图不支持交换链格式 {_format}");
+            throw new InvalidOperationException(UiText.Format($"窗口截图不支持交换链格式 {_format}"));
         var bytes = checked((ulong)_extent.Width * _extent.Height * 4);
         BufferCreateInfo info = new() { SType = StructureType.BufferCreateInfo, Size = bytes, Usage = BufferUsageFlags.TransferDstBit, SharingMode = SharingMode.Exclusive };
         Silk.NET.Vulkan.Buffer local = default;
-        Check(_api.CreateBuffer(_device, &info, null, &local), "创建窗口截图缓冲");
+        Check(_api.CreateBuffer(_device, &info, null, &local), UiText.Get("创建窗口截图缓冲"));
         DeviceMemory localMemory = default;
         try
         {
@@ -860,10 +860,10 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             uint index = 0;
             for (; index < properties.MemoryTypeCount; index++)
                 if ((requirements.MemoryTypeBits & (1u << (int)index)) != 0 && (properties.MemoryTypes[(int)index].PropertyFlags & wanted) == wanted) break;
-            if (index == properties.MemoryTypeCount) throw new InvalidOperationException("无法分配窗口截图内存");
+            if (index == properties.MemoryTypeCount) throw new InvalidOperationException(UiText.Get("无法分配窗口截图内存"));
             MemoryAllocateInfo allocation = new() { SType = StructureType.MemoryAllocateInfo, AllocationSize = requirements.Size, MemoryTypeIndex = index };
-            Check(_api.AllocateMemory(_device, &allocation, null, &localMemory), "分配窗口截图内存");
-            Check(_api.BindBufferMemory(_device, local, localMemory, 0), "绑定窗口截图内存");
+            Check(_api.AllocateMemory(_device, &allocation, null, &localMemory), UiText.Get("分配窗口截图内存"));
+            Check(_api.BindBufferMemory(_device, local, localMemory, 0), UiText.Get("绑定窗口截图内存"));
             var image = _swapchainImages[(int)imageIndex];
             ImageMemoryBarrier before = new() { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.PresentSrcKhr,
                 NewLayout = ImageLayout.TransferSrcOptimal, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
@@ -884,7 +884,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     {
         var bytes = checked((int)((ulong)_extent.Width * _extent.Height * 4));
         var pixels = new byte[bytes]; void* mapped = null;
-        Check(_api.MapMemory(_device, memory, 0, (ulong)bytes, 0, &mapped), "映射窗口截图内存");
+        Check(_api.MapMemory(_device, memory, 0, (ulong)bytes, 0, &mapped), UiText.Get("映射窗口截图内存"));
         try { Marshal.Copy((IntPtr)mapped, pixels, 0, bytes); } finally { _api.UnmapMemory(_device, memory); }
         if (_format is Format.B8G8R8A8Unorm or Format.B8G8R8A8Srgb)
             for (var i = 0; i < pixels.Length; i += 4) (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]);
@@ -1013,7 +1013,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
                     PpEnabledExtensionNames = (byte**)extensionPointer
                 };
                 Instance instance = default;
-                Check(_api.CreateInstance(&createInfo, null, &instance), "创建 Vulkan Instance");
+                Check(_api.CreateInstance(&createInfo, null, &instance), UiText.Get("创建 Vulkan Instance"));
                 return instance;
             }
         }
@@ -1035,7 +1035,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             Hwnd = GLFW.GetWin32Window(window.WindowPtr)
         };
         SurfaceKHR surface = default;
-        Check(_win32SurfaceApi.CreateWin32Surface(_instance, in createInfo, null, out surface), "创建 Vulkan Windows Surface");
+        Check(_win32SurfaceApi.CreateWin32Surface(_instance, in createInfo, null, out surface), UiText.Get("创建 Vulkan Windows Surface"));
         return surface;
     }
 
@@ -1049,16 +1049,16 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     private (PhysicalDevice Device, uint QueueFamilyIndex) SelectPhysicalDevice()
     {
         uint deviceCount = 0;
-        Check(_api.EnumeratePhysicalDevices(_instance, ref deviceCount, null), "枚举 Vulkan 物理设备数量");
+        Check(_api.EnumeratePhysicalDevices(_instance, ref deviceCount, null), UiText.Get("枚举 Vulkan 物理设备数量"));
         if (deviceCount == 0)
         {
-            throw new InvalidOperationException("没有可用的 Vulkan 物理设备");
+            throw new InvalidOperationException(UiText.Get("没有可用的 Vulkan 物理设备"));
         }
 
         PhysicalDevice[] devices = new PhysicalDevice[deviceCount];
         fixed (PhysicalDevice* devicesPointer = devices)
         {
-            Check(_api.EnumeratePhysicalDevices(_instance, ref deviceCount, devicesPointer), "枚举 Vulkan 物理设备");
+            Check(_api.EnumeratePhysicalDevices(_instance, ref deviceCount, devicesPointer), UiText.Get("枚举 Vulkan 物理设备"));
         }
 
         PhysicalDevice bestDevice = default;
@@ -1100,7 +1100,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
 
         if (bestDevice.Handle == 0)
         {
-            throw new InvalidOperationException("没有支持图形与 Windows 呈现的 Vulkan 队列");
+            throw new InvalidOperationException(UiText.Get("没有支持图形与 Windows 呈现的 Vulkan 队列"));
         }
 
         return (bestDevice, bestQueueFamily);
@@ -1188,16 +1188,16 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             0x13B5 => "ARM",
             0x5143 => "Qualcomm",
             0x1010 => "Imagination",
-            _ => "未知厂商",
+            _ => UiText.Get("未知厂商"),
         };
         MVoxelLog.Info($"Vulkan 设备候选：{name}，厂商 {vendorName}，类型 {properties.DeviceType}，" +
-            $"厂商编号 0x{properties.VendorID:X4}，设备 0x{properties.DeviceID:X4}，" +
-            $"驱动 {driverText}，队列族 {queueFamilyIndex}，评分 {score}");
+            UiText.Format($"厂商编号 0x{properties.VendorID:X4}，设备 0x{properties.DeviceID:X4}，") +
+            UiText.Format($"驱动 {driverText}，队列族 {queueFamilyIndex}，评分 {score}"));
         if (properties.VendorID == 0x1002)
         {
             // AMD 在不同驱动版本上对光追/Compute 的调度差异较大，单独留一条醒目记录便于对照日志
             MVoxelLog.Info("检测到 AMD 显卡：后续视口性能日志会记录求交后端（硬件/软件）、" +
-                "加速结构版本与重建耗时，排查卡顿时优先看这几项");
+                UiText.Get("加速结构版本与重建耗时，排查卡顿时优先看这几项"));
         }
         // 上限与显存一起打出来：跨厂商排查时这几项决定工作集能不能装下、单次缓冲够不够大
         PhysicalDeviceMemoryProperties memoryProperties = default;
@@ -1210,9 +1210,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
 
         MVoxelLog.Info($"Vulkan 设备上限：显存 {deviceLocalBytes / (1024L * 1024L)} MB，" +
-            $"存储缓冲上限 {properties.Limits.MaxStorageBufferRange / 1024L} KB，" +
-            $"工作组调用上限 {properties.Limits.MaxComputeWorkGroupInvocations}，" +
-            $"内存分配次数上限 {properties.Limits.MaxMemoryAllocationCount}");
+            UiText.Format($"存储缓冲上限 {properties.Limits.MaxStorageBufferRange / 1024L} KB，") +
+            UiText.Format($"工作组调用上限 {properties.Limits.MaxComputeWorkGroupInvocations}，") +
+            UiText.Format($"内存分配次数上限 {properties.Limits.MaxMemoryAllocationCount}"));
     }
 
     /// <summary>
@@ -1225,7 +1225,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         HardwareFeatureFallbackReason = string.Empty;
         if (ForceComputePath)
         {
-            HardwareFeatureFallbackReason = "用户强制Compute路径（ForceComputePath）";
+            HardwareFeatureFallbackReason = UiText.Get("用户强制Compute路径（ForceComputePath）");
         }
 
         if (!ForceComputePath && (_rayTracingCapabilities.SupportsHardwarePipeline || _rayTracingCapabilities.SupportsHardwareQuery) &&
@@ -1247,7 +1247,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             _hardwareRayTracingEnabled = true;
             _hardwarePipelineEnabled = false;
             MVoxelLog.Info("Vulkan 完整硬件光追设备创建失败，已启用仅 Ray Query 模式");
-            HardwareFeatureFallbackReason = "完整硬件光追设备创建失败，已降级为仅 Ray Query";
+            HardwareFeatureFallbackReason = UiText.Get("完整硬件光追设备创建失败，已降级为仅 Ray Query");
             return queryOnlyDevice;
         }
 
@@ -1255,18 +1255,18 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         _hardwarePipelineEnabled = false;
         if (!ForceComputePath && (_rayTracingCapabilities.SupportsHardwarePipeline || _rayTracingCapabilities.SupportsHardwareQuery))
         {
-            HardwareFeatureFallbackReason = "硬件光追设备特性启用失败，已回退 Vulkan Compute 路径";
+            HardwareFeatureFallbackReason = UiText.Get("硬件光追设备特性启用失败，已回退 Vulkan Compute 路径");
             MVoxelLog.Warn("Vulkan 硬件光追设备特性启用失败，回退到 Vulkan Compute 路径");
         }
         else if (!ForceComputePath && !_rayTracingCapabilities.SupportsHardwarePipeline &&
                  !_rayTracingCapabilities.SupportsHardwareQuery)
         {
-            HardwareFeatureFallbackReason = "设备不支持所需的硬件光追扩展或特性组合";
+            HardwareFeatureFallbackReason = UiText.Get("设备不支持所需的硬件光追扩展或特性组合");
         }
 
         if (!TryCreateDevice(physicalDevice, queueFamilyIndex, enableHardwareRayTracing: false, enablePipeline: false, out var device))
         {
-            throw new InvalidOperationException("创建 Vulkan 逻辑设备失败");
+            throw new InvalidOperationException(UiText.Get("创建 Vulkan 逻辑设备失败"));
         }
 
         return device;
@@ -1387,14 +1387,14 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     private SwapchainKHR CreateSwapchain(int width, int height)
     {
         SurfaceCapabilitiesKHR capabilities = default;
-        Check(_surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, &capabilities), "读取 Vulkan Surface 能力");
+        Check(_surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, &capabilities), UiText.Get("读取 Vulkan Surface 能力"));
 
         uint formatCount = 0;
-        Check(_surfaceApi.GetPhysicalDeviceSurfaceFormats(_physicalDevice, _surface, &formatCount, null), "读取 Vulkan Surface 格式数量");
+        Check(_surfaceApi.GetPhysicalDeviceSurfaceFormats(_physicalDevice, _surface, &formatCount, null), UiText.Get("读取 Vulkan Surface 格式数量"));
         SurfaceFormatKHR[] formats = new SurfaceFormatKHR[formatCount];
         fixed (SurfaceFormatKHR* formatsPointer = formats)
         {
-            Check(_surfaceApi.GetPhysicalDeviceSurfaceFormats(_physicalDevice, _surface, &formatCount, formatsPointer), "读取 Vulkan Surface 格式");
+            Check(_surfaceApi.GetPhysicalDeviceSurfaceFormats(_physicalDevice, _surface, &formatCount, formatsPointer), UiText.Get("读取 Vulkan Surface 格式"));
         }
 
         // ImGui 的颜色值已经是显示空间颜色，优先使用 UNORM 交换链，避免再次经过 sRGB 编码导致整体变亮
@@ -1454,7 +1454,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             swapchain = default;
         }
 
-        Check(createResult, "创建 Vulkan Swapchain");
+        Check(createResult, UiText.Get("创建 Vulkan Swapchain"));
         // 记录实际生效的呈现模式：Mailbox/Immediate 才不会被显示器刷新率锁住
         MVoxelLog.Info($"Vulkan 交换链就绪：{_extent.Width}x{_extent.Height}，{imageCount} 张图像，呈现模式 {createInfo.PresentMode}");
         return swapchain;
@@ -1503,7 +1503,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             PDependencies = &dependency
         };
         RenderPass renderPass = default;
-        Check(_api.CreateRenderPass(_device, &createInfo, null, &renderPass), "创建 Vulkan RenderPass");
+        Check(_api.CreateRenderPass(_device, &createInfo, null, &renderPass), UiText.Get("创建 Vulkan RenderPass"));
         return renderPass;
     }
 
@@ -1513,11 +1513,11 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     private void CreateSwapchainImages()
     {
         uint imageCount = 0;
-        Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, &imageCount, null), "读取交换链图像数量");
+        Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, &imageCount, null), UiText.Get("读取交换链图像数量"));
         VkImage[] images = new VkImage[imageCount];
         fixed (VkImage* imagesPointer = images)
         {
-            Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, &imageCount, imagesPointer), "读取交换链图像");
+            Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, &imageCount, imagesPointer), UiText.Get("读取交换链图像"));
         }
 
         _swapchainImages = images;
@@ -1535,7 +1535,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
                     ImageAspectFlags.ColorBit, 0, 1, 0, 1)
             };
             ImageView imageView = default;
-            Check(_api.CreateImageView(_device, &viewInfo, null, &imageView), "创建交换链图像视图");
+            Check(_api.CreateImageView(_device, &viewInfo, null, &imageView), UiText.Get("创建交换链图像视图"));
             _imageViews.Add(imageView);
             ImageView framebufferAttachment = imageView;
 
@@ -1550,7 +1550,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
                 Layers = 1
             };
             Framebuffer framebuffer = default;
-            Check(_api.CreateFramebuffer(_device, &framebufferInfo, null, &framebuffer), "创建交换链帧缓冲");
+            Check(_api.CreateFramebuffer(_device, &framebufferInfo, null, &framebuffer), UiText.Get("创建交换链帧缓冲"));
             _framebuffers.Add(framebuffer);
         }
     }
@@ -1575,7 +1575,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         if (IsAmdDevice) MVoxelLog.Info($"AMD 诊断：交换链重建，{_extent.Width}x{_extent.Height} → {framebufferSize}，开始等待设备空闲");
         var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
         _api.DeviceWaitIdle(_device);
-        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanWindowContext", "交换链重建", waitMark);
+        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanWindowContext", UiText.Get("交换链重建"), waitMark);
         if (IsAmdDevice) MVoxelLog.Info("AMD 诊断：设备等待返回，开始替换交换链资源");
         DestroySwapchainImages();
         SwapchainKHR oldSwapchain = _swapchain;
@@ -1625,7 +1625,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         foreach (var mode in new[] { CompositeAlphaFlagsKHR.OpaqueBitKhr, CompositeAlphaFlagsKHR.PreMultipliedBitKhr,
                      CompositeAlphaFlagsKHR.PostMultipliedBitKhr, CompositeAlphaFlagsKHR.InheritBitKhr })
             if ((supported & mode) != 0) return mode;
-        throw new InvalidOperationException("Vulkan Surface 未提供可用的 CompositeAlpha 模式");
+        throw new InvalidOperationException(UiText.Get("Vulkan Surface 未提供可用的 CompositeAlpha 模式"));
     }
 
     /// <summary>
@@ -1640,7 +1640,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             QueueFamilyIndex = _queueFamilyIndex
         };
         CommandPool commandPool = default;
-        Check(_api.CreateCommandPool(_device, &createInfo, null, &commandPool), "创建 Vulkan 命令池");
+        Check(_api.CreateCommandPool(_device, &createInfo, null, &commandPool), UiText.Get("创建 Vulkan 命令池"));
         return commandPool;
     }
 
@@ -1657,7 +1657,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             CommandBufferCount = 1
         };
         CommandBuffer commandBuffer = default;
-        Check(_api.AllocateCommandBuffers(_device, &allocateInfo, &commandBuffer), "分配 Vulkan 命令缓冲");
+        Check(_api.AllocateCommandBuffers(_device, &allocateInfo, &commandBuffer), UiText.Get("分配 Vulkan 命令缓冲"));
         return commandBuffer;
     }
 
@@ -1674,7 +1674,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             CommandBufferCount = 1
         };
         CommandBuffer commandBuffer = default;
-        Check(_api.AllocateCommandBuffers(_device, &allocateInfo, &commandBuffer), "分配 Vulkan 立即提交命令缓冲");
+        Check(_api.AllocateCommandBuffers(_device, &allocateInfo, &commandBuffer), UiText.Get("分配 Vulkan 立即提交命令缓冲"));
         return commandBuffer;
     }
 
@@ -1685,7 +1685,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     {
         FenceCreateInfo createInfo = new() { SType = StructureType.FenceCreateInfo };
         Fence fence = default;
-        Check(_api.CreateFence(_device, &createInfo, null, &fence), "创建 Vulkan 立即提交栅栏");
+        Check(_api.CreateFence(_device, &createInfo, null, &fence), UiText.Get("创建 Vulkan 立即提交栅栏"));
         return fence;
     }
 
@@ -1696,7 +1696,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     {
         SemaphoreCreateInfo createInfo = new() { SType = StructureType.SemaphoreCreateInfo };
         VkSemaphore semaphore = default;
-        Check(_api.CreateSemaphore(_device, &createInfo, null, &semaphore), "创建 Vulkan 信号量");
+        Check(_api.CreateSemaphore(_device, &createInfo, null, &semaphore), UiText.Get("创建 Vulkan 信号量"));
         return semaphore;
     }
 
@@ -1711,7 +1711,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             Flags = FenceCreateFlags.SignaledBit
         };
         Fence fence = default;
-        Check(_api.CreateFence(_device, &createInfo, null, &fence), "创建 Vulkan 帧栅栏");
+        Check(_api.CreateFence(_device, &createInfo, null, &fence), UiText.Get("创建 Vulkan 帧栅栏"));
         return fence;
     }
 
@@ -1728,7 +1728,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             }
 
             MVoxelLog.Error($"Vulkan 调用失败：{operation}，结果：{result}");
-            throw new InvalidOperationException($"{operation}失败：{result}");
+            throw new InvalidOperationException(UiText.Format($"{operation}失败：{result}"));
         }
     }
 

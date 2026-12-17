@@ -55,7 +55,7 @@ public static class ModelRotationRule
         error = string.Empty;
         if (!source.TryGetBounds(out var minimum, out var maximum))
         {
-            error = "模型为空，无法旋转";
+            error = UiText.Get("模型为空，无法旋转");
             return false;
         }
 
@@ -95,7 +95,7 @@ public static class ModelRotationRule
             sizeX > MaximumSampleCells || sizeY > MaximumSampleCells / sizeX ||
             sizeZ > MaximumSampleCells / (sizeX * sizeY))
         {
-            error = $"旋转后的包围盒超过 {MaximumSampleCells:N0} 格采样上限；请先拆分模型或缩小模型范围";
+            error = UiText.Format($"旋转后的包围盒超过 {MaximumSampleCells:N0} 格采样上限；请先拆分模型或缩小模型范围");
             return false;
         }
 
@@ -112,7 +112,7 @@ public static class ModelRotationRule
 
         if (sampled.OccupiedVoxelCount == 0)
         {
-            error = "旋转后模型为空，请减小角度";
+            error = UiText.Get("旋转后模型为空，请减小角度");
             return false;
         }
 

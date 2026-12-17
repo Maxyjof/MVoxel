@@ -35,6 +35,8 @@ internal static class EditorPalette
     private static string ThemeFile => MVoxel.Core.AppPaths.ConfigPath("themes.json");
     internal static string[] ThemeNames => BuiltInThemeNames.Concat(LoadThemes().Keys
         .Where(name => !BuiltInThemeNames.Contains(name, StringComparer.OrdinalIgnoreCase))) .ToArray();
+    internal static string ThemeLabel(string name) => IsBuiltIn(name) ? UiText.Get(name) : name;
+
     internal static bool IsBuiltIn(string name) => BuiltInThemeNames.Contains(name, StringComparer.OrdinalIgnoreCase);
     private static Dictionary<string, int[]> LoadThemes()
     {

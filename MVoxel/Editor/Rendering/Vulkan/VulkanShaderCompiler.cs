@@ -33,14 +33,14 @@ internal static unsafe class VulkanShaderCompiler
         Compiler* compiler = compilerApi.CompilerInitialize();
         if (compiler is null)
         {
-            throw new InvalidOperationException("无法创建 shaderc 编译器");
+            throw new InvalidOperationException(UiText.Get("无法创建 shaderc 编译器"));
         }
 
         CompileOptions* options = compilerApi.CompileOptionsInitialize();
         if (options is null)
         {
             compilerApi.CompilerRelease(compiler);
-            throw new InvalidOperationException("无法创建 shaderc 编译选项");
+            throw new InvalidOperationException(UiText.Get("无法创建 shaderc 编译选项"));
         }
 
         try
@@ -63,7 +63,7 @@ internal static unsafe class VulkanShaderCompiler
                     options);
                 if (result is null)
                 {
-                    throw new InvalidOperationException($"shaderc 没有返回编译结果：{sourceName}");
+                    throw new InvalidOperationException(UiText.Format($"shaderc 没有返回编译结果：{sourceName}"));
                 }
 
                 try
@@ -71,15 +71,15 @@ internal static unsafe class VulkanShaderCompiler
                     CompilationStatus status = compilerApi.ResultGetCompilationStatus(result);
                     if (status != CompilationStatus.Success)
                     {
-                        string message = compilerApi.ResultGetErrorMessageS(result) ?? "未知 shaderc 错误";
-                        throw new InvalidOperationException($"Vulkan Shader 编译失败 {sourceName}：{message}");
+                        string message = compilerApi.ResultGetErrorMessageS(result) ?? UiText.Get("未知 shaderc 错误");
+                        throw new InvalidOperationException(UiText.Format($"Vulkan Shader 编译失败 {sourceName}：{message}"));
                     }
 
                     nuint byteLength = compilerApi.ResultGetLength(result);
                     byte* resultBytes = compilerApi.ResultGetBytes(result);
                     if (resultBytes is null || byteLength == 0 || byteLength % sizeof(uint) != 0)
                     {
-                        throw new InvalidOperationException($"Vulkan Shader 编译结果无效：{sourceName}");
+                        throw new InvalidOperationException(UiText.Format($"Vulkan Shader 编译结果无效：{sourceName}"));
                     }
 
                     var byteSpan = new ReadOnlySpan<byte>(resultBytes, checked((int)byteLength));

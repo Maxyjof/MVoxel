@@ -19,7 +19,7 @@ internal sealed partial class ImGuiEditorWindow
     private bool _openVoxExportConfirmation;
     private static readonly MaterialAsset MissingMaterialDiagnostic = new()
     {
-        Name = "材质缺失诊断",
+        Name = UiText.Get("材质缺失诊断"),
         Roughness = 0.35F,
         Metallic = 0F,
         EmissiveScale = 4F,
@@ -151,7 +151,7 @@ internal sealed partial class ImGuiEditorWindow
                 {
                     runtimeSlot = runtimeByPath.Count + 1;
                     if (runtimeSlot >= MaterialAsset.TableSlots)
-                        throw new InvalidOperationException("场景材质数量超过16位运行时容量，请减少同时使用的不同材质资产");
+                        throw new InvalidOperationException(UiText.Get("场景材质数量超过16位运行时容量，请减少同时使用的不同材质资产"));
                     runtimeByPath.Add(assetPath, runtimeSlot);
                     runtimeMaterials[runtimeSlot] = material;
                 }
@@ -285,17 +285,17 @@ internal sealed partial class ImGuiEditorWindow
             if (destination.Equals(root, StringComparison.OrdinalIgnoreCase) ||
                 destination.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
                 root.StartsWith(Path.TrimEndingDirectorySeparator(destination) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("副本必须位于当前项目之外的独立文件夹。");
+                throw new IOException(UiText.Get("副本必须位于当前项目之外的独立文件夹。"));
             if (File.Exists(destination) || Directory.Exists(destination))
-                throw new IOException("目标文件夹已存在，请选择一个新位置，避免覆盖文件。");
+                throw new IOException(UiText.Get("目标文件夹已存在，请选择一个新位置，避免覆盖文件。"));
             SaveProject();
             if (_generatorDirty) SaveGeneratorSource();
             if (_sceneDocumentDirty || _generatorDirty) return;
-            if (!_projectOperation.TryStart("正在另存项目", "正在复制项目资产…",
+            if (!_projectOperation.TryStart(UiText.Get("正在另存项目"), UiText.Get("正在复制项目资产…"),
                 (cancellation, report) =>
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    report(new BlockingOperationProgress("正在复制项目资产…", .1F, CanCancel: false));
+                    report(new BlockingOperationProgress(UiText.Get("正在复制项目资产…"), .1F, CanCancel: false));
                     Directory.CreateDirectory(destination);
                     foreach (var directory in new[] { "Assets", "ProjectSettings", "Plugins" })
                         CopyProjectDirectory(Path.Combine(root, directory), Path.Combine(destination, directory));
@@ -306,8 +306,8 @@ internal sealed partial class ImGuiEditorWindow
                     var models = PreloadProjectModels(project, CancellationToken.None, report);
                     return new PreparedProjectLoad(project, models);
                 }, prepared => OpenProject(prepared.Project, prepared.Models),
-                exception => ShowProjectOperationError("另存项目失败（原项目保留）", exception, false, 3, requestedPath),
-                () => SetStatus("已取消另存项目"))) return;
+                exception => ShowProjectOperationError(UiText.Get("另存项目失败（原项目保留）"), exception, false, 3, requestedPath),
+                () => SetStatus(UiText.Get("已取消另存项目")))) return;
             _projectPathDialogMode = 0;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -320,12 +320,12 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (!Directory.Exists(source)) return;
         if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException($"另存项目不跟随目录链接：{source}");
+            throw new IOException(UiText.Format($"另存项目不跟随目录链接：{source}"));
         Directory.CreateDirectory(target);
         foreach (var file in Directory.EnumerateFiles(source))
         {
             if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException($"另存项目不跟随文件链接：{file}");
+                throw new IOException(UiText.Format($"另存项目不跟随文件链接：{file}"));
             File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: false);
         }
         foreach (var directory in Directory.EnumerateDirectories(source))
@@ -341,7 +341,7 @@ internal sealed partial class ImGuiEditorWindow
             new Vector2(layout.RightWidth, layout.MainHeight));
         if (_focusModelingTools) ImGui.SetNextWindowFocus();
         _focusModelingTools = false;
-        if (ImGui.Begin("调色盘##建模工具窗口", PanelWindowFlags))
+        if (ImGui.Begin(UiText.Get("调色盘##建模工具窗口"), PanelWindowFlags))
         {
             RegisterWindowGroup("palette", ClosePalettePanel);
             DrawPanelWindowMenu(ClosePalettePanel);
@@ -406,7 +406,7 @@ internal sealed partial class ImGuiEditorWindow
         InvalidateComposedWorldCache();
         _pipeline?.ResetAccumulation();
         _accumulationSignature = string.Empty;
-        SetStatus($"已更新“{modelObject.Name}”的材质槽位映射");
+        SetStatus(UiText.Format($"已更新“{modelObject.Name}”的材质槽位映射"));
     }
 
     private MaterialExchangeMetadata? BuildNativeMaterialMetadata(SceneObject? target, bool selectedOnly)
@@ -481,17 +481,17 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawVoxExportConfirmation()
     {
         if (!_openVoxExportConfirmation || _pendingVoxExportPlan is null) return;
-        if (!CenteredModal.Begin("VOX导出损失确认##VoxExport", ImGuiWindowFlags.AlwaysAutoResize)) return;
+        if (!CenteredModal.Begin(UiText.Get("VOX导出损失确认##VoxExport"), ImGuiWindowFlags.AlwaysAutoResize)) return;
         var summary = _pendingVoxExportPlan.LossSummary;
-        ImGui.TextWrapped("当前VOX导出无法完整表达原生材质或体素属性");
-        ImGui.Text($"材质组合：{summary.SourceCombinations}，调色板颜色：{summary.PaletteEntries}");
-        ImGui.Text($"近似体素：{summary.ApproximatedVoxelCount:N0}，不可表达标志：{summary.FlagsNotRepresentableVoxelCount:N0}");
-        if (summary.MissingMaterialDefinitions > 0) ImGui.TextColored(new Vector4(1F, .4F, .2F, 1F), $"缺失材质定义：{summary.MissingMaterialDefinitions}");
+        ImGui.TextWrapped(UiText.Get("当前VOX导出无法完整表达原生材质或体素属性"));
+        ImGui.Text(UiText.Format($"材质组合：{summary.SourceCombinations}，调色板颜色：{summary.PaletteEntries}"));
+        ImGui.Text(UiText.Format($"近似体素：{summary.ApproximatedVoxelCount:N0}，不可表达标志：{summary.FlagsNotRepresentableVoxelCount:N0}"));
+        if (summary.MissingMaterialDefinitions > 0) ImGui.TextColored(new Vector4(1F, .4F, .2F, 1F), UiText.Format($"缺失材质定义：{summary.MissingMaterialDefinitions}"));
         foreach (var warning in summary.MaterialWarnings.Take(8)) ImGui.TextWrapped("· " + warning);
         ImGui.Separator();
-        var confirm = ImGui.Button("确认有损导出");
+        var confirm = ImGui.Button(UiText.Get("确认有损导出"));
         ImGui.SameLine();
-        var cancel = ImGui.Button("取消") || ImGui.IsKeyPressed(ImGuiKey.Escape, false);
+        var cancel = ImGui.Button(UiText.Get("取消")) || ImGui.IsKeyPressed(ImGuiKey.Escape, false);
         if (confirm)
         {
             var plan = _pendingVoxExportPlan;
@@ -500,8 +500,8 @@ internal sealed partial class ImGuiEditorWindow
             _openVoxExportConfirmation = false;
             var written = plan.Write(path, true);
             SetStatus(written.Count > 1
-                ? $"已确认VOX有损导出 · {written.Count} 个文件：{Path.GetDirectoryName(written[0])}"
-                : $"已确认VOX有损导出：{path}");
+                ? UiText.Format($"已确认VOX有损导出 · {written.Count} 个文件：{Path.GetDirectoryName(written[0])}")
+                : UiText.Format($"已确认VOX有损导出：{path}"));
             ImGui.CloseCurrentPopup();
         }
         else if (cancel)
@@ -520,7 +520,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             var target = _sceneDocument?.Objects.FirstOrDefault(item => item.Id == _selectedSceneObjectId &&
                 item.Components.Any(SceneComponentTypes.IsVoxelModel));
-            if (selectedOnly && target is null) { SetStatus("请先选择一个体素模型"); return; }
+            if (selectedOnly && target is null) { SetStatus(UiText.Get("请先选择一个体素模型")); return; }
             MaterialExchangeMetadata? nativeMetadata = null;
             if (native && !selectedOnly)
             {
@@ -528,18 +528,18 @@ internal sealed partial class ImGuiEditorWindow
                 var objectMetadata = BuildNativeMaterialMetadata(null, false);
                 if (segments.Count == 0 || objectMetadata is null)
                 {
-                    SetStatus("全场景没有可交换的模型对象或材质映射");
+                    SetStatus(UiText.Get("全场景没有可交换的模型对象或材质映射"));
                     return;
                 }
                 var objectDirectory = Path.Combine(_project.AssetsPath, "Exports");
                 Directory.CreateDirectory(objectDirectory);
                 var objectName = _project.Manifest.Name;
                 var objectPath = Path.Combine(objectDirectory, UniqueAssetFileName(objectDirectory, objectName, ".mvworld"));
-                _projectOperation.TryStart("导出原生v4对象片段", objectPath,
+                _projectOperation.TryStart(UiText.Get("导出原生v4对象片段"), objectPath,
                     (_, _) => { LargeWorldFormat.WriteObjects(objectPath, segments, objectMetadata); return segments.Sum(item => item.World.OccupiedVoxelCount); },
-                    count => SetStatus($"已导出原生v4对象片段 · {count:N0}体素：{objectPath}"),
-                    exception => SetStatus($"原生v4导出失败：{exception.Message}"),
-                    () => SetStatus("已取消原生v4导出"));
+                    count => SetStatus(UiText.Format($"已导出原生v4对象片段 · {count:N0}体素：{objectPath}")),
+                    exception => SetStatus(UiText.Format($"原生v4导出失败：{exception.Message}")),
+                    () => SetStatus(UiText.Get("已取消原生v4导出")));
                 return;
             }
             var name = selectedOnly ? target!.Name : _project.Manifest.Name;
@@ -551,8 +551,8 @@ internal sealed partial class ImGuiEditorWindow
             var safeName = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
             var extension = obj ? ".obj" : native ? selectedOnly ? ".mvmodel" : ".mvworld" : qubicle ? ".qb" : ".vox";
             var path = Path.Combine(directory, UniqueAssetFileName(directory, safeName, extension));
-            var scope = selectedOnly ? $"选中模型：{name}"
-                : voxOnly ? "当前场景体素（按世界分区拆分）" : "场景可见体素（重叠按排序合成）";
+            var scope = selectedOnly ? UiText.Format($"选中模型：{name}")
+                : voxOnly ? UiText.Get("当前场景体素（按世界分区拆分）") : UiText.Get("场景可见体素（重叠按排序合成）");
             nativeMetadata ??= BuildNativeMaterialMetadata(target, selectedOnly);
             IReadOnlyList<VoxFormat.VoxScenePart> voxParts =
                 selectedOnly
@@ -563,7 +563,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 if (voxParts.Count == 0)
                 {
-                    SetStatus("当前场景没有可导出的体素模型");
+                    SetStatus(UiText.Get("当前场景没有可导出的体素模型"));
                     return;
                 }
 
@@ -571,25 +571,25 @@ internal sealed partial class ImGuiEditorWindow
                 voxPlan = VoxMaterialExchange.PrepareExport(voxParts, contextual);
                 if (voxPlan.LossSummary.HasLoss || voxPlan.LossSummary.RequiresMaterialDecision)
                 {
-                    SetStatus("VOX导出存在材质或颜色损失，请在确认窗口中查看摘要");
+                    SetStatus(UiText.Get("VOX导出存在材质或颜色损失，请在确认窗口中查看摘要"));
                     _pendingVoxExportPlan = voxPlan;
                     _pendingVoxExportPath = path;
                     _pendingVoxExportScope = scope;
                     _openVoxExportConfirmation = true;
-                    ImGui.OpenPopup("VOX导出损失确认##VoxExport");
+                    ImGui.OpenPopup(UiText.Get("VOX导出损失确认##VoxExport"));
                     return;
                 }
             }
             var objects = _sceneDocument?.Objects ?? [];
             var primary = GetVoxelWorldObject()?.Id;
             IReadOnlyList<string>? writtenVoxFiles = null;
-            _projectOperation.TryStart($"导出 {extension} · {scope}", path,
+            _projectOperation.TryStart(UiText.Format($"导出 {extension} · {scope}"), path,
                 (cancellation, report) =>
                 {
                     if (voxPlan is not null)
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        report(new BlockingOperationProgress($"写入 VOX 场景分区\n{path}", .85F, CanCancel: false));
+                        report(new BlockingOperationProgress(UiText.Format($"写入 VOX 场景分区\n{path}"), .85F, CanCancel: false));
                         writtenVoxFiles = voxPlan.Write(path, confirmLoss: true);
                         return voxParts.Sum(part => part.World.OccupiedVoxelCount);
                     }
@@ -602,13 +602,13 @@ internal sealed partial class ImGuiEditorWindow
                         if (++processed % 16384 == 0)
                         {
                             cancellation.ThrowIfCancellationRequested();
-                            report(new BlockingOperationProgress($"收集体素 {processed:N0} / {merged.OccupiedVoxelCount:N0}\n{path}",
+                            report(new BlockingOperationProgress(UiText.Format($"收集体素 {processed:N0} / {merged.OccupiedVoxelCount:N0}\n{path}"),
                                 .7F * processed / Math.Max(1, merged.OccupiedVoxelCount), CanCancel: true));
                         }
                         world.Set(cell.Coordinate, cell.Value);
                     }
                     cancellation.ThrowIfCancellationRequested();
-                    report(new BlockingOperationProgress($"写入 {extension} · {world.OccupiedVoxelCount:N0} 体素\n{path}", .85F, CanCancel: obj));
+                    report(new BlockingOperationProgress(UiText.Format($"写入 {extension} · {world.OccupiedVoxelCount:N0} 体素\n{path}"), .85F, CanCancel: obj));
                     if (native)
                     {
                         if (world.OccupiedVoxelCount == 0) LargeWorldFormat.WriteEmpty(path);
@@ -620,15 +620,15 @@ internal sealed partial class ImGuiEditorWindow
                     return world.OccupiedVoxelCount;
                 },
                 count => SetStatus(writtenVoxFiles is { Count: > 1 }
-                    ? $"已导出 {extension} · {scope} · {count:N0} 体素 · {writtenVoxFiles.Count} 个文件：{Path.GetDirectoryName(writtenVoxFiles[0])}"
-                    : $"已导出 {extension} · {scope} · {count:N0} 体素：{writtenVoxFiles?[0] ?? path}"),
+                    ? UiText.Format($"已导出 {extension} · {scope} · {count:N0} 体素 · {writtenVoxFiles.Count} 个文件：{Path.GetDirectoryName(writtenVoxFiles[0])}")
+                    : UiText.Format($"已导出 {extension} · {scope} · {count:N0} 体素：{writtenVoxFiles?[0] ?? path}")),
                 exception => { MVoxelLog.Error("导出工作模型失败", exception); SetStatus($"导出失败：{exception.Message}"); },
-                () => SetStatus("已取消模型导出，未写入目标文件"));
+                () => SetStatus(UiText.Get("已取消模型导出，未写入目标文件")));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or OverflowException or ArgumentException)
         {
             MVoxelLog.Error("导出工作模型失败", exception);
-            SetStatus($"导出失败：{exception.Message}");
+            SetStatus(UiText.Format($"导出失败：{exception.Message}"));
         }
     }
 }

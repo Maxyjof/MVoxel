@@ -22,7 +22,7 @@ internal partial class ImGuiEditorWindow
         if (relative.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)) relative = relative[7..];
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(project.AssetsPath)) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
-        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("预制体路径不在项目资产内");
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(UiText.Get("预制体路径不在项目资产内"));
         return path;
     }
 
@@ -56,13 +56,13 @@ internal partial class ImGuiEditorWindow
         var selected = _sceneDocument.Objects.FirstOrDefault(item => item.Id == _selectedSceneObjectId);
         if (selected is null)
         {
-            SetStatus("请先在层级中选择要创建为预制体的对象");
+            SetStatus(UiText.Get("请先在层级中选择要创建为预制体的对象"));
             return;
         }
 
         if (selected.Prefab is not null)
         {
-            SetStatus("该对象已经是预制体实例");
+            SetStatus(UiText.Get("该对象已经是预制体实例"));
             return;
         }
 
@@ -106,12 +106,12 @@ internal partial class ImGuiEditorWindow
             }
             PrefabSystem.MakeInstanceFromScene(_sceneDocument, selected, relativePath, asset);
             MarkSceneDocumentDirty();
-            SetStatus($"已创建预制体：{relativePath}，原对象已转为实例");
+            SetStatus(UiText.Format($"已创建预制体：{relativePath}，原对象已转为实例"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             MVoxelLog.Error("创建预制体失败", exception);
-            SetStatus($"创建预制体失败：{exception.Message}");
+            SetStatus(UiText.Format($"创建预制体失败：{exception.Message}"));
         }
     }
 
@@ -122,7 +122,7 @@ internal partial class ImGuiEditorWindow
     {
         if (_project is null || _sceneDocument is null)
         {
-            SetStatus("请先打开项目再实例化预制体");
+            SetStatus(UiText.Get("请先打开项目再实例化预制体"));
             return;
         }
 
@@ -131,7 +131,7 @@ internal partial class ImGuiEditorWindow
             var absolutePath = ResolvePrefabPath(_project, relativePath);
             var asset = LoadPrefabCached(absolutePath);
             if (!TryGetEffectivePrefab(asset, out var effective, out _))
-                throw new InvalidDataException("无法解析预制体的基础资产");
+                throw new InvalidDataException(UiText.Get("无法解析预制体的基础资产"));
             var staged = new SceneDocument { Name = effective.Name };
             var instance = PrefabSystem.Instantiate(effective, relativePath, staged);
             var keys = GetObjectModelLoadKeys(_project, staged).ToDictionary(item => item.ObjectId, item => item.Key);
@@ -158,15 +158,15 @@ internal partial class ImGuiEditorWindow
                 else
                 {
                     worlds.Add(item.Id, keys.TryGetValue(item.Id, out var key) ? ResolveAssetWorld(key, null, default)
-                        : throw new InvalidDataException($"模型资产不存在：{data.Model}"));
+                        : throw new InvalidDataException(UiText.Format($"模型资产不存在：{data.Model}")));
                 }
             }
             var combined = _objectVoxels.CaptureReferences();
             foreach (var (id, world) in worlds)
-                if (!combined.TryAdd(id, world)) throw new InvalidDataException("预制体对象身份与当前场景冲突");
+                if (!combined.TryAdd(id, world)) throw new InvalidDataException(UiText.Get("预制体对象身份与当前场景冲突"));
             var existingIds = _sceneDocument.Objects.Select(item => item.Id).ToHashSet();
             if (staged.Objects.Any(item => existingIds.Contains(item.Id)))
-                throw new InvalidDataException("预制体对象身份与当前场景冲突");
+                throw new InvalidDataException(UiText.Get("预制体对象身份与当前场景冲突"));
             _sceneDocument.Objects.AddRange(staged.Objects);
             _objectVoxels.RestoreReferences(combined);
             foreach (var (id, chain) in chains) _objectLodChains[id] = chain;
@@ -174,12 +174,12 @@ internal partial class ImGuiEditorWindow
             _selectedSceneObjectId = instance.Id;
             _selectedVoxel = null;
             MarkSceneDocumentDirty();
-            SetStatus($"已实例化预制体：{Path.GetFileName(relativePath)}（{effective.Objects.Count} 个对象）");
+            SetStatus(UiText.Format($"已实例化预制体：{Path.GetFileName(relativePath)}（{effective.Objects.Count} 个对象）"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException)
         {
             MVoxelLog.Error("实例化预制体失败", exception);
-            SetStatus($"实例化预制体失败：{exception.Message}");
+            SetStatus(UiText.Format($"实例化预制体失败：{exception.Message}"));
         }
     }
 
@@ -256,7 +256,7 @@ internal partial class ImGuiEditorWindow
         try
         {
             var variant = PrefabSystem.CreateVariantFromInstance(_sceneDocument, instanceRoot, baseAsset, instanceRoot.Name);
-            var fileBase = SanitizeFileName($"{instanceRoot.Name}变体");
+            var fileBase = SanitizeFileName(UiText.Format($"{instanceRoot.Name}变体"));
             var relativePath = $"Assets/Prefabs/{fileBase}.prefab";
             var absolutePath = Path.Combine(_project.AssetsPath, "Prefabs", $"{fileBase}.prefab");
             var serial = 1;
@@ -273,12 +273,12 @@ internal partial class ImGuiEditorWindow
             instanceRoot.Prefab.SourceId = variant.PrefabId;
             _prefabCache[absolutePath] = variant;
             MarkSceneDocumentDirty();
-            SetStatus($"已存为变体：{relativePath}（基础：{variant.BaseAssetPath}）");
+            SetStatus(UiText.Format($"已存为变体：{relativePath}（基础：{variant.BaseAssetPath}）"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             MVoxelLog.Error("存为变体失败", exception);
-            SetStatus($"存为变体失败：{exception.Message}");
+            SetStatus(UiText.Format($"存为变体失败：{exception.Message}"));
         }
     }
 
@@ -299,7 +299,7 @@ internal partial class ImGuiEditorWindow
 
         if (asset.BaseAssetPath.Length == 0)
         {
-            SetStatus("该实例来自普通预制体，没有基础可拉取");
+            SetStatus(UiText.Get("该实例来自普通预制体，没有基础可拉取"));
             return;
         }
 
@@ -309,9 +309,9 @@ internal partial class ImGuiEditorWindow
             var assetPath = ResolvePrefabPath(_project, relativePath);
             var baseAsset = PrefabSerializer.Load(basePath);
             if (!TryGetEffectivePrefab(baseAsset, out var effectiveBase, out _))
-                throw new InvalidDataException("无法解析基础预制体链");
+                throw new InvalidDataException(UiText.Get("无法解析基础预制体链"));
             var (effective, conflicts, changed) = PrefabSystem.ComputeEffectiveVariant(asset, effectiveBase);
-            if (!changed) { SetStatus("变体已使用最新基础修订"); return; }
+            if (!changed) { SetStatus(UiText.Get("变体已使用最新基础修订")); return; }
             var history = new List<PrefabRevision>(asset.Revisions)
             { new() { Revision = asset.Revision, Name = asset.Name, Objects = asset.Objects } };
             var updated = new PrefabAsset
@@ -326,13 +326,13 @@ internal partial class ImGuiEditorWindow
             PrefabSerializer.Save(assetPath, updated);
             _prefabCache[assetPath] = updated;
             var synced = SyncPendingPrefabRevisions(assetPath);
-            SetStatus($"已拉取基础更新，尝试同步 {synced} 个实例" +
-                (conflicts.Count == 0 ? string.Empty : $"；保留 {conflicts.Count} 处变体覆盖"));
+            SetStatus(UiText.Format($"已拉取基础更新，尝试同步 {synced} 个实例") +
+                (conflicts.Count == 0 ? string.Empty : UiText.Format($"；保留 {conflicts.Count} 处变体覆盖")));
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
         {
             MVoxelLog.Error("拉取基础更新失败", exception);
-            SetStatus($"拉取基础更新失败：{exception.Message}");
+            SetStatus(UiText.Format($"拉取基础更新失败：{exception.Message}"));
         }
     }
 
@@ -350,14 +350,14 @@ internal partial class ImGuiEditorWindow
         {
             if (!TryGetEffectivePrefab(asset, out var effective, out _))
             {
-                SetStatus($"预制体生效内容不可用，无法还原：{relativePath}");
+                SetStatus(UiText.Format($"预制体生效内容不可用，无法还原：{relativePath}"));
                 return;
             }
 
             var stagedRoot = SceneSerializer.CloneObject(instanceRoot);
             var staged = new SceneDocument { Objects = [stagedRoot] };
             if (!PrefabSystem.RefreshInstance(staged, stagedRoot, effective, preserveRootTransform: false))
-                throw new InvalidDataException("所选对象不是预制体实例");
+                throw new InvalidDataException(UiText.Get("所选对象不是预制体实例"));
             var keys = GetObjectModelLoadKeys(_project!, staged).ToDictionary(item => item.ObjectId, item => item.Key);
             var replacementWorlds = new Dictionary<StableId, VoxelWorld>();
             var replacementChains = new Dictionary<StableId, ModelLodChain>();
@@ -382,12 +382,12 @@ internal partial class ImGuiEditorWindow
                 else
                 {
                     replacementWorlds[item.Id] = keys.TryGetValue(item.Id, out var key) ? ResolveAssetWorld(key, null, default)
-                        : throw new InvalidDataException($"模型资产不存在：{data.Model}");
+                        : throw new InvalidDataException(UiText.Format($"模型资产不存在：{data.Model}"));
                 }
             }
             var oldIds = PrefabSystem.CollectSubtree(_sceneDocument!, instanceRoot).Select(item => item.Id).ToHashSet();
             var otherIds = _sceneDocument!.Objects.Where(item => !oldIds.Contains(item.Id)).Select(item => item.Id).ToHashSet();
-            if (staged.Objects.Any(item => otherIds.Contains(item.Id))) throw new InvalidDataException("还原对象身份与场景冲突");
+            if (staged.Objects.Any(item => otherIds.Contains(item.Id))) throw new InvalidDataException(UiText.Get("还原对象身份与场景冲突"));
             var worlds = _objectVoxels.CaptureReferences();
             foreach (var id in oldIds) worlds.Remove(id);
             foreach (var (id, world) in replacementWorlds) worlds.Add(id, world);
@@ -400,11 +400,11 @@ internal partial class ImGuiEditorWindow
             _voxelEditTargetId = null;
             RebuildObjectVoxelWorld();
             MarkSceneDocumentDirty();
-            SetStatus($"已还原实例：{relativePath}");
+            SetStatus(UiText.Format($"已还原实例：{relativePath}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException)
         {
-            SetStatus($"预制体资产不可用，无法还原：{relativePath}（{exception.Message}）");
+            SetStatus(UiText.Format($"预制体资产不可用，无法还原：{relativePath}（{exception.Message}）"));
         }
     }
 
@@ -416,24 +416,24 @@ internal partial class ImGuiEditorWindow
         if (!TryGetSelectedPrefabInstance(out var instanceRoot, out var before, out var relativePath)) return;
         try
         {
-            if (before.BaseAssetPath.Length > 0) throw new InvalidOperationException("变体请在对应的变体工具中应用");
+            if (before.BaseAssetPath.Length > 0) throw new InvalidOperationException(UiText.Get("变体请在对应的变体工具中应用"));
             var subtree = PrefabSystem.CollectSubtree(_sceneDocument!, instanceRoot);
             if (subtree.Any(item => item.Id != instanceRoot.Id && item.Prefab is not null))
-                throw new InvalidOperationException("包含嵌套预制体的实例请在独立编辑空间中修改");
+                throw new InvalidOperationException(UiText.Get("包含嵌套预制体的实例请在独立编辑空间中修改"));
             var links = instanceRoot.Prefab!.Links;
             if (instanceRoot.Prefab.SourceId != before.PrefabId ||
                 instanceRoot.Prefab.SourceRevision != before.Revision)
-                throw new InvalidOperationException("实例尚未与最新预制体同步，请先处理来源更新");
+                throw new InvalidOperationException(UiText.Get("实例尚未与最新预制体同步，请先处理来源更新"));
             var oldIds = before.Objects.Select(item => item.Id).ToHashSet();
             var idMap = new Dictionary<StableId, StableId>();
             foreach (var item in subtree)
             {
                 var source = links.TryGetValue(item.Id.Value.ToString(), out var value) &&
                     StableId.TryParse(value, out var parsed) && oldIds.Contains(parsed) ? parsed : StableId.New();
-                if (idMap.Values.Contains(source)) throw new InvalidDataException("实例的预制体链接重复");
+                if (idMap.Values.Contains(source)) throw new InvalidDataException(UiText.Get("实例的预制体链接重复"));
                 idMap[item.Id] = source;
             }
-            if (idMap[instanceRoot.Id] != before.PrefabId) throw new InvalidDataException("预制体根链接无效");
+            if (idMap[instanceRoot.Id] != before.PrefabId) throw new InvalidDataException(UiText.Get("预制体根链接无效"));
             var copy = subtree.Select(SceneSerializer.CloneObject).ToList();
             foreach (var item in copy)
             {
@@ -460,12 +460,12 @@ internal partial class ImGuiEditorWindow
             instanceRoot.Prefab.SourceRevision = asset.Revision;
             MarkSceneDocumentDirty();
             var updated = SyncPendingPrefabRevisions(absolutePath);
-            SetStatus($"已应用预制体：{relativePath}；尝试更新 {updated} 个其他实例");
+            SetStatus(UiText.Format($"已应用预制体：{relativePath}；尝试更新 {updated} 个其他实例"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or OverflowException)
         {
             MVoxelLog.Error("应用预制体失败", exception);
-            SetStatus($"应用预制体失败：{exception.Message}");
+            SetStatus(UiText.Format($"应用预制体失败：{exception.Message}"));
         }
     }
 
@@ -480,14 +480,14 @@ internal partial class ImGuiEditorWindow
         relativePath = string.Empty;
         if (_project is null || _sceneDocument is null || _selectedSceneObjectId is null)
         {
-            SetStatus("请先在层级中选择对象");
+            SetStatus(UiText.Get("请先在层级中选择对象"));
             return false;
         }
 
         var selected = _sceneDocument.Objects.FirstOrDefault(item => item.Id == _selectedSceneObjectId);
         if (selected?.Prefab is null)
         {
-            SetStatus("所选对象不是预制体实例");
+            SetStatus(UiText.Get("所选对象不是预制体实例"));
             return false;
         }
 
@@ -495,7 +495,7 @@ internal partial class ImGuiEditorWindow
         var absolutePath = ResolvePrefabPath(_project, relativePath);
         if (!File.Exists(absolutePath))
         {
-            SetStatus($"预制体资产缺失，实例保持当前内容：{relativePath}");
+            SetStatus(UiText.Format($"预制体资产缺失，实例保持当前内容：{relativePath}"));
             return false;
         }
 
@@ -505,7 +505,7 @@ internal partial class ImGuiEditorWindow
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException)
         {
-            SetStatus($"预制体资产已损坏，实例保持当前内容：{relativePath}");
+            SetStatus(UiText.Format($"预制体资产已损坏，实例保持当前内容：{relativePath}"));
             return false;
         }
 
@@ -518,11 +518,11 @@ internal partial class ImGuiEditorWindow
     /// </summary>
     private void DrawSceneObjectContextMenu(SceneObject sceneObject)
     {
-        if (ImGui.MenuItem("聚焦对象")) FocusHierarchyObject(sceneObject);
-        if (ImGui.MenuItem(sceneObject.Visible ? "隐藏对象" : "显示对象"))
+        if (ImGui.MenuItem(UiText.Get("聚焦对象"))) FocusHierarchyObject(sceneObject);
+        if (ImGui.MenuItem(sceneObject.Visible ? UiText.Get("隐藏对象") : UiText.Get("显示对象")))
         { sceneObject.Visible = !sceneObject.Visible; MarkSceneDocumentDirty(); _pipeline?.ResetAccumulation(); }
-        if (ImGui.MenuItem(sceneObject.Locked ? "解锁" : "锁定")) ToggleSceneObjectLock(sceneObject);
-        if (ImGui.BeginMenu("创建子对象"))
+        if (ImGui.MenuItem(sceneObject.Locked ? UiText.Get("解锁") : UiText.Get("锁定"))) ToggleSceneObjectLock(sceneObject);
+        if (ImGui.BeginMenu(UiText.Get("创建子对象")))
         {
             DrawHierarchyCreateMenu(sceneObject);
             ImGui.EndMenu();
@@ -530,28 +530,28 @@ internal partial class ImGuiEditorWindow
         ImGui.Separator();
         if (sceneObject.Prefab is null)
         {
-            if (ImGui.MenuItem("创建为预制体"))
+            if (ImGui.MenuItem(UiText.Get("创建为预制体")))
             {
                 _pendingActions.Enqueue(CreatePrefabFromSelection);
             }
         }
         else
         {
-            ImGui.TextDisabled($"预制体：{sceneObject.Prefab.AssetPath}");
+            ImGui.TextDisabled(UiText.Format($"预制体：{sceneObject.Prefab.AssetPath}"));
             ImGui.Separator();
-            if (ImGui.MenuItem("还原实例"))
+            if (ImGui.MenuItem(UiText.Get("还原实例")))
             {
                 _selectedSceneObjectId = sceneObject.Id;
                 _pendingActions.Enqueue(RevertSelectedPrefabInstance);
             }
 
-            if (ImGui.MenuItem("应用到预制体"))
+            if (ImGui.MenuItem(UiText.Get("应用到预制体")))
             {
                 _selectedSceneObjectId = sceneObject.Id;
                 _pendingActions.Enqueue(ApplySelectedPrefabToAsset);
             }
 
-            if (ImGui.MenuItem("存为变体"))
+            if (ImGui.MenuItem(UiText.Get("存为变体")))
             {
                 _selectedSceneObjectId = sceneObject.Id;
                 _pendingActions.Enqueue(CreateVariantFromSelectedInstance);
@@ -569,20 +569,20 @@ internal partial class ImGuiEditorWindow
             return;
         }
 
-        ImGui.TextDisabled($"预制体实例：{selectedObject.Prefab.AssetPath}");
-        if (ImGui.SmallButton("还原实例"))
+        ImGui.TextDisabled(UiText.Format($"预制体实例：{selectedObject.Prefab.AssetPath}"));
+        if (ImGui.SmallButton(UiText.Get("还原实例")))
         {
             RevertSelectedPrefabInstance();
         }
 
         ImGui.SameLine();
-        if (ImGui.SmallButton("应用到预制体"))
+        if (ImGui.SmallButton(UiText.Get("应用到预制体")))
         {
             ApplySelectedPrefabToAsset();
         }
 
         ImGui.SameLine();
-        if (ImGui.SmallButton("存为变体"))
+        if (ImGui.SmallButton(UiText.Get("存为变体")))
         {
             CreateVariantFromSelectedInstance();
             return;
@@ -591,18 +591,18 @@ internal partial class ImGuiEditorWindow
         // 变体：显示基础链状态与拉取更新入口
         if (TryGetSelectedPrefabInstance(out _, out var asset, out _) && asset.BaseAssetPath.Length > 0)
         {
-            ImGui.TextDisabled($"变体基础：{asset.BaseAssetPath}");
+            ImGui.TextDisabled(UiText.Format($"变体基础：{asset.BaseAssetPath}"));
             var basePath = _project is null ? null : ResolvePrefabPath(_project, asset.BaseAssetPath);
             var baseExists = basePath is not null && File.Exists(basePath);
             if (!baseExists)
             {
-                ImGui.TextColored(new Vector4(1F, 0.5F, 0.3F, 1F), "基础资产缺失，变体按当前内容使用");
+                ImGui.TextColored(new Vector4(1F, 0.5F, 0.3F, 1F), UiText.Get("基础资产缺失，变体按当前内容使用"));
             }
             else if (asset.BasePrefabId != StableId.Empty && LoadPrefabCached(basePath!)
                      is { } baseAsset && (baseAsset.PrefabId != asset.BasePrefabId || baseAsset.Revision != asset.BaseRevision))
             {
-                ImGui.TextColored(new Vector4(1F, 0.6F, 0.25F, 1F), "基础资产已更新，实例可拉取继承内容");
-                if (ImGui.SmallButton("拉取基础更新"))
+                ImGui.TextColored(new Vector4(1F, 0.6F, 0.25F, 1F), UiText.Get("基础资产已更新，实例可拉取继承内容"));
+                if (ImGui.SmallButton(UiText.Get("拉取基础更新")))
                 {
                     PullBaseUpdateForSelectedVariant();
                     return;
@@ -616,43 +616,43 @@ internal partial class ImGuiEditorWindow
         {
             if (conflicts.Count > 0)
             {
-                ImGui.TextColored(new Vector4(1F, 0.6F, 0.25F, 1F), $"基础与变体冲突 {conflicts.Count} 处（保留变体值）");
+                ImGui.TextColored(new Vector4(1F, 0.6F, 0.25F, 1F), UiText.Format($"基础与变体冲突 {conflicts.Count} 处（保留变体值）"));
             }
 
             var overrides = PrefabOverrides.Compute(_sceneDocument!, selectedObject, effective);
             if (overrides.Count == 0)
             {
-                ImGui.TextDisabled("与预制体资产一致，无覆盖");
+                ImGui.TextDisabled(UiText.Get("与预制体资产一致，无覆盖"));
             }
             else
             {
                 if (overrides.Any(item => item.Kind == PrefabOverrides.Kind.SourceDrift))
                 {
-                    ImGui.TextColored(new Vector4(1F, 0.6F, 0.25F, 1F), "来源资产已更新，实例尚未完全同步");
-                    if (ImGui.SmallButton("尝试同步##PrefabRevision"))
+                    ImGui.TextColored(new Vector4(1F, 0.6F, 0.25F, 1F), UiText.Get("来源资产已更新，实例尚未完全同步"));
+                    if (ImGui.SmallButton(UiText.Get("尝试同步##PrefabRevision")))
                     {
                         var path = ResolvePrefabPath(_project!, selectedObject.Prefab.AssetPath);
                         var updated = SyncPendingPrefabRevisions(path);
-                        SetStatus($"已尝试同步 {updated} 个预制体实例；无法安全合并的内容会保留");
+                        SetStatus(UiText.Format($"已尝试同步 {updated} 个预制体实例；无法安全合并的内容会保留"));
                     }
                 }
 
-                if (ImGui.CollapsingHeader($"实例覆盖（{overrides.Count}）"))
+                if (ImGui.CollapsingHeader(UiText.Format($"实例覆盖（{overrides.Count}）")))
                 {
                     foreach (var item in overrides)
                     {
                         ImGui.BulletText($"{item.ObjectName}：{PrefabSystem.KindLabel(item.Kind)}　{item.Detail}");
                         ImGui.SameLine();
-                        if (ImGui.SmallButton($"还原此项##{item.ObjectId.Value}"))
+                        if (ImGui.SmallButton(UiText.Format($"还原此项##{item.ObjectId.Value}")))
                         {
                             if (PrefabOverrides.RevertObject(_sceneDocument!, selectedObject, effective, item.ObjectId))
                             {
                                 MarkSceneDocumentDirty();
-                                SetStatus($"已还原对象：{item.ObjectName}");
+                                SetStatus(UiText.Format($"已还原对象：{item.ObjectName}"));
                             }
                             else
                             {
-                                SetStatus($"还原失败：{item.ObjectName}");
+                                SetStatus(UiText.Format($"还原失败：{item.ObjectName}"));
                             }
                         }
                     }

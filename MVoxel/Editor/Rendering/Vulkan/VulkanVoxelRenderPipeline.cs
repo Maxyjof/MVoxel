@@ -563,7 +563,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <summary>
     /// 当前软件 BVH 的遍历形态，用于日志归因；全部设备共用同一份着色器
     /// </summary>
-    internal string SoftwareBvhVariantName => "遮挡专用遍历";
+    internal string SoftwareBvhVariantName => UiText.Get("遮挡专用遍历");
 
     /// <summary>
     /// 获取显示纹理句柄
@@ -601,16 +601,16 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     internal bool OutlineMaskInUse => _outlineMaskActive;
 
     /// <summary>硬件阴影加速的状态说明，供自动化与状态栏显示</summary>
-    internal string HardwareShadowStatus => _context is null ? "无 Vulkan 设备"
-        : _hardwareAccelerationDisabledByUser ? "已由用户关闭硬件加速"
-        : !_context.SupportsHardwareRayQuery ? "设备未启用 ray query"
-        : _hardwareShadowsActive ? "ray query 求交已启用"
-        : _hardwareShadowFailure is { Length: > 0 } failure ? $"硬件加速不可用：{failure}"
-        : _shadowAcceleration?.LastError is { Length: > 0 } error ? $"加速结构不可用：{error}"
+    internal string HardwareShadowStatus => _context is null ? UiText.Get("无 Vulkan 设备")
+        : _hardwareAccelerationDisabledByUser ? UiText.Get("已由用户关闭硬件加速")
+        : !_context.SupportsHardwareRayQuery ? UiText.Get("设备未启用 ray query")
+        : _hardwareShadowsActive ? UiText.Get("ray query 求交已启用")
+        : _hardwareShadowFailure is { Length: > 0 } failure ? UiText.Format($"硬件加速不可用：{failure}")
+        : _shadowAcceleration?.LastError is { Length: > 0 } error ? UiText.Format($"加速结构不可用：{error}")
         : _workset.Cells.Count > (_shadowAcceleration?.MaxAccelerationVoxels ??
             VulkanHardwareRayTracingPipeline.MaxHardwareRayTracingVoxels)
-            ? $"工作集 {_workset.Cells.Count:N0} 格超过本机硬件加速上限 {(_shadowAcceleration?.MaxAccelerationVoxels ?? VulkanHardwareRayTracingPipeline.MaxHardwareRayTracingVoxels):N0}"
-            : "等待工作集稳定后建立加速结构";
+            ? UiText.Format($"工作集 {_workset.Cells.Count:N0} 格超过本机硬件加速上限 {(_shadowAcceleration?.MaxAccelerationVoxels ?? VulkanHardwareRayTracingPipeline.MaxHardwareRayTracingVoxels):N0}")
+            : UiText.Get("等待工作集稳定后建立加速结构");
 
     /// <summary>
     /// 获取显示纹理有效区域
@@ -679,10 +679,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// 获取最后一次 Vulkan 着色器诊断信息
     /// </summary>
     internal string? ShaderLog => _workset.IsEmpty
-        ? "Vulkan 体素工作集为空，等待场景数据"
+        ? UiText.Get("Vulkan 体素工作集为空，等待场景数据")
         : IsAvailable
-            ? $"Vulkan GPU BVH 路径追踪已就绪，工作集 {_workset.Cells.Count:N0} 个体素，节点 {_bvhNodeCount:N0} 个"
-            : $"已同步 {_workset.Cells.Count:N0} 个体素，等待 Vulkan Compute 资源初始化";
+            ? UiText.Format($"Vulkan GPU BVH 路径追踪已就绪，工作集 {_workset.Cells.Count:N0} 个体素，节点 {_bvhNodeCount:N0} 个")
+            : UiText.Format($"已同步 {_workset.Cells.Count:N0} 个体素，等待 Vulkan Compute 资源初始化");
 
     /// <summary>
     /// 砖路径当前支持的最大源体素数
@@ -779,7 +779,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         // 砖路径资格：无采样预算、无 LOD、开启贪心合并（砖恒合并，场景视图不走砖）、硬件 RT 关闭。
         // 区块级可见性过滤时改走可见区块常驻池，因此不再受整份世界格数上限约束
-        using var syncPhase = StartupTimeline.Begin("同步工作集");
+        using var syncPhase = StartupTimeline.Begin(UiText.Get("同步工作集"));
         // 能上硬件 ray query 时不再走砖驻留：砖路径的索引无法喂给加速结构
         var hardwarePreferred = HardwareRayTracingPreferred && _context?.SupportsHardwareRayQuery == true &&
                                 _context.IsDeviceLost == false;
@@ -814,12 +814,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (brickMs + emissiveMs >= 20.0)
             {
                 MVoxelLog.Info($"工作集同步分支=砖驻留：总计 {branchWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
-                    $"发光索引 {emissiveMs:0.0}ms，砖同步 {brickMs - emissiveMs:0.0}ms，" +
-                    $"硬件求交 {_usingHardwareRayTracing}，格数 {world.OccupiedVoxelCount:N0}，" +
-                    $"原因 {LastSyncReason}，版本 {world.ContentVersion}，变更格 {DeltaCells(previousCells, SyncTotalCells)}");
+                    UiText.Format($"发光索引 {emissiveMs:0.0}ms，砖同步 {brickMs - emissiveMs:0.0}ms，") +
+                    UiText.Format($"硬件求交 {_usingHardwareRayTracing}，格数 {world.OccupiedVoxelCount:N0}，") +
+                    UiText.Format($"原因 {LastSyncReason}，版本 {world.ContentVersion}，变更格 {DeltaCells(previousCells, SyncTotalCells)}"));
             }
 
-            LastSyncBranch = "砖驻留";
+            LastSyncBranch = UiText.Get("砖驻留");
             LastSyncSourceVersion = world.ContentVersion;
             RecordSyncCompleted(previousCells);
             return;
@@ -867,13 +867,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         if (branchWatch.Elapsed.TotalMilliseconds >= 20.0)
         {
             MVoxelLog.Info($"工作集同步分支=逐格：总计 {branchWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
-                $"构建 {SyncWorksetBuildMs:0.0}ms（{(SyncWorksetBuildMs <= 0.001 ? "后台预建" : "本帧现建")}），" +
-                $"发光索引 {SyncEmissiveCatalogMs:0.0}ms，上传 {SyncUploadMs:0.0}ms，" +
-                $"格数 {next.Cells.Count:N0}，原因 {LastSyncReason}，版本 {next.SourceVersion}，" +
-                $"变更格 {DeltaCells(previousCells, next.Cells.Count)}");
+                UiText.Format($"构建 {SyncWorksetBuildMs:0.0}ms（{(SyncWorksetBuildMs <= 0.001 ? UiText.Get("后台预建") : UiText.Get("本帧现建"))}），") +
+                UiText.Format($"发光索引 {SyncEmissiveCatalogMs:0.0}ms，上传 {SyncUploadMs:0.0}ms，") +
+                UiText.Format($"格数 {next.Cells.Count:N0}，原因 {LastSyncReason}，版本 {next.SourceVersion}，") +
+                UiText.Format($"变更格 {DeltaCells(previousCells, next.Cells.Count)}"));
         }
 
-        LastSyncBranch = SyncWorksetBuildMs <= 0.001 ? "后台预建" : "主线程现建";
+        LastSyncBranch = SyncWorksetBuildMs <= 0.001 ? UiText.Get("后台预建") : UiText.Get("主线程现建");
         _workset = next;
         UploadEmissiveFaces();
         _lastSyncSource = world;
@@ -911,16 +911,16 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private string DescribeSyncReason(VoxelWorld world, int maximumCells, long lodSignature, bool greedyMerge,
         bool includeInterior, long visibilitySignature, VoxelGpuWorkset? prebuilt, PreparedWorkset? prepared)
     {
-        if (!ReferenceEquals(_lastSyncSource, world)) return "切换世界";
-        if (world.ContentVersion != _workset.SourceVersion) return "内容版本变化";
-        if (maximumCells != _worksetMaximumCells) return "显存预算变化";
-        if (lodSignature != _worksetLodSignature) return "LOD配置变化";
-        if (greedyMerge != _worksetGreedyMerge) return "合并方式变化";
-        if (includeInterior != _worksetIncludesInterior) return "内部体素设置变化";
-        if (visibilitySignature != _worksetVisibilitySignature) return "相机可见区块变化";
-        if (PoolAdmissionPending) return "常驻池准入变化";
-        if (prebuilt is not null || prepared is not null) return "后台预建复用";
-        return "其他状态变化";
+        if (!ReferenceEquals(_lastSyncSource, world)) return UiText.Get("切换世界");
+        if (world.ContentVersion != _workset.SourceVersion) return UiText.Get("内容版本变化");
+        if (maximumCells != _worksetMaximumCells) return UiText.Get("显存预算变化");
+        if (lodSignature != _worksetLodSignature) return UiText.Get("LOD配置变化");
+        if (greedyMerge != _worksetGreedyMerge) return UiText.Get("合并方式变化");
+        if (includeInterior != _worksetIncludesInterior) return UiText.Get("内部体素设置变化");
+        if (visibilitySignature != _worksetVisibilitySignature) return UiText.Get("相机可见区块变化");
+        if (PoolAdmissionPending) return UiText.Get("常驻池准入变化");
+        if (prebuilt is not null || prepared is not null) return UiText.Get("后台预建复用");
+        return UiText.Get("其他状态变化");
     }
 
     /// <summary>当前设备是否支持拖动实例路径（需要 Ray Query）</summary>
@@ -999,7 +999,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     {
         if (!_dragPreviewActive) return;
         MVoxelLog.Info($"结束拖动实例预览：拖动源版本 {_dragPreviewSourceVersion}，" +
-            $"预览格数 {_dragPreviewCells.Count:N0}");
+            UiText.Format($"预览格数 {_dragPreviewCells.Count:N0}"));
         _dragPreviewActive = false;
         _dragPreviewSource = null;
         _dragPreviewSourceVersion = -1;
@@ -1052,7 +1052,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         ArgumentNullException.ThrowIfNull(table);
         var stride = MVoxel.Project.MaterialAsset.FloatsPerSlot;
         if (table.Length == 0 || table.Length % stride != 0 || table.Length / stride > MVoxel.Project.MaterialAsset.TableSlots)
-            throw new ArgumentException("材质槽表长度无效", nameof(table));
+            throw new ArgumentException(UiText.Get("材质槽表长度无效"), nameof(table));
         var normalizedTable = table.Length == MVoxel.Project.MaterialAsset.TableSlots * stride
             ? table
             : PadMaterialTable(table, MVoxel.Project.MaterialAsset.TableSlots * stride);
@@ -1073,7 +1073,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         void* mapped = null;
         var byteCount = (ulong)(table.Length * sizeof(float));
-        Check(api.MapMemory(_device, _materialTableMemory, 0, byteCount, 0, &mapped), "映射材质槽表缓冲");
+        Check(api.MapMemory(_device, _materialTableMemory, 0, byteCount, 0, &mapped), UiText.Get("映射材质槽表缓冲"));
         try
         {
             fixed (float* source = table)
@@ -1113,7 +1113,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     internal void SetSurfaceDeposits(float[] packed, SurfaceReceiverLayerTable? receiverTable = null)
     {
         ArgumentNullException.ThrowIfNull(packed);
-        if (packed.Length % SurfaceDepositFloats != 0) throw new ArgumentException("表面投射数据长度无效", nameof(packed));
+        if (packed.Length % SurfaceDepositFloats != 0) throw new ArgumentException(UiText.Get("表面投射数据长度无效"), nameof(packed));
         // 编辑中工作集原点可能随包围盒变化，旧接收图层表按别的原点编码，继续使用会把图层标记
         // 套到错的格子上。这里丢弃该表让本帧退化为“无接收图层”，下一帧按新原点重建，
         // 而不是抛异常把整帧显卡预览停掉
@@ -1121,7 +1121,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var receiverWords = receiverTable?.Words ?? [];
         if (MemoryMarshal.AsBytes(_surfaceDepositPacked.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(packed.AsSpan())) &&
             _surfaceReceiverWords.AsSpan().SequenceEqual(receiverWords)) return;
-        if (IsInitializing) throw new InvalidOperationException("渲染管线尚在初始化");
+        if (IsInitializing) throw new InvalidOperationException(UiText.Get("渲染管线尚在初始化"));
         if (_context is null || _api is not { } api || _materialTableBuffer.Handle == 0)
         {
             _surfaceDepositPacked = (float[])packed.Clone();
@@ -1134,7 +1134,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         PhysicalDeviceProperties properties = default;
         api.GetPhysicalDeviceProperties(_context.PhysicalDevice, &properties);
         if (required > properties.Limits.MaxStorageBufferRange)
-            throw new InvalidOperationException("表面投射组件数据超出设备存储缓冲区上限");
+            throw new InvalidOperationException(UiText.Get("表面投射组件数据超出设备存储缓冲区上限"));
 
         WaitForComputeIdle();
         if (required > _materialTableBufferBytes)
@@ -1178,7 +1178,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var offset = materials is null ? MaterialTableBytes : 0UL;
         var bytes = (materials is null ? 0UL : MaterialTableBytes) + ((ulong)deposits.Length + (ulong)receiverWords.Length) * sizeof(float);
         if (bytes == 0) return;
-        Check(api.MapMemory(_device, memory, offset, bytes, 0, &mapped), "映射材质与表面投射缓冲");
+        Check(api.MapMemory(_device, memory, offset, bytes, 0, &mapped), UiText.Get("映射材质与表面投射缓冲"));
         try
         {
             if (materials is not null)
@@ -1222,9 +1222,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         if (width * height > EnvironmentCapacity)
-            throw new ArgumentException($"环境图 {width}×{height} 超出容量 {EnvironmentCapacity} 像素", nameof(width));
+            throw new ArgumentException(UiText.Format($"环境图 {width}×{height} 超出容量 {EnvironmentCapacity} 像素"), nameof(width));
         if (linearRgb.Length < width * height * 3)
-            throw new ArgumentException("环境图像素数据长度不足", nameof(linearRgb));
+            throw new ArgumentException(UiText.Get("环境图像素数据长度不足"), nameof(linearRgb));
         if (_context is null || _api is not { } api || _environmentBuffer.Handle == 0)
         {
             _environmentWidth = width;
@@ -1242,7 +1242,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         void* mapped = null;
         var byteCount = (ulong)(packed.Length * sizeof(float));
-        Check(api.MapMemory(_device, _environmentMemory, 0, byteCount, 0, &mapped), "映射环境贴图缓冲");
+        Check(api.MapMemory(_device, _environmentMemory, 0, byteCount, 0, &mapped), UiText.Get("映射环境贴图缓冲"));
         try
         {
             fixed (float* source = packed)
@@ -1280,7 +1280,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         EnsureProbeVolumeBuffer(writeBytes);
         api.DeviceWaitIdle(_device);
         void* mapped = null;
-        Check(api.MapMemory(_device, _probeVolumeMemory, 0, writeBytes, 0, &mapped), "映射探针体积缓冲");
+        Check(api.MapMemory(_device, _probeVolumeMemory, 0, writeBytes, 0, &mapped), UiText.Get("映射探针体积缓冲"));
         try
         {
             if (packed is { Length: > 0 })
@@ -1316,7 +1316,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     {
         if (_api is not { } api || _probeVolumeBuffer.Handle == 0) return;
         void* mapped = null;
-        Check(api.MapMemory(_device, _probeVolumeMemory, 0, 48UL, 0, &mapped), "初始化探针体积缓冲");
+        Check(api.MapMemory(_device, _probeVolumeMemory, 0, 48UL, 0, &mapped), UiText.Get("初始化探针体积缓冲"));
         try
         {
             var zeros = new float[12];
@@ -1416,7 +1416,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             void* mapped = null;
             Check(api.MapMemory(_device, _sceneLightMemory, 0, (ulong)SceneLightBufferBytes, 0, &mapped),
-                "映射场景光源缓冲");
+                UiText.Get("映射场景光源缓冲"));
             try
             {
                 fixed (float* source = packed)
@@ -1602,7 +1602,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <summary>回退软件求交时的原因，硬件生效时为空</summary>
     internal string RayFallbackReason => _rayFallbackReason;
 
-    private string _rayBackendStatus = "未初始化";
+    private string _rayBackendStatus = UiText.Get("未初始化");
     private string _rayFallbackReason = string.Empty;
     private string _rayFallbackLogged = string.Empty;
 
@@ -1612,12 +1612,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <param name="reason">回退原因</param>
     private void SetRayFallback(string reason)
     {
-        _rayBackendStatus = "软件 BVH";
+        _rayBackendStatus = UiText.Get("软件 BVH");
         _rayFallbackReason = reason;
         if (string.Equals(_rayFallbackLogged, reason, StringComparison.Ordinal)) return;
         _rayFallbackLogged = reason;
         MVoxelLog.Warn($"场景视口求交回退软件 BVH：{reason}；设备 {_context?.DeviceName ?? "未知设备"}，" +
-            $"工作集 {_workset.Cells.Count:N0} 格，同步序号 {SyncCompletedCount}");
+            UiText.Format($"工作集 {_workset.Cells.Count:N0} 格，同步序号 {SyncCompletedCount}"));
     }
 
     /// <summary>
@@ -1625,13 +1625,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// </summary>
     private void SetRayHardwareActive()
     {
-        if (string.Equals(_rayBackendStatus, "硬件 ray query", StringComparison.Ordinal) &&
+        if (string.Equals(_rayBackendStatus, UiText.Get("硬件 ray query"), StringComparison.Ordinal) &&
             _rayFallbackReason.Length == 0) return;
-        _rayBackendStatus = "硬件 ray query";
+        _rayBackendStatus = UiText.Get("硬件 ray query");
         _rayFallbackReason = string.Empty;
         _rayFallbackLogged = string.Empty;
         MVoxelLog.Info($"场景视口求交使用硬件 ray query；设备 {_context?.DeviceName ?? "未知设备"}，" +
-            $"加速结构 {_hardwareShadowCellCount:N0} 格，同步序号 {SyncCompletedCount}");
+            UiText.Format($"加速结构 {_hardwareShadowCellCount:N0} 格，同步序号 {SyncCompletedCount}"));
     }
 
     /// <summary>诊断：主射线是否使用硬件加速结构</summary>
@@ -1711,7 +1711,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     internal double LastShadowAccelerationBuildMs => _lastShadowAccelerationBuildMs;
 
     /// <summary>当前渲染设备名称，用于日志归因</summary>
-    internal string DeviceName => _context?.DeviceName ?? "未知设备";
+    internal string DeviceName => _context?.DeviceName ?? UiText.Get("未知设备");
 
     /// <summary>
     /// 重置渐进渲染累积
@@ -1800,9 +1800,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             _pathViewHardwareActive = _usingHardwareRayTracing;
             MVoxelLog.Info(_usingHardwareRayTracing
-                ? $"渲染视图求交使用硬件 ray query；设备 {_context?.DeviceName ?? "未知设备"}"
-                : $"渲染视图求交使用软件 BVH；设备 {_context?.DeviceName ?? "未知设备"}，" +
-                  $"原因 {(HardwareRayTracingPreferred ? "设备不支持或已丢失" : "本会话已回退软件")}");
+                ? UiText.Format($"渲染视图求交使用硬件 ray query；设备 {_context?.DeviceName ?? UiText.Get("未知设备")}")
+                : UiText.Format($"渲染视图求交使用软件 BVH；设备 {_context?.DeviceName ?? UiText.Get("未知设备")}，") +
+                  UiText.Format($"原因 {(HardwareRayTracingPreferred ? UiText.Get("设备不支持或已丢失") : UiText.Get("本会话已回退软件"))}"));
         }
 
         if (_context?.IsDeviceLost == true) return false;
@@ -2029,7 +2029,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             LastSaveReadbackMs = readbackWatch?.Elapsed.TotalMilliseconds ?? 0;
 
             void* mapped = null;
-            Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), "映射渲染导出暂存缓冲");
+            Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), UiText.Get("映射渲染导出暂存缓冲"));
             try
             {
                 Marshal.Copy((nint)mapped, pixels, 0, pixels.Length);
@@ -2129,7 +2129,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             LastSaveReadbackMs = saveWatch.Elapsed.TotalMilliseconds;
 
             void* mapped = null;
-            Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), "映射 HDR 导出暂存缓冲");
+            Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), UiText.Get("映射 HDR 导出暂存缓冲"));
             try
             {
                 Marshal.Copy((nint)mapped, pixels, 0, pixels.Length);
@@ -2363,7 +2363,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             MVoxelLog.Info($"体素 Compute 管线阶段：开始调用 vkCreateComputePipelines（DisableOptimizationBit={disableOptimization}）");
             var pipelineResult = _api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline);
             MVoxelLog.Info($"体素 Compute 管线阶段：vkCreateComputePipelines 返回 {pipelineResult}，native 耗时 {nativeWatch.Elapsed.TotalMilliseconds:0.0} ms");
-            Check(pipelineResult, "创建 Vulkan 体素 Compute 管线");
+            Check(pipelineResult, UiText.Get("创建 Vulkan 体素 Compute 管线"));
             pipelineWatch.Stop();
             MVoxelLog.Info($"体素 Compute 管线创建完成：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
             _context?.SavePipelineCache();
@@ -2440,7 +2440,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 BasePipelineIndex = -1
             };
             Check(_api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline),
-                "创建 Ray Query 阴影加速管线");
+                UiText.Get("创建 Ray Query 阴影加速管线"));
             pipelineWatch.Stop();
             MVoxelLog.Info($"Ray Query 阴影加速管线创建完成：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
             _context?.SavePipelineCache();
@@ -2471,7 +2471,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             limits.MaxUniformBufferRange < VoxelRenderParameters.SlotCount * 4 * sizeof(float) ||
             limits.MaxPerStageDescriptorStorageImages < 5 || limits.MaxDescriptorSetStorageImages < 5 ||
             limits.MaxPerStageResources < resourceCount)
-            throw new InvalidOperationException($"Vulkan 设备 {_context.DeviceName} 的 Compute 描述符上限不足：需要 {requiredStorageBuffers} 个存储缓冲、1 个 uniform 缓冲、5 个存储图和 {resourceCount} 个阶段资源；当前缓冲 {limits.MaxPerStageDescriptorStorageBuffers}/{limits.MaxDescriptorSetStorageBuffers}，存储图 {limits.MaxPerStageDescriptorStorageImages}/{limits.MaxDescriptorSetStorageImages}，阶段资源 {limits.MaxPerStageResources}");
+            throw new InvalidOperationException(UiText.Format($"Vulkan 设备 {_context.DeviceName} 的 Compute 描述符上限不足：需要 {requiredStorageBuffers} 个存储缓冲、1 个 uniform 缓冲、5 个存储图和 {resourceCount} 个阶段资源；当前缓冲 {limits.MaxPerStageDescriptorStorageBuffers}/{limits.MaxDescriptorSetStorageBuffers}，存储图 {limits.MaxPerStageDescriptorStorageImages}/{limits.MaxDescriptorSetStorageImages}，阶段资源 {limits.MaxPerStageResources}"));
         foreach (var (format, required) in new[]
         {
             (Format.R8G8B8A8Unorm, FormatFeatureFlags.StorageImageBit | FormatFeatureFlags.SampledImageBit),
@@ -2482,7 +2482,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             _api.GetPhysicalDeviceFormatProperties(_context.PhysicalDevice, format, out var properties);
             if ((properties.OptimalTilingFeatures & required) != required)
-                throw new InvalidOperationException($"Vulkan 设备 {_context.DeviceName} 不支持所需图像格式 {format}（需要 {required}）");
+                throw new InvalidOperationException(UiText.Format($"Vulkan 设备 {_context.DeviceName} 不支持所需图像格式 {format}（需要 {required}）"));
         }
     }
 
@@ -2564,7 +2564,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             var first = cells![0];
             MVoxelLog.Info($"笔划区域体素：{count} 格，首格 ({first.X},{first.Y},{first.Z})，" +
-                $"区域 {_editRegionMinimum}..{_editRegionMaximum}");
+                UiText.Format($"区域 {_editRegionMinimum}..{_editRegionMaximum}"));
         }
 
         _regionCellCount = count;
@@ -2616,7 +2616,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         unsafe
         {
             void* mapped = null;
-            Check(api.MapMemory(_device, _regionCellMemory, 0, capacity, 0, &mapped), "映射笔划区域体素缓冲");
+            Check(api.MapMemory(_device, _regionCellMemory, 0, capacity, 0, &mapped), UiText.Get("映射笔划区域体素缓冲"));
             _regionCellMapped = (byte*)mapped;
         }
 
@@ -2653,23 +2653,23 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             (!settings.HardwareRayTracingAuto && !settings.UseHardwareRayTracing);
         if (_hardwareAccelerationDisabledByUser)
         {
-            SetRayFallback(settings.ForceComputePath ? "用户强制Compute路径" : "用户关闭硬件光追");
+            SetRayFallback(settings.ForceComputePath ? UiText.Get("用户强制Compute路径") : UiText.Get("用户关闭硬件光追"));
             return;
         }
         // 渲染视图本轮已回退软件求交时，不能因为设置仍允许硬件就再次启用加速结构
         if (!HardwareRayTracingPreferred)
         {
-            SetRayFallback("本会话已回退软件求交");
+            SetRayFallback(UiText.Get("本会话已回退软件求交"));
             return;
         }
         if (_context is null)
         {
-            SetRayFallback("渲染设备不可用");
+            SetRayFallback(UiText.Get("渲染设备不可用"));
             return;
         }
         if (!_context.SupportsHardwareRayQuery)
         {
-            SetRayFallback("设备不支持 Ray Query");
+            SetRayFallback(UiText.Get("设备不支持 Ray Query"));
             return;
         }
         // 砖驻留与可见区块池包含预留槽或空洞，其索引必须与 GPU 池一致。
@@ -2678,17 +2678,17 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var dragCells = _dragPreviewActive && _dragPreviewCells.Count > 0 ? _dragPreviewCells : null;
         if (_usingBrickPath)
         {
-            SetRayFallback("砖驻留索引与加速结构不通用");
+            SetRayFallback(UiText.Get("砖驻留索引与加速结构不通用"));
             return;
         }
         if (hardwareCellCount == 0 && dragCells is null)
         {
-            SetRayFallback("工作集为空");
+            SetRayFallback(UiText.Get("工作集为空"));
             return;
         }
         if (hardwareCellCount > VulkanHardwareRayTracingPipeline.MaxHardwareRayTracingVoxels)
         {
-            SetRayFallback($"格数 {hardwareCellCount:N0} 超过硬件上限 " +
+            SetRayFallback(UiText.Format($"格数 {hardwareCellCount:N0} 超过硬件上限 ") +
                 $"{VulkanHardwareRayTracingPipeline.MaxHardwareRayTracingVoxels:N0}");
             return;
         }
@@ -2748,7 +2748,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (_editRegionActive && now - _shadowAccelerationSeenAtMs < ShadowAccelerationStableMs &&
                 !forcedRefresh)
             {
-                SetRayFallback($"笔划编辑中加速结构滞后 {now - _shadowAccelerationSeenAtMs}ms，区域内软件补交");
+                SetRayFallback(UiText.Format($"笔划编辑中加速结构滞后 {now - _shadowAccelerationSeenAtMs}ms，区域内软件补交"));
                 ActivateHardwareShadowSnapshot();
                 return;
             }
@@ -2788,7 +2788,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             {
                 _shadowAccelerationBuiltVersion = version;
                 _shadowAccelerationRetryAtMs = now + 5000;
-                _hardwareShadowFailure = "硬件求交工作集快照内存不足，暂用软件 BVH";
+                _hardwareShadowFailure = UiText.Get("硬件求交工作集快照内存不足，暂用软件 BVH");
                 MVoxelLog.Warn($"{_hardwareShadowFailure}：{exception.Message}");
                 return;
             }
@@ -3124,11 +3124,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             _amdSchedulingLogMs = Environment.TickCount64;
             MVoxelLog.Info(
-                $"AMD 调度：{(pathMode ? "路径追踪" : "实时场景")}，输出 {widthPixels}x{heightPixels}，" +
-                $"条带高 {_pathRoundStripHeight}，条带进度 {_pathRoundNextStrip}/{_pathRoundTotalStrips}，" +
-                $"每像素样本 {_pathRoundSamplesPerPixel}，本帧派发 {LastDispatchCount} 次，" +
-                $"累计工作组 {LastWorkgroupCount}，求交 {(_usingHardwareRayTracing ? "硬件 ray query" : "软件 BVH")}，" +
-                $"环形槽 {TileRingDepth}，设备 {_context.DeviceName}");
+                UiText.Format($"AMD 调度：{(pathMode ? UiText.Get("路径追踪") : UiText.Get("实时场景"))}，输出 {widthPixels}x{heightPixels}，") +
+                UiText.Format($"条带高 {_pathRoundStripHeight}，条带进度 {_pathRoundNextStrip}/{_pathRoundTotalStrips}，") +
+                UiText.Format($"每像素样本 {_pathRoundSamplesPerPixel}，本帧派发 {LastDispatchCount} 次，") +
+                UiText.Format($"累计工作组 {LastWorkgroupCount}，求交 {(_usingHardwareRayTracing ? UiText.Get("硬件 ray query") : UiText.Get("软件 BVH"))}，") +
+                UiText.Format($"环形槽 {TileRingDepth}，设备 {_context.DeviceName}"));
         }
 
         _lastParameters = parameters;
@@ -3439,50 +3439,50 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             InitialLayout = ImageLayout.Undefined
         };
         Image outputImage = default;
-        Check(api.CreateImage(_device, &createInfo, null, &outputImage), "创建体素 Compute 输出图像");
+        Check(api.CreateImage(_device, &createInfo, null, &outputImage), UiText.Get("创建体素 Compute 输出图像"));
         _outputImage = outputImage;
         MemoryRequirements requirements = default;
         api.GetImageMemoryRequirements(_device, _outputImage, &requirements);
         _outputMemory = AllocateMemory(requirements, MemoryPropertyFlags.DeviceLocalBit);
         try
         {
-            Check(api.BindImageMemory(_device, _outputImage, _outputMemory, 0), "绑定体素 Compute 输出图像");
+            Check(api.BindImageMemory(_device, _outputImage, _outputMemory, 0), UiText.Get("绑定体素 Compute 输出图像"));
             _outputView = CreateImageView(_outputImage, Format.R8G8B8A8Unorm);
             ImageCreateInfo accumulationCreateInfo = createInfo;
             accumulationCreateInfo.Format = Format.R16G16B16A16Sfloat;
             // 渐进累积图既由着色器访问，也会通过 CmdClearColorImage 清零。
             accumulationCreateInfo.Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit;
             Check(api.CreateImage(_device, &accumulationCreateInfo, null, out _accumulationImage),
-                "创建路径追踪累积图像");
+                UiText.Get("创建路径追踪累积图像"));
             MemoryRequirements accumulationRequirements = default;
             api.GetImageMemoryRequirements(_device, _accumulationImage, &accumulationRequirements);
             _accumulationMemory = AllocateMemory(accumulationRequirements, MemoryPropertyFlags.DeviceLocalBit);
             Check(api.BindImageMemory(_device, _accumulationImage, _accumulationMemory, 0),
-                "绑定路径追踪累积图像");
+                UiText.Get("绑定路径追踪累积图像"));
             _accumulationView = CreateImageView(_accumulationImage, Format.R16G16B16A16Sfloat);
             var guideCreateInfo = accumulationCreateInfo;
             guideCreateInfo.Format = Format.R32G32B32A32Sfloat;
-            Check(api.CreateImage(_device, &guideCreateInfo, null, out _guideImage), "创建降噪辅助图像");
+            Check(api.CreateImage(_device, &guideCreateInfo, null, out _guideImage), UiText.Get("创建降噪辅助图像"));
             MemoryRequirements guideRequirements = default;
             api.GetImageMemoryRequirements(_device, _guideImage, &guideRequirements);
             _guideMemory = AllocateMemory(guideRequirements, MemoryPropertyFlags.DeviceLocalBit);
-            Check(api.BindImageMemory(_device, _guideImage, _guideMemory, 0), "绑定降噪辅助图像");
+            Check(api.BindImageMemory(_device, _guideImage, _guideMemory, 0), UiText.Get("绑定降噪辅助图像"));
             _guideView = CreateImageView(_guideImage, Format.R32G32B32A32Sfloat);
             var historyCreateInfo = createInfo;
             // 历史值经过色调映射后再混合；使用浮点精度避免每帧反复量化。
             historyCreateInfo.Format = Format.R16G16B16A16Sfloat;
             historyCreateInfo.Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit;
-            Check(api.CreateImage(_device, &historyCreateInfo, null, out _realtimeHistoryImage), "创建实时GI历史图像");
+            Check(api.CreateImage(_device, &historyCreateInfo, null, out _realtimeHistoryImage), UiText.Get("创建实时GI历史图像"));
             MemoryRequirements historyRequirements = default;
             api.GetImageMemoryRequirements(_device, _realtimeHistoryImage, &historyRequirements);
             _realtimeHistoryMemory = AllocateMemory(historyRequirements, MemoryPropertyFlags.DeviceLocalBit);
-            Check(api.BindImageMemory(_device, _realtimeHistoryImage, _realtimeHistoryMemory, 0), "绑定实时GI历史图像");
+            Check(api.BindImageMemory(_device, _realtimeHistoryImage, _realtimeHistoryMemory, 0), UiText.Get("绑定实时GI历史图像"));
             _realtimeHistoryView = CreateImageView(_realtimeHistoryImage, Format.R16G16B16A16Sfloat);
-             Check(api.CreateImage(_device, &historyCreateInfo, null, out _realtimeHistoryImageB), "创建实时GI历史图像B");
+             Check(api.CreateImage(_device, &historyCreateInfo, null, out _realtimeHistoryImageB), UiText.Get("创建实时GI历史图像B"));
              MemoryRequirements historyRequirementsB = default;
              api.GetImageMemoryRequirements(_device, _realtimeHistoryImageB, &historyRequirementsB);
              _realtimeHistoryMemoryB = AllocateMemory(historyRequirementsB, MemoryPropertyFlags.DeviceLocalBit);
-             Check(api.BindImageMemory(_device, _realtimeHistoryImageB, _realtimeHistoryMemoryB, 0), "绑定实时GI历史图像B");
+             Check(api.BindImageMemory(_device, _realtimeHistoryImageB, _realtimeHistoryMemoryB, 0), UiText.Get("绑定实时GI历史图像B"));
              _realtimeHistoryViewB = CreateImageView(_realtimeHistoryImageB, Format.R16G16B16A16Sfloat);
             _guideInitialized = false;
              _realtimeHistoryAInitialized = false;
@@ -3641,11 +3641,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private void UploadParameters(int slot, float[] parameters)
     {
         if (parameters.Length != VoxelRenderParameters.SlotCount)
-            throw new ArgumentException($"Compute 参数槽数应为 {VoxelRenderParameters.SlotCount}，实际为 {parameters.Length}", nameof(parameters));
+            throw new ArgumentException(UiText.Format($"Compute 参数槽数应为 {VoxelRenderParameters.SlotCount}，实际为 {parameters.Length}"), nameof(parameters));
         var api = _api!;
         void* mapped = null;
         var byteCount = checked((ulong)(parameters.Length * 4 * sizeof(float)));
-        Check(api.MapMemory(_device, _ringParameterMemory[slot], 0, byteCount, 0, &mapped), "映射体素 Compute 参数缓冲");
+        Check(api.MapMemory(_device, _ringParameterMemory[slot], 0, byteCount, 0, &mapped), UiText.Get("映射体素 Compute 参数缓冲"));
         try
         {
             // std140 中 float 数组每项占 16 字节，与 GLSL 的 values[] 对齐。
@@ -3674,7 +3674,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var api = _api!;
         api.ResetCommandBuffer(_ringCommands[slot], 0);
         CommandBufferBeginInfo begin = new() { SType = StructureType.CommandBufferBeginInfo };
-        Check(api.BeginCommandBuffer(_ringCommands[slot], in begin), "录制体素分块计算命令");
+        Check(api.BeginCommandBuffer(_ringCommands[slot], in begin), UiText.Get("录制体素分块计算命令"));
         return slot;
     }
 
@@ -3684,7 +3684,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private void CommitRingSlot(int slot)
     {
         var commandBuffer = _ringCommands[slot];
-        Check(_api!.EndCommandBuffer(commandBuffer), "结束体素分块计算命令");
+        Check(_api!.EndCommandBuffer(commandBuffer), UiText.Get("结束体素分块计算命令"));
         _context!.SubmitAsync(commandBuffer, _ringFences[slot]);
     }
 
@@ -3713,7 +3713,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 QueryCount = 4
             };
             QueryPool pool = default;
-            Check(api.CreateQueryPool(_device, &poolInfo, null, &pool), "创建 GPU 时间戳查询池");
+            Check(api.CreateQueryPool(_device, &poolInfo, null, &pool), UiText.Get("创建 GPU 时间戳查询池"));
             _gpuTimestampPool = pool;
             CommandBufferAllocateInfo allocateInfo = new()
             {
@@ -3723,7 +3723,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 CommandBufferCount = 1
             };
             CommandBuffer* buffers = stackalloc CommandBuffer[1];
-            Check(api.AllocateCommandBuffers(_device, &allocateInfo, buffers), "分配 GPU 时间戳命令缓冲");
+            Check(api.AllocateCommandBuffers(_device, &allocateInfo, buffers), UiText.Get("分配 GPU 时间戳命令缓冲"));
             _gpuTimestampEnd = buffers[0];
             FenceCreateInfo fenceInfo = new()
             {
@@ -3731,7 +3731,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 Flags = FenceCreateFlags.SignaledBit
             };
             Fence fence = default;
-            Check(api.CreateFence(_device, &fenceInfo, null, &fence), "创建 GPU 时间戳回读栅栏");
+            Check(api.CreateFence(_device, &fenceInfo, null, &fence), UiText.Get("创建 GPU 时间戳回读栅栏"));
             _gpuTimestampFence = fence;
             _gpuTimestampFenceSignaled = true;
             return true;
@@ -3813,9 +3813,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             var api = _api!;
             var commandBuffer = _gpuTimestampEnd;
-            Check(api.ResetCommandBuffer(commandBuffer, 0), "重置 GPU 结束时间戳命令缓冲");
+            Check(api.ResetCommandBuffer(commandBuffer, 0), UiText.Get("重置 GPU 结束时间戳命令缓冲"));
             CommandBufferBeginInfo begin = new() { SType = StructureType.CommandBufferBeginInfo };
-            Check(api.BeginCommandBuffer(commandBuffer, in begin), "录制 GPU 结束时间戳");
+            Check(api.BeginCommandBuffer(commandBuffer, in begin), UiText.Get("录制 GPU 结束时间戳"));
             // 采样段没有独立收尾时在这里补一条，让三段查询都有有效值
             if (!_gpuSampleEndWritten)
             {
@@ -3824,11 +3824,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             }
 
             api.CmdWriteTimestamp(commandBuffer, PipelineStageFlags.BottomOfPipeBit, _gpuTimestampPool, 2);
-            Check(api.EndCommandBuffer(commandBuffer), "结束 GPU 结束时间戳");
+            Check(api.EndCommandBuffer(commandBuffer), UiText.Get("结束 GPU 结束时间戳"));
             Fence fence = _gpuTimestampFence;
             if (_gpuTimestampFenceSignaled)
             {
-                Check(api.ResetFences(_device, 1, in fence), "复位 GPU 时间戳回读栅栏");
+                Check(api.ResetFences(_device, 1, in fence), UiText.Get("复位 GPU 时间戳回读栅栏"));
                 _gpuTimestampFenceSignaled = false;
             }
 
@@ -3839,7 +3839,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 CommandBufferCount = 1,
                 PCommandBuffers = &local
             };
-            Check(api.QueueSubmit(_context!.GraphicsQueue, 1, in submit, fence), "提交 GPU 结束时间戳");
+            Check(api.QueueSubmit(_context!.GraphicsQueue, 1, in submit, fence), UiText.Get("提交 GPU 结束时间戳"));
             _gpuTimingEndSubmitted = true;
         }
         catch (Exception exception)
@@ -3968,7 +3968,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             PBindings = bindings
         };
         DescriptorSetLayout layout = default;
-        Check(_api!.CreateDescriptorSetLayout(_device, &createInfo, null, &layout), "创建体素 Compute 描述符布局");
+        Check(_api!.CreateDescriptorSetLayout(_device, &createInfo, null, &layout), UiText.Get("创建体素 Compute 描述符布局"));
         return layout;
     }
 
@@ -3996,7 +3996,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             PPoolSizes = sizes
         };
         DescriptorPool pool = default;
-        Check(_api!.CreateDescriptorPool(_device, &createInfo, null, &pool), "创建体素 Compute 描述符池");
+        Check(_api!.CreateDescriptorPool(_device, &createInfo, null, &pool), UiText.Get("创建体素 Compute 描述符池"));
         return pool;
     }
 
@@ -4022,7 +4022,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         };
         fixed (DescriptorSet* sets = _ringSets)
         {
-            Check(api.AllocateDescriptorSets(_device, &allocateInfo, sets), "分配体素 Compute 描述符集环");
+            Check(api.AllocateDescriptorSets(_device, &allocateInfo, sets), UiText.Get("分配体素 Compute 描述符集环"));
         }
     }
 
@@ -4038,7 +4038,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             Flags = CommandPoolCreateFlags.ResetCommandBufferBit,
             QueueFamilyIndex = _context!.QueueFamilyIndex,
         };
-        Check(api.CreateCommandPool(_device, &poolInfo, null, out _ringCommandPool), "创建分块命令池");
+        Check(api.CreateCommandPool(_device, &poolInfo, null, out _ringCommandPool), UiText.Get("创建分块命令池"));
         CommandBufferAllocateInfo allocateInfo = new()
         {
             SType = StructureType.CommandBufferAllocateInfo,
@@ -4048,13 +4048,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         };
         fixed (CommandBuffer* buffers = _ringCommands)
         {
-            Check(api.AllocateCommandBuffers(_device, &allocateInfo, buffers), "分配分块命令缓冲");
+            Check(api.AllocateCommandBuffers(_device, &allocateInfo, buffers), UiText.Get("分配分块命令缓冲"));
         }
 
         for (var slot = 0; slot < TileRingDepth; slot++)
         {
             FenceCreateInfo fenceInfo = new() { SType = StructureType.FenceCreateInfo };
-            Check(api.CreateFence(_device, &fenceInfo, null, out _ringFences[slot]), "创建分块栅栏");
+            Check(api.CreateFence(_device, &fenceInfo, null, out _ringFences[slot]), UiText.Get("创建分块栅栏"));
         }
     }
 
@@ -4081,7 +4081,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             PPushConstantRanges = &pushRange
         };
         PipelineLayout layout = default;
-        Check(_api!.CreatePipelineLayout(_device, &createInfo, null, &layout), "创建体素 Compute 管线布局");
+        Check(_api!.CreatePipelineLayout(_device, &createInfo, null, &layout), UiText.Get("创建体素 Compute 管线布局"));
         return layout;
     }
 
@@ -4358,7 +4358,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 PCode = code
             };
             ShaderModule module = default;
-            Check(_api!.CreateShaderModule(_device, &createInfo, null, &module), "创建体素 Compute ShaderModule");
+            Check(_api!.CreateShaderModule(_device, &createInfo, null, &module), UiText.Get("创建体素 Compute ShaderModule"));
             return module;
         }
     }
@@ -4380,7 +4380,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
         };
         ImageView view = default;
-        Check(_api!.CreateImageView(_device, &createInfo, null, &view), "创建体素 Compute 图像视图");
+        Check(_api!.CreateImageView(_device, &createInfo, null, &view), UiText.Get("创建体素 Compute 图像视图"));
         return view;
     }
 
@@ -8014,8 +8014,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (now - _outlineMaskLogAtMs > 2000)
             {
                 _outlineMaskLogAtMs = now;
-                var message = $"描边蒙版：目标 {_outlineMask?.OccupiedVoxelCount ?? 0:N0} 格，" +
-                    $"工作集 {_sceneOrderedCells.Count:N0} 格，命中 {matched:N0} 格，按蒙版描边={_outlineMaskActive}";
+                var message = UiText.Format($"描边蒙版：目标 {_outlineMask?.OccupiedVoxelCount ?? 0:N0} 格，") +
+                    UiText.Format($"工作集 {_sceneOrderedCells.Count:N0} 格，命中 {matched:N0} 格，按蒙版描边={_outlineMaskActive}");
                 if (!_outlineMaskActive) MVoxelLog.Warn(message + "（已回落到整份体素描边）");
                 else MVoxelLog.Info(message);
             }
@@ -8384,7 +8384,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         EnsureStagingCapacity((ulong)bytes.Length);
         void* mapped = null;
-        Check(api.MapMemory(_device, _stagingMemory, 0, (ulong)bytes.Length, 0, &mapped), "映射上传暂存缓冲");
+        Check(api.MapMemory(_device, _stagingMemory, 0, (ulong)bytes.Length, 0, &mapped), UiText.Get("映射上传暂存缓冲"));
         try
         {
             fixed (byte* source = bytes)
@@ -8418,7 +8418,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         if (total <= 0) return;
         EnsureStagingCapacity((ulong)total);
         void* mapped = null;
-        Check(api.MapMemory(_device, _stagingMemory, 0, (ulong)total, 0, &mapped), "映射上传暂存缓冲");
+        Check(api.MapMemory(_device, _stagingMemory, 0, (ulong)total, 0, &mapped), UiText.Get("映射上传暂存缓冲"));
         try
         {
             var stagingOffset = 0L;
@@ -8573,14 +8573,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             SharingMode = SharingMode.Exclusive
         };
         VkBuffer buffer = default;
-        Check(api.CreateBuffer(_device, &createInfo, null, &buffer), "创建体素工作集缓冲");
+        Check(api.CreateBuffer(_device, &createInfo, null, &buffer), UiText.Get("创建体素工作集缓冲"));
         MemoryRequirements requirements = default;
         api.GetBufferMemoryRequirements(_device, buffer, &requirements);
         DeviceMemory memory = default;
         try
         {
             memory = AllocateMemory(requirements, properties);
-            Check(api.BindBufferMemory(_device, buffer, memory, 0), "绑定体素工作集缓冲");
+            Check(api.BindBufferMemory(_device, buffer, memory, 0), UiText.Get("绑定体素工作集缓冲"));
             return (buffer, memory);
         }
         catch
@@ -8617,7 +8617,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         if (index >= memoryProperties.MemoryTypeCount)
         {
-            throw new InvalidOperationException($"没有满足体素工作集内存属性的 Vulkan 内存类型：{properties}");
+            throw new InvalidOperationException(UiText.Format($"没有满足体素工作集内存属性的 Vulkan 内存类型：{properties}"));
         }
 
         MemoryAllocateInfo allocateInfo = new()
@@ -8627,7 +8627,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             MemoryTypeIndex = index
         };
         DeviceMemory memory = default;
-        Check(api.AllocateMemory(_device, &allocateInfo, null, &memory), "分配体素工作集内存");
+        Check(api.AllocateMemory(_device, &allocateInfo, null, &memory), UiText.Get("分配体素工作集内存"));
         return memory;
     }
 
@@ -8732,7 +8732,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     {
         if (result != Result.Success)
         {
-            throw new InvalidOperationException($"{operation}失败：{result}");
+            throw new InvalidOperationException(UiText.Format($"{operation}失败：{result}"));
         }
     }
 }

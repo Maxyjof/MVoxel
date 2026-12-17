@@ -62,7 +62,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             _sceneDocument = originalScene;
             _objectVoxels.RestoreReferences(originalWorlds);
-            var message = $"时间轴预览失败，已显示编辑场景：{exception.Message}";
+            var message = UiText.Format($"时间轴预览失败，已显示编辑场景：{exception.Message}");
             if (_timelinePreviewError != message)
             {
                 _timelinePreviewError = message;
@@ -219,11 +219,11 @@ internal sealed partial class ImGuiEditorWindow
         if (_project is null || string.IsNullOrWhiteSpace(asset)) return null;
         if (_samplingVideoBatch is { } batch)
             return batch.Clips.GetValueOrDefault(asset.Replace('\\', '/'))
-                ?? throw new InvalidDataException($"导出快照缺少动画片段：{asset}");
+                ?? throw new InvalidDataException(UiText.Format($"导出快照缺少动画片段：{asset}"));
         var path = Path.Combine(_project.RootPath, asset.Replace('/', Path.DirectorySeparatorChar));
-        if (!File.Exists(path)) throw new FileNotFoundException($"找不到动画片段：{asset}", path);
-        try { return JsonSerializer.Deserialize<AnimationClip>(File.ReadAllText(path)) ?? throw new InvalidDataException($"动画片段内容为空：{asset}"); }
-        catch (JsonException exception) { throw new InvalidDataException($"动画片段格式无效：{asset}", exception); }
+        if (!File.Exists(path)) throw new FileNotFoundException(UiText.Format($"找不到动画片段：{asset}"), path);
+        try { return JsonSerializer.Deserialize<AnimationClip>(File.ReadAllText(path)) ?? throw new InvalidDataException(UiText.Format($"动画片段内容为空：{asset}")); }
+        catch (JsonException exception) { throw new InvalidDataException(UiText.Format($"动画片段格式无效：{asset}"), exception); }
     }
 
     private void EvaluateAnimation(SceneObject root, AnimationComponentData animation)
@@ -327,13 +327,13 @@ internal sealed partial class ImGuiEditorWindow
             if (_samplingVideoBatch is { } batch)
             {
                 if (!batch.VoxelSnapshots.TryGetValue(snapshotAsset.Replace('\\', '/'), out var snapshot))
-                    throw new InvalidDataException($"导出快照缺少体素动画数据：{snapshotAsset}");
+                    throw new InvalidDataException(UiText.Format($"导出快照缺少体素动画数据：{snapshotAsset}"));
                 json = snapshot;
             }
             else
             {
                 var path = Path.Combine(_project.RootPath, snapshotAsset.Replace('/', Path.DirectorySeparatorChar));
-                if (!File.Exists(path)) throw new FileNotFoundException($"找不到体素动画数据：{snapshotAsset}", path);
+                if (!File.Exists(path)) throw new FileNotFoundException(UiText.Format($"找不到体素动画数据：{snapshotAsset}"), path);
                 json = File.ReadAllText(path);
             }
             using var document = JsonDocument.Parse(json);
@@ -347,6 +347,6 @@ internal sealed partial class ImGuiEditorWindow
             }
             _objectVoxels.SetWorld(root.Id, world);
         }
-        catch (JsonException exception) { throw new InvalidDataException($"体素动画数据格式无效：{snapshotAsset}", exception); }
+        catch (JsonException exception) { throw new InvalidDataException(UiText.Format($"体素动画数据格式无效：{snapshotAsset}"), exception); }
     }
 }

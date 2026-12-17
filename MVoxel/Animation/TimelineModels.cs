@@ -42,7 +42,7 @@ public sealed class TimelineEventMarker
 /// <summary>跨对象统筹动画片段、对象启用状态与条件事件的时间轴资产</summary>
 public sealed class TimelineAsset
 {
-    public string Name { get; set; } = "时间轴";
+    public string Name { get; set; } = UiText.Get("时间轴");
     public int FrameRate { get; set; } = 30;
     public int LengthFrames { get; set; } = 300;
     public List<TimelineActivationRange> ActivationRanges { get; set; } = [];
@@ -51,7 +51,7 @@ public sealed class TimelineAsset
 
     public void Normalize()
     {
-        Name ??= "时间轴";
+        Name ??= UiText.Get("时间轴");
         ActivationRanges ??= [];
         Clips ??= [];
         Events ??= [];

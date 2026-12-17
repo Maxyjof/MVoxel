@@ -64,7 +64,7 @@ public static partial class SceneComponentTypes
     public static void WriteTreeGenerator(ComponentRecord component, TreeGeneratorComponentData data)
     {
         if (!IsTreeGenerator(component))
-            throw new ArgumentException("组件记录不是树生成器组件", nameof(component));
+            throw new ArgumentException(UiText.Get("组件记录不是树生成器组件"), nameof(component));
         TreeGeneratorJson.Write(component, data);
     }
 
@@ -146,9 +146,9 @@ public static partial class SceneComponentTypes
             if (curve.Output == CurveOutputMode.Scatter)
             {
                 var source = curve.ScatterSource.IsNone
-                    ? new VoxelSource { Error = "未指定体素源" }
+                    ? new VoxelSource { Error = UiText.Get("未指定体素源") }
                     : context?.ResolveSource?.Invoke(curve.ScatterSource)
-                      ?? new VoxelSource { Error = "无法读取体素源资产" };
+                      ?? new VoxelSource { Error = UiText.Get("无法读取体素源资产") };
                 world = SplineScatter.Generate(curve, source, context, maximumVoxels, out truncated,
                     out var message, out var stationCount, out var placedCount);
                 LastScatterMessage = message;
@@ -193,7 +193,7 @@ public static partial class SceneComponentTypes
     public static void WriteGeneratedVoxels(ComponentRecord component, VoxelWorld world, ulong signature)
     {
         if (!IsGeneratedVoxelComponent(component))
-            throw new ArgumentException("组件记录不生成体素", nameof(component));
+            throw new ArgumentException(UiText.Get("组件记录不生成体素"), nameof(component));
         GeneratedVoxelData.Write(component, world, signature,
             includeValues: IsTreeGenerator(component) || IsTileLayer(component) ||
                            IsCurveRenderer(component) && ReadCurveRenderer(component).Output == CurveOutputMode.Scatter);

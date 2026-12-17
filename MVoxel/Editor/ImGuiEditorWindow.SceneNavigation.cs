@@ -169,6 +169,6 @@ internal sealed partial class ImGuiEditorWindow
         _includeInteriorVoxels = inside;
         _includeInteriorCandidatePending = false;
         MVoxelLog.Info($"场景内部体素切换：包含内部体素={inside}，候选持续 {waitedMs} 毫秒，" +
-            $"相机位置=({camera.Position.X:0.00},{camera.Position.Y:0.00},{camera.Position.Z:0.00})");
+            UiText.Format($"相机位置=({camera.Position.X:0.00},{camera.Position.Y:0.00},{camera.Position.Z:0.00})"));
     }
 }

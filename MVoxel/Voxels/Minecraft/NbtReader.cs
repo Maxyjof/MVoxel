@@ -400,7 +400,7 @@ public sealed class NbtCompound : NbtNode
     {
         if (!_entries.TryGetValue(name, out var node))
         {
-            throw new InvalidDataException($"NBT compound 缺少字段 {name}");
+            throw new InvalidDataException(UiText.Format($"NBT compound 缺少字段 {name}"));
         }
 
         return node;
@@ -438,7 +438,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>字符串值</returns>
     public string GetString(string name) =>
-        Get(name) is NbtString text ? text.Value : throw new InvalidDataException($"字段 {name} 不是字符串");
+        Get(name) is NbtString text ? text.Value : throw new InvalidDataException(UiText.Format($"字段 {name} 不是字符串"));
 
     /// <summary>
     /// 取出复合字段
@@ -454,7 +454,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>复合节点</returns>
     public NbtCompound GetCompound(string name) =>
-        Get(name) is NbtCompound compound ? compound : throw new InvalidDataException($"字段 {name} 不是 compound");
+        Get(name) is NbtCompound compound ? compound : throw new InvalidDataException(UiText.Format($"字段 {name} 不是 compound"));
 
     /// <summary>
     /// 取出列表字段
@@ -470,7 +470,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>列表节点</returns>
     public NbtList GetList(string name) =>
-        Get(name) is NbtList list ? list : throw new InvalidDataException($"字段 {name} 不是 list");
+        Get(name) is NbtList list ? list : throw new InvalidDataException(UiText.Format($"字段 {name} 不是 list"));
 
     /// <summary>
     /// 取出长整数数组字段
@@ -486,7 +486,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>长整数数组</returns>
     public long[] GetLongArray(string name) =>
-        Get(name) is NbtLongArray array ? array.Value : throw new InvalidDataException($"字段 {name} 不是 long 数组");
+        Get(name) is NbtLongArray array ? array.Value : throw new InvalidDataException(UiText.Format($"字段 {name} 不是 long 数组"));
 
     /// <summary>
     /// 取出整数数组字段
@@ -502,7 +502,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>整数数组</returns>
     public int[] GetIntArray(string name) =>
-        Get(name) is NbtIntArray array ? array.Value : throw new InvalidDataException($"字段 {name} 不是 int 数组");
+        Get(name) is NbtIntArray array ? array.Value : throw new InvalidDataException(UiText.Format($"字段 {name} 不是 int 数组"));
 
     /// <summary>
     /// 取出字节数组字段
@@ -518,7 +518,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>字节数组</returns>
     public byte[] GetByteArray(string name) =>
-        Get(name) is NbtByteArray array ? array.Value : throw new InvalidDataException($"字段 {name} 不是 byte 数组");
+        Get(name) is NbtByteArray array ? array.Value : throw new InvalidDataException(UiText.Format($"字段 {name} 不是 byte 数组"));
 
     /// <summary>
     /// 取出整数字段
@@ -534,7 +534,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>整数值</returns>
     public int GetInt(string name) =>
-        Get(name) is NbtInt number ? number.Value : throw new InvalidDataException($"字段 {name} 不是 int");
+        Get(name) is NbtInt number ? number.Value : throw new InvalidDataException(UiText.Format($"字段 {name} 不是 int"));
 
     /// <summary>
     /// 取出长整数字段
@@ -550,7 +550,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>长整数值</returns>
     public long GetLong(string name) =>
-        Get(name) is NbtLong number ? number.Value : throw new InvalidDataException($"字段 {name} 不是 long");
+        Get(name) is NbtLong number ? number.Value : throw new InvalidDataException(UiText.Format($"字段 {name} 不是 long"));
 
     /// <summary>
     /// 取出字节字段
@@ -566,7 +566,7 @@ public sealed class NbtCompound : NbtNode
     /// <param name="name">字段名</param>
     /// <returns>字节值</returns>
     public byte GetByte(string name) =>
-        Get(name) is NbtByte number ? number.Value : throw new InvalidDataException($"字段 {name} 不是 byte");
+        Get(name) is NbtByte number ? number.Value : throw new InvalidDataException(UiText.Format($"字段 {name} 不是 byte"));
 
     private static bool TryCast<T>(NbtNode node, out T value)
     {
@@ -674,7 +674,7 @@ internal ref struct NbtDecoder
         var rootType = (NbtTagType)ReadByte();
         if (rootType != NbtTagType.Compound)
         {
-            throw new InvalidDataException("NBT 根节点必须是 Compound");
+            throw new InvalidDataException(UiText.Get("NBT 根节点必须是 Compound"));
         }
 
         ReadString();
@@ -685,7 +685,7 @@ internal ref struct NbtDecoder
     {
         if (_offset + count > _data.Length)
         {
-            throw new InvalidDataException("NBT 数据在预期位置被截断");
+            throw new InvalidDataException(UiText.Get("NBT 数据在预期位置被截断"));
         }
     }
 
@@ -748,7 +748,7 @@ internal ref struct NbtDecoder
     {
         if (count < 0)
         {
-            throw new InvalidDataException("NBT 数组长度为负");
+            throw new InvalidDataException(UiText.Get("NBT 数组长度为负"));
         }
 
         Ensure(count);
@@ -761,12 +761,12 @@ internal ref struct NbtDecoder
     {
         if (count < 0)
         {
-            throw new InvalidDataException("NBT 数组长度为负");
+            throw new InvalidDataException(UiText.Get("NBT 数组长度为负"));
         }
 
         if ((long)count * 4 > _data.Length - _offset)
         {
-            throw new InvalidDataException("NBT IntArray 越界");
+            throw new InvalidDataException(UiText.Get("NBT IntArray 越界"));
         }
 
         var result = new int[count];
@@ -782,12 +782,12 @@ internal ref struct NbtDecoder
     {
         if (count < 0)
         {
-            throw new InvalidDataException("NBT 数组长度为负");
+            throw new InvalidDataException(UiText.Get("NBT 数组长度为负"));
         }
 
         if ((long)count * 8 > _data.Length - _offset)
         {
-            throw new InvalidDataException("NBT LongArray 越界");
+            throw new InvalidDataException(UiText.Get("NBT LongArray 越界"));
         }
 
         var result = new long[count];
@@ -828,7 +828,7 @@ internal ref struct NbtDecoder
             case NbtTagType.LongArray:
                 return new NbtLongArray(ReadInt64Array(ReadInt32()));
             default:
-                throw new InvalidDataException($"不支持的 NBT 标签类型 {(byte)type}");
+                throw new InvalidDataException(UiText.Format($"不支持的 NBT 标签类型 {(byte)type}"));
         }
     }
 
@@ -845,7 +845,7 @@ internal ref struct NbtDecoder
 
             if (!Enum.IsDefined(type))
             {
-                throw new InvalidDataException($"不支持的 NBT 标签类型 {(byte)type}");
+                throw new InvalidDataException(UiText.Format($"不支持的 NBT 标签类型 {(byte)type}"));
             }
 
             var name = ReadString();
@@ -860,13 +860,13 @@ internal ref struct NbtDecoder
         var elementType = (NbtTagType)ReadByte();
         if (elementType != NbtTagType.End && !Enum.IsDefined(elementType))
         {
-            throw new InvalidDataException($"不支持的 NBT 列表元素类型 {(byte)elementType}");
+            throw new InvalidDataException(UiText.Format($"不支持的 NBT 列表元素类型 {(byte)elementType}"));
         }
 
         var count = ReadInt32();
         if (count < 0)
         {
-            throw new InvalidDataException("NBT 列表元素个数为负");
+            throw new InvalidDataException(UiText.Get("NBT 列表元素个数为负"));
         }
 
         var items = new List<NbtNode>(count);
@@ -893,7 +893,7 @@ public static class NbtReader
     {
         if (data.Length == 0)
         {
-            throw new InvalidDataException("NBT 数据为空");
+            throw new InvalidDataException(UiText.Get("NBT 数据为空"));
         }
 
         return new NbtDecoder(data).ReadRoot();
@@ -937,7 +937,7 @@ public static class NbtReader
             total += read;
             if (total > maxBytes)
             {
-                throw new InvalidDataException("解压后的 NBT 数据超出上限");
+                throw new InvalidDataException(UiText.Get("解压后的 NBT 数据超出上限"));
             }
 
             destination.Write(buffer, 0, read);

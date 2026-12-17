@@ -10,9 +10,9 @@ internal sealed partial class ImGuiEditorWindow
     private object CaptureEditorWindow(JsonElement request)
     {
         var args = request.GetProperty("arguments");
-        var path = Path.GetFullPath(args.GetProperty("path").GetString() ?? throw new ArgumentException("截图路径不能为空"));
+        var path = Path.GetFullPath(args.GetProperty("path").GetString() ?? throw new ArgumentException(UiText.Get("截图路径不能为空")));
         if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || File.Exists(path))
-            throw new IOException("截图路径必须是不存在的 PNG 文件");
+            throw new IOException(UiText.Get("截图路径必须是不存在的 PNG 文件"));
         _captureResults[path] = "queued";
         var requestedAtMs = Environment.TickCount64;
 
@@ -23,7 +23,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (_vulkan is null)
             {
-                _captureResults[path] = "Vulkan 窗口不可用";
+                _captureResults[path] = UiText.Get("Vulkan 窗口不可用");
                 return;
             }
 
@@ -34,7 +34,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 if (now - requestedAtMs >= WindowCaptureGpuWaitMs)
                 {
-                    _captureResults[path] = "显卡预览不可用，已跳过截图（避免截到 CPU 回退的半透明画面）";
+                    _captureResults[path] = UiText.Get("显卡预览不可用，已跳过截图（避免截到 CPU 回退的半透明画面）");
                     return;
                 }
 
@@ -46,6 +46,6 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         _pendingActions.Enqueue(TryCapture);
-        return new { queued = true, path, source = "Vulkan 编辑器画面，不包含系统标题栏" };
+        return new { queued = true, path, source = UiText.Get("Vulkan 编辑器画面，不包含系统标题栏") };
     }
 }

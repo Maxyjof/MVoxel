@@ -8,6 +8,12 @@ MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯�
 
 ## 快速开始
 
+**界面语言 / Language**
+
+首次启动跟随 Windows 显示语言，中文系统使用简体中文，其余系统使用英文。可在欢迎界面点击语言按钮，或在主菜单“Language / 语言”中选择语言。保存工作并重启后生效。语言偏好保存在本机配置目录的 `language.txt`，不随项目共享。现有对象、文件和第三方插件的名称保留原文。
+
+On Windows x64, extract the entire ZIP and run `MVoxel.exe`. Select **English** on the welcome screen or in **Language / 语言**, then restart the editor. Choose **New Project**, pick a template and open **Help → User Guide** for the English walkthrough. Press **Ctrl+S** to save.
+
 1. 下载并解压绿色版，双击 `MVoxel.exe`。绿色版自带 .NET 运行时，不需要另装 .NET。
 2. 在欢迎界面选择“新建项目”或“打开项目”。
 3. 进入场景后，在层级中选择对象；右侧检查器用于编辑对象名称、坐标和组件。

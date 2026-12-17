@@ -105,7 +105,7 @@ internal sealed partial class ImGuiEditorWindow
         var editing = data.Editing && _selectedSceneObjectId == sceneObject.Id;
 
         ImGui.BeginDisabled(!hasModel);
-        if (ImGui.Button(editing ? "退出框选模式" : "进入框选模式", new Vector2(-1F, 0F)))
+        if (ImGui.Button(editing ? UiText.Get("退出框选模式") : UiText.Get("进入框选模式"), new Vector2(-1F, 0F)))
         {
             data = data with { Editing = !editing };
             SceneComponentTypes.WriteVoxelSelection(component, data);
@@ -121,37 +121,37 @@ internal sealed partial class ImGuiEditorWindow
                 MarkComponentEditingOwner(sceneObject.Id);
             }
 
-            SetStatus(editing ? "已退出框选模式" : "已进入框选模式：拖动中心手柄平移范围，拖动六面手柄改长宽高");
+            SetStatus(editing ? UiText.Get("已退出框选模式") : UiText.Get("已进入框选模式：拖动中心手柄平移范围，拖动六面手柄改长宽高"));
         }
 
         ImGui.EndDisabled();
         if (!hasModel && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("需要对象上有启用的模型组件；请先添加模型组件");
+            ImGui.SetTooltip(UiText.Get("需要对象上有启用的模型组件；请先添加模型组件"));
 
         var changed = false;
         var startX = data.StartX;
         var startY = data.StartY;
         var startZ = data.StartZ;
-        var startDrag = BeginInspectorField("起点（局部格）",
-            "相对局部原点的格坐标，随对象一起移动；局部原点默认对齐模型包围盒最小角，所以新添加时从 0 开始。",
+        var startDrag = BeginInspectorField(UiText.Get("起点（局部格）"),
+            UiText.Get("相对局部原点的格坐标，随对象一起移动；局部原点默认对齐模型包围盒最小角，所以新添加时从 0 开始。"),
             draggable: true);
         changed |= DrawVoxelSelectionInt3("##VoxelSelectionStart", ref startX, ref startY, ref startZ,
             -10_000_000, 10_000_000, startDrag);
         var sizeX = data.SizeX;
         var sizeY = data.SizeY;
         var sizeZ = data.SizeZ;
-        var sizeDrag = BeginInspectorField("长宽高（格）",
-            "范围覆盖的格数，从起点向正方向展开；至少 1 格，单轴上限 4096 格。", draggable: true);
+        var sizeDrag = BeginInspectorField(UiText.Get("长宽高（格）"),
+            UiText.Get("范围覆盖的格数，从起点向正方向展开；至少 1 格，单轴上限 4096 格。"), draggable: true);
         changed |= DrawVoxelSelectionInt3("##VoxelSelectionSize", ref sizeX, ref sizeY, ref sizeZ, 1, 4096,
             sizeDrag);
 
         // 局部坐标换算到世界后才是体素数据的键，这里给一行只读坐标方便核对
         var objectOrigin = GetObjectGridOrigin(sceneObject);
         var worldMinimum = data.WorldMinimum(objectOrigin);
-        ImGui.TextDisabled($"局部原点 {data.OriginX}, {data.OriginY}, {data.OriginZ} · 世界起点 " +
+        ImGui.TextDisabled(UiText.Format($"局部原点 {data.OriginX}, {data.OriginY}, {data.OriginZ} · 世界起点 ") +
             $"{worldMinimum.X}, {worldMinimum.Y}, {worldMinimum.Z}");
         ImGui.SameLine();
-        if (ImGui.SmallButton("对齐模型"))
+        if (ImGui.SmallButton(UiText.Get("对齐模型")))
         {
             if (_objectVoxels.TryGetWorld(sceneObject.Id, out var world) && world.TryGetBounds(out var boundsMin, out _))
             {
@@ -175,14 +175,14 @@ internal sealed partial class ImGuiEditorWindow
             }
             else
             {
-                SetStatus("该对象还没有体素，无法对齐模型包围盒");
+                SetStatus(UiText.Get("该对象还没有体素，无法对齐模型包围盒"));
             }
         }
 
-        BeginInspectorField("目标颜色", "要挑选的体素颜色；透明度也参与匹配。");
+        BeginInspectorField(UiText.Get("目标颜色"), UiText.Get("要挑选的体素颜色；透明度也参与匹配。"));
         var color = new Vector4(data.ColorR / 255F, data.ColorG / 255F, data.ColorB / 255F, data.ColorA / 255F);
         var pickerWidth = MathF.Max(ImGui.GetFontSize() * 4F, ImGui.GetContentRegionAvail().X -
-            ImGui.CalcTextSize("取笔刷色").X - ImGui.GetStyle().FramePadding.X * 2F - ImGui.GetStyle().ItemSpacing.X);
+            ImGui.CalcTextSize(UiText.Get("取笔刷色")).X - ImGui.GetStyle().FramePadding.X * 2F - ImGui.GetStyle().ItemSpacing.X);
         ImGui.SetNextItemWidth(pickerWidth);
         if (ImGui.ColorEdit4("##VoxelSelectionColor", ref color,
                 ImGuiColorEditFlags.Float | ImGuiColorEditFlags.AlphaBar))
@@ -195,9 +195,9 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("点开色条取任意颜色");
+            ImGui.SetTooltip(UiText.Get("点开色条取任意颜色"));
         ImGui.SameLine();
-        if (ImGui.SmallButton("取笔刷色"))
+        if (ImGui.SmallButton(UiText.Get("取笔刷色")))
         {
             var brush = _sampledBrushColor ?? _palette[Math.Clamp(_paletteIndex, 0, VoxelPalette.EntryCount - 1)];
             data = data with { ColorR = brush.R, ColorG = brush.G, ColorB = brush.B, ColorA = brush.A };
@@ -205,21 +205,21 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var tolerance = data.ColorTolerance;
-        if (InspectorDragFloatField("颜色容差", "逐通道允许的最大差值。0 只匹配完全相同的颜色；调大可容忍相近色，255 等于不按颜色筛选。", ref tolerance, .5F, 0F, 255F, "%.0f"))
+        if (InspectorDragFloatField(UiText.Get("颜色容差"), UiText.Get("逐通道允许的最大差值。0 只匹配完全相同的颜色；调大可容忍相近色，255 等于不按颜色筛选。"), ref tolerance, .5F, 0F, 255F, "%.0f"))
         {
             data = data with { ColorTolerance = tolerance };
             changed = true;
         }
 
         var emissiveOnly = data.EmissiveOnly;
-        if (ImGui.Checkbox("只选带自发光标记的体素", ref emissiveOnly))
+        if (ImGui.Checkbox(UiText.Get("只选带自发光标记的体素"), ref emissiveOnly))
         {
             data = data with { EmissiveOnly = emissiveOnly };
             changed = true;
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("关闭时普通颜色与自发光体素一并匹配");
+            ImGui.SetTooltip(UiText.Get("关闭时普通颜色与自发光体素一并匹配"));
 
         if (changed)
         {
@@ -232,10 +232,10 @@ internal sealed partial class ImGuiEditorWindow
             MarkSceneDocumentDirty();
         }
 
-        ImGui.TextDisabled($"范围 {data.SizeX} × {data.SizeY} × {data.SizeZ} = {data.Volume:N0} 格" +
-            (data.Volume > VoxelSelectionMaxVolume ? "（超过单次扫描上限）" : string.Empty));
+        ImGui.TextDisabled(UiText.Format($"范围 {data.SizeX} × {data.SizeY} × {data.SizeZ} = {data.Volume:N0} 格") +
+            (data.Volume > VoxelSelectionMaxVolume ? UiText.Get("（超过单次扫描上限）") : string.Empty));
         ImGui.Dummy(new Vector2(0F, UiScale.Px(2F)));
-        if (ImGui.Button("选择范围内该颜色的体素", new Vector2(-1F, 0F)))
+        if (ImGui.Button(UiText.Get("选择范围内该颜色的体素"), new Vector2(-1F, 0F)))
             SelectVoxelsInRange(sceneObject, data);
 
         var selectedCount = _voxelSelectionObjectId == sceneObject.Id ? _voxelSelectionCells.Length : 0;
@@ -247,20 +247,20 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.GetWindowDrawList().AddRectFilled(swatchOrigin, swatchOrigin + swatchSize,
                 ImGui.ColorConvertFloat4ToU32(new Vector4(data.ColorR / 255F, data.ColorG / 255F, data.ColorB / 255F, 1F)), 2F);
             ImGui.SameLine();
-            ImGui.Text($"已选中 {selectedCount:N0} 格");
+            ImGui.Text(UiText.Format($"已选中 {selectedCount:N0} 格"));
             if (_voxelSelectionSignature != VoxelSelectionSignature(sceneObject, data))
-                ImGui.TextDisabled("范围或颜色已改变，重新点上方按钮刷新选择");
+                ImGui.TextDisabled(UiText.Get("范围或颜色已改变，重新点上方按钮刷新选择"));
         }
         else
         {
-            ImGui.TextDisabled("尚未选择体素");
+            ImGui.TextDisabled(UiText.Get("尚未选择体素"));
         }
 
-        DrawVoxelSelectionLockedSection("换色", selectedCount > 0, () => DrawVoxelSelectionRecolor(sceneObject));
-        DrawVoxelSelectionLockedSection("删除", selectedCount > 0, () => DrawVoxelSelectionDelete(sceneObject, selectedCount));
-        DrawVoxelSelectionLockedSection("移动", selectedCount > 0, () => DrawVoxelSelectionMove(sceneObject));
-        DrawVoxelSelectionLockedSection("旋转", selectedCount > 0, () => DrawVoxelSelectionRotate(sceneObject));
-        DrawVoxelSelectionLockedSection("缩放", selectedCount > 0, () => DrawVoxelSelectionScale(sceneObject));
+        DrawVoxelSelectionLockedSection(UiText.Get("换色"), selectedCount > 0, () => DrawVoxelSelectionRecolor(sceneObject));
+        DrawVoxelSelectionLockedSection(UiText.Get("删除"), selectedCount > 0, () => DrawVoxelSelectionDelete(sceneObject, selectedCount));
+        DrawVoxelSelectionLockedSection(UiText.Get("移动"), selectedCount > 0, () => DrawVoxelSelectionMove(sceneObject));
+        DrawVoxelSelectionLockedSection(UiText.Get("旋转"), selectedCount > 0, () => DrawVoxelSelectionRotate(sceneObject));
+        DrawVoxelSelectionLockedSection(UiText.Get("缩放"), selectedCount > 0, () => DrawVoxelSelectionScale(sceneObject));
     }
 
     /// <summary>
@@ -302,7 +302,7 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
 
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("依次为 X、Y、Z；按住左侧标签拖动可三轴一起调整");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("依次为 X、Y、Z；按住左侧标签拖动可三轴一起调整"));
         return changed;
     }
 
@@ -332,7 +332,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.PushStyleColor(ImGuiCol.HeaderHovered, ToColor(dimHeader));
         ImGui.PushStyleColor(ImGuiCol.HeaderActive, ToColor(dimHeader));
         ImGui.BeginDisabled();
-        ImGui.CollapsingHeader($"{title}（需要先选择体素）##VoxelSelectionSection{title}");
+        ImGui.CollapsingHeader(UiText.Format($"{title}（需要先选择体素）##VoxelSelectionSection{title}"));
         ImGui.EndDisabled();
         ImGui.PopStyleColor(4);
     }
@@ -350,55 +350,55 @@ internal sealed partial class ImGuiEditorWindow
             _voxelSelectionPaintInitialized = true;
         }
 
-        BeginInspectorField("换成颜色", "选中体素统一换成这个颜色；透明度小于 255 会自动加上半透明标记。");
+        BeginInspectorField(UiText.Get("换成颜色"), UiText.Get("选中体素统一换成这个颜色；透明度小于 255 会自动加上半透明标记。"));
         ImGui.ColorEdit4("##VoxelSelectionPaintColor", ref _voxelSelectionPaintColor,
             ImGuiColorEditFlags.Float | ImGuiColorEditFlags.AlphaBar);
-        ImGui.Checkbox("保留自发光标记", ref _voxelSelectionKeepEmissive);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("关闭后换色的体素不再发光");
-        ImGui.Checkbox("保留材质槽", ref _voxelSelectionKeepMaterial);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("关闭后材质槽归零，改用全局材质");
-        if (ImGui.Button("应用换色", new Vector2(-1F, 0F))) ApplyVoxelSelectionRecolor(sceneObject);
+        ImGui.Checkbox(UiText.Get("保留自发光标记"), ref _voxelSelectionKeepEmissive);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("关闭后换色的体素不再发光"));
+        ImGui.Checkbox(UiText.Get("保留材质槽"), ref _voxelSelectionKeepMaterial);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("关闭后材质槽归零，改用全局材质"));
+        if (ImGui.Button(UiText.Get("应用换色"), new Vector2(-1F, 0F))) ApplyVoxelSelectionRecolor(sceneObject);
     }
 
     /// <summary>删除栏</summary>
     private void DrawVoxelSelectionDelete(SceneObject sceneObject, int selectedCount)
     {
         _ = sceneObject;
-        ImGui.TextDisabled($"将移除 {selectedCount:N0} 格体素；撤销可以逐格还原。");
+        ImGui.TextDisabled(UiText.Format($"将移除 {selectedCount:N0} 格体素；撤销可以逐格还原。"));
         ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.Error));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ToColor(EditorPalette.Error));
-        if (ImGui.Button("删除选中体素", new Vector2(-1F, 0F))) RemoveVoxelSelectionCells();
+        if (ImGui.Button(UiText.Get("删除选中体素"), new Vector2(-1F, 0F))) RemoveVoxelSelectionCells();
         ImGui.PopStyleColor(2);
     }
 
     /// <summary>移动栏</summary>
     private void DrawVoxelSelectionMove(SceneObject sceneObject)
     {
-        var moveDrag = BeginInspectorField("位移（格）", "整体平移选中体素；目标位置会覆盖原有体素，原位留空。",
+        var moveDrag = BeginInspectorField(UiText.Get("位移（格）"), UiText.Get("整体平移选中体素；目标位置会覆盖原有体素，原位留空。"),
             draggable: true);
         DrawVoxelSelectionInt3("##VoxelSelectionMove", ref _voxelSelectionMoveX, ref _voxelSelectionMoveY,
             ref _voxelSelectionMoveZ, -4096, 4096, moveDrag);
-        if (ImGui.Button("应用移动", new Vector2(-1F, 0F))) ApplyVoxelSelectionMove(sceneObject);
+        if (ImGui.Button(UiText.Get("应用移动"), new Vector2(-1F, 0F))) ApplyVoxelSelectionMove(sceneObject);
     }
 
     /// <summary>旋转栏</summary>
     private void DrawVoxelSelectionRotate(SceneObject sceneObject)
     {
-        BeginInspectorField("旋转轴", "绕选中体素包围盒中心做 90° 整数旋转，格点不会错位。");
-        ImGui.Combo("##VoxelSelectionRotateAxis", ref _voxelSelectionRotateAxis, "绕 X 轴\0绕 Y 轴\0绕 Z 轴\0");
+        BeginInspectorField(UiText.Get("旋转轴"), UiText.Get("绕选中体素包围盒中心做 90° 整数旋转，格点不会错位。"));
+        ImGui.Combo("##VoxelSelectionRotateAxis", ref _voxelSelectionRotateAxis, UiText.Get("绕 X 轴\0绕 Y 轴\0绕 Z 轴\0"));
         var half = MathF.Max(ImGui.GetFontSize() * 4F,
             (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * .5F);
-        if (ImGui.Button("逆时针 90°", new Vector2(half, 0F))) ApplyVoxelSelectionRotate(sceneObject, quarterTurns: 3);
+        if (ImGui.Button(UiText.Get("逆时针 90°"), new Vector2(half, 0F))) ApplyVoxelSelectionRotate(sceneObject, quarterTurns: 3);
         ImGui.SameLine();
-        if (ImGui.Button("顺时针 90°", new Vector2(half, 0F))) ApplyVoxelSelectionRotate(sceneObject, quarterTurns: 1);
-        ImGui.TextDisabled("范围框不跟着旋转，需要时重新框选。");
+        if (ImGui.Button(UiText.Get("顺时针 90°"), new Vector2(half, 0F))) ApplyVoxelSelectionRotate(sceneObject, quarterTurns: 1);
+        ImGui.TextDisabled(UiText.Get("范围框不跟着旋转，需要时重新框选。"));
     }
 
     /// <summary>缩放栏</summary>
     private void DrawVoxelSelectionScale(SceneObject sceneObject)
     {
-        InspectorDragFloatField("倍率", "以选中体素的包围盒中心缩放。放大按最近邻复制方块，缩小按最近邻抽样，可能丢细节。", ref _voxelSelectionScale, .05F, .05F, 8F, "%.2f×");
-        if (ImGui.Button("应用缩放", new Vector2(-1F, 0F))) ApplyVoxelSelectionScale(sceneObject);
+        InspectorDragFloatField(UiText.Get("倍率"), UiText.Get("以选中体素的包围盒中心缩放。放大按最近邻复制方块，缩小按最近邻抽样，可能丢细节。"), ref _voxelSelectionScale, .05F, .05F, 8F, "%.2f×");
+        if (ImGui.Button(UiText.Get("应用缩放"), new Vector2(-1F, 0F))) ApplyVoxelSelectionScale(sceneObject);
     }
 
     /// <summary>
@@ -422,13 +422,13 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (!_objectVoxels.TryGetWorld(sceneObject.Id, out var world))
         {
-            SetStatus("该对象没有可框选的体素数据");
+            SetStatus(UiText.Get("该对象没有可框选的体素数据"));
             return;
         }
 
         if (data.Volume > VoxelSelectionMaxVolume)
         {
-            SetStatus($"框选范围 {data.SizeX}×{data.SizeY}×{data.SizeZ} 过大，请缩小范围后重试");
+            SetStatus(UiText.Format($"框选范围 {data.SizeX}×{data.SizeY}×{data.SizeZ} 过大，请缩小范围后重试"));
             return;
         }
 
@@ -451,8 +451,8 @@ internal sealed partial class ImGuiEditorWindow
         _selectedVoxel = null;
         _voxelSelectionPaintInitialized = false;
         SetStatus(cells.Count == 0
-            ? "范围内没有匹配该颜色的体素；可以调大颜色容差，或检查起点与长宽高"
-            : $"已选中 {cells.Count:N0} 格体素，可在组件下方换色、删除、移动、旋转或缩放");
+            ? UiText.Get("范围内没有匹配该颜色的体素；可以调大颜色容差，或检查起点与长宽高")
+            : UiText.Format($"已选中 {cells.Count:N0} 格体素，可在组件下方换色、删除、移动、旋转或缩放"));
     }
 
     /// <summary>
@@ -559,13 +559,13 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_project is null)
         {
-            SetStatus("请先新建或打开项目");
+            SetStatus(UiText.Get("请先新建或打开项目"));
             return false;
         }
 
         if (!target.Components.Any(SceneComponentTypes.IsVoxelModel))
         {
-            SetStatus("该对象没有模型组件，无法修改体素");
+            SetStatus(UiText.Get("该对象没有模型组件，无法修改体素"));
             return false;
         }
 
@@ -573,7 +573,7 @@ internal sealed partial class ImGuiEditorWindow
         BakeScaleForEditing(target);
         if (!_objectVoxels.TryGetWorld(target.Id, out var world))
         {
-            SetStatus("找不到对象的体素数据");
+            SetStatus(UiText.Get("找不到对象的体素数据"));
             return false;
         }
 
@@ -586,7 +586,7 @@ internal sealed partial class ImGuiEditorWindow
         var command = new VoxelStrokeCommand(name, world, worldChanges, ObjectEditCallback(target.Id));
         if (command.ChangedCellCount == 0)
         {
-            SetStatus("选中体素没有发生变化，撤销历史保持不变");
+            SetStatus(UiText.Get("选中体素没有发生变化，撤销历史保持不变"));
             return false;
         }
 
@@ -594,7 +594,7 @@ internal sealed partial class ImGuiEditorWindow
         _pipeline?.ResetAccumulation();
         MarkSceneDocumentDirty();
         RecordVoxelAnimationFrame(target, command.ChangedCellCount);
-        SetStatus($"{name} · {target.Name} · {command.ChangedCellCount:N0} 格（可撤销）");
+        SetStatus(UiText.Format($"{name} · {target.Name} · {command.ChangedCellCount:N0} 格（可撤销）"));
         return true;
     }
 
@@ -604,7 +604,7 @@ internal sealed partial class ImGuiEditorWindow
         var target = GetVoxelSelectionTarget();
         if (target is null || target.Id != sceneObject.Id)
         {
-            SetStatus("当前选择不属于此对象，请重新选择");
+            SetStatus(UiText.Get("当前选择不属于此对象，请重新选择"));
             return;
         }
 
@@ -631,7 +631,7 @@ internal sealed partial class ImGuiEditorWindow
                 _voxelSelectionKeepMaterial ? value.MaterialSlot : (ushort)0, flags)));
         }
 
-        CommitVoxelSelectionChanges(target, "框选换色", changes);
+        CommitVoxelSelectionChanges(target, UiText.Get("框选换色"), changes);
     }
 
     /// <summary>删除选中的体素</summary>
@@ -639,7 +639,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = GetVoxelSelectionTarget();
         if (target is null || _voxelSelectionCells.Length == 0) return;
-        if (!CommitVoxelSelectionChanges(target, "删除选中体素",
+        if (!CommitVoxelSelectionChanges(target, UiText.Get("删除选中体素"),
                 _voxelSelectionCells.Select(cell => (cell, default(VoxelValue))))) return;
         _voxelSelectionCells = [];
         _voxelSelectionSignature = string.Empty;
@@ -675,14 +675,14 @@ internal sealed partial class ImGuiEditorWindow
         var target = GetVoxelSelectionTarget();
         if (target is null || target.Id != sceneObject.Id)
         {
-            SetStatus("当前选择不属于此对象，请重新选择");
+            SetStatus(UiText.Get("当前选择不属于此对象，请重新选择"));
             return;
         }
 
         var delta = new VoxelCoord64(_voxelSelectionMoveX, _voxelSelectionMoveY, _voxelSelectionMoveZ);
         if (delta == VoxelCoord64.Zero)
         {
-            SetStatus("位移为 0，没有需要移动的体素");
+            SetStatus(UiText.Get("位移为 0，没有需要移动的体素"));
             return;
         }
 
@@ -691,14 +691,14 @@ internal sealed partial class ImGuiEditorWindow
         var values = ReadSelectedValues(world, origin);
         if (values.Count == 0)
         {
-            SetStatus("选中体素已不存在，请重新选择");
+            SetStatus(UiText.Get("选中体素已不存在，请重新选择"));
             return;
         }
 
         var changes = new Dictionary<VoxelCoord64, VoxelValue>(values.Count * 2);
         foreach (var cell in values.Keys) changes[cell] = default;
         foreach (var pair in values) changes[pair.Key + delta] = pair.Value;
-        if (!CommitVoxelSelectionChanges(target, "移动选中体素",
+        if (!CommitVoxelSelectionChanges(target, UiText.Get("移动选中体素"),
                 changes.Select(pair => (pair.Key, pair.Value)))) return;
         // 局部坐标与世界坐标的平移量相同，范围框跟着选中的体素一起走
         _voxelSelectionCells = _voxelSelectionCells.Select(cell => cell + delta).ToArray();
@@ -743,7 +743,7 @@ internal sealed partial class ImGuiEditorWindow
         var target = GetVoxelSelectionTarget();
         if (target is null || target.Id != sceneObject.Id)
         {
-            SetStatus("当前选择不属于此对象，请重新选择");
+            SetStatus(UiText.Get("当前选择不属于此对象，请重新选择"));
             return;
         }
 
@@ -751,7 +751,7 @@ internal sealed partial class ImGuiEditorWindow
         var values = ReadSelectedValues(world, GetVoxelSelectionOrigin(target, ReadVoxelSelectionData(target)));
         if (values.Count == 0)
         {
-            SetStatus("选中体素已不存在，请重新选择");
+            SetStatus(UiText.Get("选中体素已不存在，请重新选择"));
             return;
         }
 
@@ -771,7 +771,7 @@ internal sealed partial class ImGuiEditorWindow
             destinations.Add(destination);
         }
 
-        if (!CommitVoxelSelectionChanges(target, "旋转选中体素",
+        if (!CommitVoxelSelectionChanges(target, UiText.Get("旋转选中体素"),
                 changes.Select(pair => (pair.Key, pair.Value)))) return;
         _voxelSelectionCells = destinations.Distinct().ToArray();
         SyncVoxelSelectionRangeToCells(target);
@@ -829,14 +829,14 @@ internal sealed partial class ImGuiEditorWindow
         var target = GetVoxelSelectionTarget();
         if (target is null || target.Id != sceneObject.Id)
         {
-            SetStatus("当前选择不属于此对象，请重新选择");
+            SetStatus(UiText.Get("当前选择不属于此对象，请重新选择"));
             return;
         }
 
         var factor = Math.Clamp(_voxelSelectionScale, .05F, 8F);
         if (MathF.Abs(factor - 1F) < .001F)
         {
-            SetStatus("倍率为 1，没有变化");
+            SetStatus(UiText.Get("倍率为 1，没有变化"));
             return;
         }
 
@@ -844,7 +844,7 @@ internal sealed partial class ImGuiEditorWindow
         var values = ReadSelectedValues(world, GetVoxelSelectionOrigin(target, ReadVoxelSelectionData(target)));
         if (values.Count == 0)
         {
-            SetStatus("选中体素已不存在，请重新选择");
+            SetStatus(UiText.Get("选中体素已不存在，请重新选择"));
             return;
         }
 
@@ -857,7 +857,7 @@ internal sealed partial class ImGuiEditorWindow
         var newSizeZ = Math.Max(1, (int)Math.Round(sizeZ * (double)factor));
         if ((long)newSizeX * newSizeY * newSizeZ > VoxelSelectionMaxVolume)
         {
-            SetStatus("缩放结果超过单次处理上限，请降低倍率");
+            SetStatus(UiText.Get("缩放结果超过单次处理上限，请降低倍率"));
             return;
         }
 
@@ -887,11 +887,11 @@ internal sealed partial class ImGuiEditorWindow
 
         if (destinations.Count == 0)
         {
-            SetStatus("缩放后没有留下体素，请换一个倍率");
+            SetStatus(UiText.Get("缩放后没有留下体素，请换一个倍率"));
             return;
         }
 
-        if (!CommitVoxelSelectionChanges(target, "缩放选中体素", changes)) return;
+        if (!CommitVoxelSelectionChanges(target, UiText.Get("缩放选中体素"), changes)) return;
         _voxelSelectionCells = destinations.ToArray();
         SyncVoxelSelectionRangeToCells(target);
     }
@@ -1022,9 +1022,9 @@ internal sealed partial class ImGuiEditorWindow
         if (SceneProjection.Project(center, origin, size, camera, out var labelScreen, out _))
         {
             var label = editing
-                ? $"框选范围 {data.SizeX}×{data.SizeY}×{data.SizeZ}（调整中）"
-                : $"框选范围 {data.SizeX}×{data.SizeY}×{data.SizeZ}";
-            if (selectedCount > 0) label += $" · 已选 {selectedCount:N0} 格";
+                ? UiText.Format($"框选范围 {data.SizeX}×{data.SizeY}×{data.SizeZ}（调整中）")
+                : UiText.Format($"框选范围 {data.SizeX}×{data.SizeY}×{data.SizeZ}");
+            if (selectedCount > 0) label += UiText.Format($" · 已选 {selectedCount:N0} 格");
             drawList.AddText(labelScreen + new Vector2(10F, 14F), AlphaColor(color, .95F), label);
         }
     }

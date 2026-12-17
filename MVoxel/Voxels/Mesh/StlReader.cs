@@ -26,7 +26,7 @@ internal static class StlReader
     internal static MeshData Parse(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < 84)
-            throw new InvalidDataException("STL 文件过小");
+            throw new InvalidDataException(UiText.Get("STL 文件过小"));
 
         // 二进制 STL：80 字节头 + uint32 面数，总长必须严格等于 84 + 50*面数；
         // 满足即判二进制，否则尝试 ASCII
@@ -53,7 +53,7 @@ internal static class StlReader
                     var value = BinaryPrimitives.ReadSingleLittleEndian(
                         bytes[(offset + 12 + vertex * 12 + component * 4)..]);
                     if (!float.IsFinite(value))
-                        throw new InvalidDataException("STL 顶点包含 NaN 或无穷坐标");
+                        throw new InvalidDataException(UiText.Get("STL 顶点包含 NaN 或无穷坐标"));
                     positions[facet * 9 + vertex * 3 + component] = value;
                 }
             }
@@ -85,7 +85,7 @@ internal static class StlReader
                     break;
                 case "endfacet":
                     if (facetVertices.Count != 9)
-                        throw new InvalidDataException("ASCII STL 面顶点数量不是 3 个");
+                        throw new InvalidDataException(UiText.Get("ASCII STL 面顶点数量不是 3 个"));
                     foreach (var value in facetVertices)
                         positions.Add(value);
                     var start = positions.Count / 3 - 3;
@@ -105,7 +105,7 @@ internal static class StlReader
     private static float ParseFloat(string text)
     {
         if (!float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !float.IsFinite(value))
-            throw new InvalidDataException($"STL 顶点坐标非法：{text}");
+            throw new InvalidDataException(UiText.Format($"STL 顶点坐标非法：{text}"));
         return value;
     }
 }

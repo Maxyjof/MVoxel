@@ -16,6 +16,7 @@
         <PackageReference Include="MoonSharp" />
         <PackageReference Include="Jint" />
         <Content Include="Editor\Guide\Docs\**\*.md" CopyToOutputDirectory="PreserveNewest" />
+        <EmbeddedResource Include="Core\English.json" LogicalName="MVoxel.English.json" />
         <Content Include="Editor\Guide\Images\*.png" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="Editor\Icons\*.png" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="Editor\Brand\*.png" CopyToOutputDirectory="PreserveNewest" />

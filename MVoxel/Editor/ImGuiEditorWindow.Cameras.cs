@@ -112,9 +112,9 @@ internal sealed partial class ImGuiEditorWindow
         var cameras = GetRenderCameraObjects();
         var selectedCamera = GetActiveRenderCameraObject();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("渲染相机");
+        ImGui.TextUnformatted(UiText.Get("渲染相机"));
         ImGui.SameLine();
-        var currentName = selectedCamera?.Name ?? "场景视角（跟随场景）";
+        var currentName = selectedCamera?.Name ?? UiText.Get("场景视角（跟随场景）");
         // 按当前相机名的文本宽度取自然宽度，让工具栏左对齐排布，不拉伸占满整行
         ImGui.SetNextItemWidth(Math.Clamp(ImGui.CalcTextSize(currentName).X + 46F, 150F, 320F));
         if (!ImGui.BeginCombo("##RenderCameraSelector", currentName))
@@ -124,7 +124,7 @@ internal sealed partial class ImGuiEditorWindow
 
         if (cameras.Count == 0)
         {
-            ImGui.TextDisabled("场景视角（跟随场景）");
+            ImGui.TextDisabled(UiText.Get("场景视角（跟随场景）"));
             ImGui.EndCombo();
             return;
         }

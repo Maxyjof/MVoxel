@@ -24,8 +24,8 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private void ShowMeshImportDialog()
     {
-        var path = NativeDialogs.PickFile("选择网格模型",
-            "网格模型\0*.obj;*.stl;*.glb;*.gltf\0全部文件\0*.*\0\0");
+        var path = NativeDialogs.PickFile(UiText.Get("选择网格模型"),
+            UiText.Get("网格模型\0*.obj;*.stl;*.glb;*.gltf\0全部文件\0*.*\0\0"));
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
@@ -35,7 +35,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             var mesh = MeshImport.ReadMesh(path);
             _meshImportPath = path;
-            _meshImportSummary = $"{Path.GetFileName(path)}：顶点 {mesh.VertexCount:N0}，三角形 {mesh.TriangleCount:N0}";
+            _meshImportSummary = UiText.Format($"{Path.GetFileName(path)}：顶点 {mesh.VertexCount:N0}，三角形 {mesh.TriangleCount:N0}");
             if (mesh.SuggestedColor is { } suggested)
             {
                 _meshImportColor = new Vector3(suggested.R / 255F, suggested.G / 255F, suggested.B / 255F);
@@ -45,7 +45,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
         {
-            SetStatus($"读取网格失败：{exception.Message}");
+            SetStatus(UiText.Format($"读取网格失败：{exception.Message}"));
         }
     }
 
@@ -59,7 +59,7 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
-        if (!ImGui.Begin("导入网格模型", ref _meshImportOpen, ImGuiWindowFlags.AlwaysAutoResize))
+        if (!ImGui.Begin(UiText.Get("导入网格模型"), ref _meshImportOpen, ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.End();
             _meshImportOpen = false;
@@ -67,13 +67,13 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.TextDisabled(_meshImportSummary);
-        ImGui.SliderInt("分辨率（最长轴体素数）", ref _meshImportResolution, 4, 256, "%d", ImGuiSliderFlags.Logarithmic);
-        ImGui.Checkbox("实体填充", ref _meshImportFill);
-        ImGui.ColorEdit3("体素颜色", ref _meshImportColor);
+        ImGui.SliderInt(UiText.Get("分辨率（最长轴体素数）"), ref _meshImportResolution, 4, 256, "%d", ImGuiSliderFlags.Logarithmic);
+        ImGui.Checkbox(UiText.Get("实体填充"), ref _meshImportFill);
+        ImGui.ColorEdit3(UiText.Get("体素颜色"), ref _meshImportColor);
         ImGui.Separator();
-        var import = ImGui.Button("导入") && _project is not null;
+        var import = ImGui.Button(UiText.Get("导入")) && _project is not null;
         ImGui.SameLine();
-        if (ImGui.Button("取消"))
+        if (ImGui.Button(UiText.Get("取消")))
         {
             _meshImportOpen = false;
         }
@@ -102,7 +102,7 @@ internal sealed partial class ImGuiEditorWindow
                 (byte)Math.Clamp((int)MathF.Round(_meshImportColor.X * 255F), 0, 255),
                 (byte)Math.Clamp((int)MathF.Round(_meshImportColor.Y * 255F), 0, 255),
                 (byte)Math.Clamp((int)MathF.Round(_meshImportColor.Z * 255F), 0, 255));
-            SetStatus("正在体素化网格…");
+            SetStatus(UiText.Get("正在体素化网格…"));
             var world = MeshImport.Import(path, color, _meshImportResolution, _meshImportFill);
             var worldsDirectory = Path.Combine(project.AssetsPath, "Worlds");
             Directory.CreateDirectory(worldsDirectory);
@@ -112,11 +112,11 @@ internal sealed partial class ImGuiEditorWindow
             LargeWorldFormat.Write(worldPath, world);
             AssetMetaStore.EnsureMeta(worldPath);
             OpenWorldAsset("Worlds/" + fileName);
-            SetStatus($"已导入网格：{world.OccupiedVoxelCount:N0} 体素");
+            SetStatus(UiText.Format($"已导入网格：{world.OccupiedVoxelCount:N0} 体素"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
         {
-            SetStatus($"导入网格失败：{exception.Message}");
+            SetStatus(UiText.Format($"导入网格失败：{exception.Message}"));
         }
     }
 }

@@ -22,12 +22,12 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>落格统计、平面与层值</returns>
     private object SimulateVoxelStroke(JsonElement arguments) => RunOnUi(() =>
     {
-        if (_sceneDocument is null) throw new InvalidOperationException("请先打开项目");
+        if (_sceneDocument is null) throw new InvalidOperationException(UiText.Get("请先打开项目"));
         var points = ReadStrokePoints(arguments);
-        if (points.Count == 0) throw new ArgumentException("points 至少需要一个 [x, y] 屏幕点");
+        if (points.Count == 0) throw new ArgumentException(UiText.Get("points 至少需要一个 [x, y] 屏幕点"));
         var toolText = (ReadString(arguments, "tool") ?? "draw").Trim().ToLowerInvariant();
         if (toolText is not ("draw" or "erase" or "recolor" or "box"))
-            throw new ArgumentException("tool 只能是 draw、erase、recolor 或 box");
+            throw new ArgumentException(UiText.Get("tool 只能是 draw、erase、recolor 或 box"));
         var shift = ReadBoolean(arguments, "shift") ?? false;
         var commit = ReadBoolean(arguments, "commit") ?? false;
         // hold 用于验收：提交后保持笔划冻结状态，便于截图确认区域缓冲是否显示新方块
@@ -37,7 +37,7 @@ internal sealed partial class ImGuiEditorWindow
         var origin = _lastVoxelViewportOrigin;
         var size = _lastVoxelViewportSize;
         if (size.X <= 1F || size.Y <= 1F)
-            throw new InvalidOperationException("场景视口还没有尺寸，请先让编辑器渲染过至少一帧");
+            throw new InvalidOperationException(UiText.Get("场景视口还没有尺寸，请先让编辑器渲染过至少一帧"));
 
         var target = _voxelEditTargetId is { } current
             ? _sceneDocument.Objects.FirstOrDefault(item => item.Id == current)
@@ -46,7 +46,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!string.IsNullOrWhiteSpace(targetText)) target = FindSceneObject(_sceneDocument, targetText);
         if (target is null || !target.Components.Any(component =>
                 SceneComponentTypes.IsVoxelModel(component) && component.Enabled))
-            throw new InvalidOperationException("请先在带模型组件的对象上进入绘制模式，或用 target 指定对象");
+            throw new InvalidOperationException(UiText.Get("请先在带模型组件的对象上进入绘制模式，或用 target 指定对象"));
 
         //Shift 在画笔与橡皮擦之间互换，和界面上的左右手规则一致
         var erase = toolText switch
@@ -103,10 +103,10 @@ internal sealed partial class ImGuiEditorWindow
             {
                 CommitCells(toolText switch
                 {
-                    "erase" => "擦除体素",
-                    "recolor" => "换色体素",
-                    "box" => "填充长方体",
-                    _ => erase ? "擦除体素" : "绘制体素",
+                    "erase" => UiText.Get("擦除体素"),
+                    "recolor" => UiText.Get("换色体素"),
+                    "box" => UiText.Get("填充长方体"),
+                    _ => erase ? UiText.Get("擦除体素") : UiText.Get("绘制体素"),
                 }, cells.ToArray(), CurrentBrushValue(erase), target.Id);
                 if (hold)
                 {
@@ -201,7 +201,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 var hit = PickVoxel(points[index], origin, size, camera);
                 if (!TryBeginStrokePlane(hit, points[index], origin, size, camera, out cell))
-                    throw new InvalidOperationException("射线无法建立绘制平面，请把点放在视口内");
+                    throw new InvalidOperationException(UiText.Get("射线无法建立绘制平面，请把点放在视口内"));
                 planeActive = true;
                 planeNormal = _strokePlaneNormal;
                 planeCell = _strokePlaneCell;

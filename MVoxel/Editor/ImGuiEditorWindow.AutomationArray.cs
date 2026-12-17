@@ -84,13 +84,13 @@ internal sealed partial class ImGuiEditorWindow
             var item = FindSceneObject(token, null) ??
                        scene.Objects.FirstOrDefault(candidate =>
                            string.Equals(candidate.Name, token, StringComparison.OrdinalIgnoreCase)) ??
-                       throw new InvalidOperationException($"找不到对象：{token}");
+                       throw new InvalidOperationException(UiText.Format($"找不到对象：{token}"));
             if (roots.Any(existing => existing.Id == item.Id)) continue;
             if (item.Locked) continue;
             roots.Add(item);
         }
 
-        if (roots.Count == 0) throw new InvalidOperationException("指定对象全部被锁定，没有可阵列的内容");
+        if (roots.Count == 0) throw new InvalidOperationException(UiText.Get("指定对象全部被锁定，没有可阵列的内容"));
         var ids = roots.Select(item => item.Id).ToHashSet();
         var byId = scene.Objects.ToDictionary(item => item.Id);
         return roots.Where(item => !HasSelectedAncestor(item, ids, byId)).ToList();
@@ -136,14 +136,14 @@ internal sealed partial class ImGuiEditorWindow
         "rectangular" or "rect" or "矩形" => SceneArrayMode.Rectangular,
         "ring" or "circle" or "环形" => SceneArrayMode.Ring,
         "mirror" or "镜像" => SceneArrayMode.Mirror,
-        _ => throw new ArgumentException($"未知阵列方式：{text}，可用 Rectangular/Ring/Mirror"),
+        _ => throw new ArgumentException(UiText.Format($"未知阵列方式：{text}，可用 Rectangular/Ring/Mirror")),
     };
 
     private static SceneArraySpacing ParseArraySpacing(string text) => text.Trim().ToLowerInvariant() switch
     {
         "cells" or "格数" => SceneArraySpacing.Cells,
         "boundingbox" or "bounds" or "包围盒" => SceneArraySpacing.BoundingBox,
-        _ => throw new ArgumentException($"未知间距口径：{text}，可用 Cells/BoundingBox"),
+        _ => throw new ArgumentException(UiText.Format($"未知间距口径：{text}，可用 Cells/BoundingBox")),
     };
 
     private static object DescribeArraySettings(SceneArraySettings data) => new

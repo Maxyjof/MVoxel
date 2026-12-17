@@ -316,7 +316,7 @@ public static class PrefabSystem
             }
         }
 
-        return newRoot ?? throw new InvalidDataException("预制体资产缺少根对象");
+        return newRoot ?? throw new InvalidDataException(UiText.Get("预制体资产缺少根对象"));
     }
 
     /// <summary>
@@ -399,7 +399,7 @@ public static class PrefabSystem
         ArgumentNullException.ThrowIfNull(baseAsset);
         if (instanceRoot.Prefab is null)
         {
-            throw new InvalidOperationException("只有预制体实例可以转换为变体");
+            throw new InvalidOperationException(UiText.Get("只有预制体实例可以转换为变体"));
         }
 
         var variant = ApplyInstanceToAsset(document, instanceRoot, name);
@@ -519,7 +519,7 @@ public static class PrefabSystem
             var identity = System.Security.Cryptography.SHA256.HashData(
                 System.Text.Encoding.UTF8.GetBytes($"mvoxel-variant:{variant.PrefabId}:{baseObject.Id}"));
             clone.Id = new StableId(new Guid(identity.AsSpan(0, 16)));
-            if (!existingVariantIds.Add(clone.Id)) throw new InvalidDataException("变体继承对象的身份冲突");
+            if (!existingVariantIds.Add(clone.Id)) throw new InvalidDataException(UiText.Get("变体继承对象的身份冲突"));
             clone.Prefab = null;
             clone.ParentId = baseObject.ParentId is { } parent && sourceToVariant.TryGetValue(parent, out var mappedParent)
                 ? mappedParent : rootId;

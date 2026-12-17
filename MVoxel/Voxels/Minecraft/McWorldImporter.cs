@@ -69,7 +69,7 @@ public static class McWorldImporter
         var widthZ = maxChunkZ - minChunkZ + 1;
         if (widthX * widthZ > MaximumSelectionChunks)
         {
-            throw new InvalidDataException($"选中区块数 {widthX * widthZ} 超出单次导入上限 {MaximumSelectionChunks}");
+            throw new InvalidDataException(UiText.Format($"选中区块数 {widthX * widthZ} 超出单次导入上限 {MaximumSelectionChunks}"));
         }
 
         var originX = minChunkX << 4;
@@ -115,7 +115,7 @@ public static class McWorldImporter
                     var done = Interlocked.Increment(ref processed);
                     if (done % 64 == 1)
                     {
-                        progress?.Invoke($"已解析 {done}/{chunkCoords.Count} 区块");
+                        progress?.Invoke(UiText.Format($"已解析 {done}/{chunkCoords.Count} 区块"));
                     }
                 }
 
@@ -134,7 +134,7 @@ public static class McWorldImporter
         cancellationToken.ThrowIfCancellationRequested();
         var layers = SplitTrees(full, groupResults, groupByKey, cancellationToken);
         timings.Add(new McPhaseTiming("树分层拆分", phaseWatch.Elapsed.TotalMilliseconds));
-        progress?.Invoke($"已拆出 {layers.Count} 个树分层");
+        progress?.Invoke(UiText.Format($"已拆出 {layers.Count} 个树分层"));
         return new McImportResult(full, layers, timings);
     }
 

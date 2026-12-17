@@ -110,13 +110,13 @@ public static class MinecraftSaveScanner
         ArgumentNullException.ThrowIfNull(dimension);
         if (!Directory.Exists(savePath))
         {
-            throw new FileNotFoundException($"存档目录不存在：{savePath}");
+            throw new FileNotFoundException(UiText.Format($"存档目录不存在：{savePath}"));
         }
 
         var levelPath = Path.Combine(savePath, "level.dat");
         if (!File.Exists(levelPath))
         {
-            throw new FileNotFoundException($"存档缺少 level.dat：{levelPath}");
+            throw new FileNotFoundException(UiText.Format($"存档缺少 level.dat：{levelPath}"));
         }
 
         var levelBytes = File.ReadAllBytes(levelPath);
@@ -127,12 +127,12 @@ public static class MinecraftSaveScanner
         }
         catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException)
         {
-            throw new InvalidDataException($"level.dat 已损坏：{exception.Message}");
+            throw new InvalidDataException(UiText.Format($"level.dat 已损坏：{exception.Message}"));
         }
 
         if (!root.TryGetCompound("Data", out var data))
         {
-            throw new InvalidDataException("level.dat 缺少 Data 节点");
+            throw new InvalidDataException(UiText.Get("level.dat 缺少 Data 节点"));
         }
 
         var levelName = data.GetString("LevelName");
@@ -212,7 +212,7 @@ public static class MinecraftSaveScanner
             }
         }
 
-        throw new ArgumentException($"未知的维度标识：{dimensionId}", nameof(dimensionId));
+        throw new ArgumentException(UiText.Format($"未知的维度标识：{dimensionId}"), nameof(dimensionId));
     }
 
     private static bool HasRegionFiles(string regionDirectory) =>

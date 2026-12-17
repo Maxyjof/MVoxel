@@ -115,7 +115,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         if (!string.IsNullOrEmpty(action))
-            SetStatus($"{action} · {local.OccupiedVoxelCount:N0} 格" + (truncated ? "（已截断）" : string.Empty));
+            SetStatus(UiText.Format($"{action} · {local.OccupiedVoxelCount:N0} 格") + (truncated ? UiText.Get("（已截断）") : string.Empty));
     }
 
     /// <summary>
@@ -182,7 +182,7 @@ internal sealed partial class ImGuiEditorWindow
             ObjectScale = scale,
             Surface = new SceneSurfaceSampler(worlds),
             ResolveSource = source => project is null
-                ? new VoxelSource { Error = "请先打开项目" }
+                ? new VoxelSource { Error = UiText.Get("请先打开项目") }
                 : VoxelSourceLoader.Load(project.AssetsPath, source),
         };
     }
@@ -272,7 +272,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_sceneDocument is null) return;
         if (sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel))
         {
-            SetStatus("对象已经有模型组件，无法再实例化");
+            SetStatus(UiText.Get("对象已经有模型组件，无法再实例化"));
             return;
         }
 
@@ -313,7 +313,7 @@ internal sealed partial class ImGuiEditorWindow
         MarkSceneDocumentDirty();
         RebuildObjectVoxelWorld();
         _pipeline?.ResetAccumulation();
-        SetStatus($"已实例化为体素模型：{world.OccupiedVoxelCount:N0} 格。" +
-                  "现在可以进入绘制模式；按 Ctrl+Z 可以恢复成生成器");
+        SetStatus(UiText.Format($"已实例化为体素模型：{world.OccupiedVoxelCount:N0} 格。") +
+                  UiText.Get("现在可以进入绘制模式；按 Ctrl+Z 可以恢复成生成器"));
     }
 }

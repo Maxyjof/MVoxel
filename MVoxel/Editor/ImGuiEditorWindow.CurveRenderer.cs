@@ -75,8 +75,8 @@ internal sealed partial class ImGuiEditorWindow
         _curvePointObjectId = sceneObject.Id;
         _curvePointIndex = 0;
         MarkComponentEditingOwner(sceneObject.Id);
-        RebuildGeneratedVoxels(sceneObject, component, "新建曲线");
-        SetStatus("已添加曲线渲染器：拖动控制点、切线手柄，或直接修改检查器参数来调整曲线");
+        RebuildGeneratedVoxels(sceneObject, component, UiText.Get("新建曲线"));
+        SetStatus(UiText.Get("已添加曲线渲染器：拖动控制点、切线手柄，或直接修改检查器参数来调整曲线"));
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawCurveEditingToggle(SceneObject sceneObject, ComponentRecord component, CurveEditState state)
     {
         var editing = state.Data.Editing && _selectedSceneObjectId == sceneObject.Id;
-        if (ImGui.Button(editing ? "退出曲线编辑" : "进入曲线编辑", new Vector2(-1F, 0F)))
+        if (ImGui.Button(editing ? UiText.Get("退出曲线编辑") : UiText.Get("进入曲线编辑"), new Vector2(-1F, 0F)))
         {
             state.Data = state.Data with { Editing = !editing };
             SceneComponentTypes.WriteCurveRenderer(component, state.Data);
@@ -127,11 +127,11 @@ internal sealed partial class ImGuiEditorWindow
                 if (_curvePointIndex < 0 && state.Points.Count > 0) _curvePointIndex = 0;
             }
 
-            SetStatus(editing ? "已退出曲线编辑" : "已进入曲线编辑：拖动控制点改位置，拖动前后切线改角度，拖动朝向手柄改截面旋转");
+            SetStatus(editing ? UiText.Get("已退出曲线编辑") : UiText.Get("已进入曲线编辑：拖动控制点改位置，拖动前后切线改角度，拖动朝向手柄改截面旋转"));
         }
 
         // 说明文字按可见宽度分行，避免把检查器撑出横向滚动条
-        DrawInspectorHint("生成的体素保存在场景文件中，不进入绘制模式，只能通过编辑曲线间接修改。");
+        DrawInspectorHint(UiText.Get("生成的体素保存在场景文件中，不进入绘制模式，只能通过编辑曲线间接修改。"));
     }
 
     /// <summary>
@@ -140,7 +140,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="state">编辑缓冲</param>
     private void DrawCurveShapeSection(CurveEditState state)
     {
-        BeginInspectorField("闭合曲线", "首尾相连形成环形曲线，闭合后所有控制点都有前后两段相邻曲线。");
+        BeginInspectorField(UiText.Get("闭合曲线"), UiText.Get("首尾相连形成环形曲线，闭合后所有控制点都有前后两段相邻曲线。"));
         var closed = state.Data.Closed;
         if (ImGui.Checkbox("##CurveClosed", ref closed))
         {
@@ -149,10 +149,10 @@ internal sealed partial class ImGuiEditorWindow
             state.GeometryChanged = true;
         }
 
-        BeginInspectorField("插值方式", "贝塞尔用每点的前后切线控制弯曲程度；直线只连接控制点，切线不参与生成。");
+        BeginInspectorField(UiText.Get("插值方式"), UiText.Get("贝塞尔用每点的前后切线控制弯曲程度；直线只连接控制点，切线不参与生成。"));
         var interpolation = (int)state.Data.Interpolation;
         ImGui.SetNextItemWidth(-1F);
-        if (ImGui.Combo("##CurveInterpolation", ref interpolation, "贝塞尔曲线\0直线\0"))
+        if (ImGui.Combo("##CurveInterpolation", ref interpolation, UiText.Get("贝塞尔曲线\0直线\0")))
         {
             state.Data = state.Data with { Interpolation = (CurveInterpolation)interpolation };
             state.GeometryChanged = true;
@@ -164,17 +164,17 @@ internal sealed partial class ImGuiEditorWindow
         var linear = state.Data.Interpolation == CurveInterpolation.Linear;
         if (!linear)
         {
-            if (ImGui.Button("自动平滑切线", new Vector2(halfWidth, 0F)))
+            if (ImGui.Button(UiText.Get("自动平滑切线"), new Vector2(halfWidth, 0F)))
             {
                 CurveSpline.RecomputeAutoTangents(state.Points, state.Data.Closed);
                 state.GeometryChanged = true;
-                SetStatus("已按相邻控制点重算自动切线，手动调整过的点不会被覆盖");
+                SetStatus(UiText.Get("已按相邻控制点重算自动切线，手动调整过的点不会被覆盖"));
             }
 
             ImGui.SameLine();
         }
 
-        if (ImGui.Button("反转方向", new Vector2(linear ? -1F : halfWidth, 0F)))
+        if (ImGui.Button(UiText.Get("反转方向"), new Vector2(linear ? -1F : halfWidth, 0F)))
         {
             state.Points.Reverse();
             for (var index = 0; index < state.Points.Count; index++)
@@ -184,7 +184,7 @@ internal sealed partial class ImGuiEditorWindow
                     TangentOut = state.Points[index].TangentIn,
                 };
             state.GeometryChanged = true;
-            SetStatus("已反转曲线方向");
+            SetStatus(UiText.Get("已反转曲线方向"));
         }
     }
 
@@ -195,7 +195,7 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawCurvePointSection(CurveEditState state)
     {
         ImGui.Separator();
-        ImGui.TextDisabled($"控制点  {state.Points.Count}");
+        ImGui.TextDisabled(UiText.Format($"控制点  {state.Points.Count}"));
         var requestedDelete = -1;
         var requestedInsertAfter = int.MinValue;
         for (var index = 0; index < state.Points.Count; index++)
@@ -203,7 +203,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.PushID($"CurvePointRow{index}");
             var point = state.Points[index];
             var selectedPoint = index == _curvePointIndex;
-            var label = $"点 {index}    ({point.Position.X:0.##}, {point.Position.Y:0.##}, {point.Position.Z:0.##})";
+            var label = UiText.Format($"点 {index}    ({point.Position.X:0.##}, {point.Position.Y:0.##}, {point.Position.Z:0.##})");
             if (ImGui.Selectable(label, selectedPoint))
             {
                 _curvePointIndex = index;
@@ -212,9 +212,9 @@ internal sealed partial class ImGuiEditorWindow
 
             if (ImGui.BeginPopupContextItem("##CurvePointContext"))
             {
-                if (ImGui.MenuItem("在前插入点")) requestedInsertAfter = index - 1;
-                if (ImGui.MenuItem("在后插入点")) requestedInsertAfter = index;
-                if (ImGui.MenuItem("删除此点")) requestedDelete = index;
+                if (ImGui.MenuItem(UiText.Get("在前插入点"))) requestedInsertAfter = index - 1;
+                if (ImGui.MenuItem(UiText.Get("在后插入点"))) requestedInsertAfter = index;
+                if (ImGui.MenuItem(UiText.Get("删除此点"))) requestedDelete = index;
                 ImGui.EndPopup();
             }
 
@@ -225,7 +225,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.Dummy(new Vector2(0F, UiScale.Px(2F)));
         var third = MathF.Max(ImGui.GetFontSize() * 2.5F,
             MathF.Floor((ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X * 2F) / 3F) - 1F);
-        if (ImGui.Button("添加点", new Vector2(third, 0F)))
+        if (ImGui.Button(UiText.Get("添加点"), new Vector2(third, 0F)))
         {
             var position = state.Points.Count == 0
                 ? new Vector3(0F, 2F, 0F)
@@ -234,20 +234,20 @@ internal sealed partial class ImGuiEditorWindow
             CurveSpline.RecomputeAutoTangents(state.Points, state.Data.Closed);
             _curvePointIndex = state.Points.Count - 1;
             state.GeometryChanged = true;
-            SetStatus("已在曲线末尾添加控制点");
+            SetStatus(UiText.Get("已在曲线末尾添加控制点"));
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("在选中点后插入", new Vector2(third, 0F)) && _curvePointIndex >= 0 &&
+        if (ImGui.Button(UiText.Get("在选中点后插入"), new Vector2(third, 0F)) && _curvePointIndex >= 0 &&
             _curvePointIndex < state.Points.Count)
             requestedInsertAfter = _curvePointIndex;
         ImGui.SameLine();
         ImGui.BeginDisabled(_curvePointIndex < 0 || _curvePointIndex >= state.Points.Count);
-        if (ImGui.Button("删除选中点", new Vector2(third, 0F))) requestedDelete = _curvePointIndex;
+        if (ImGui.Button(UiText.Get("删除选中点"), new Vector2(third, 0F))) requestedDelete = _curvePointIndex;
         ImGui.EndDisabled();
         if (requestedDelete >= 0) DeleteCurvePoint(state, requestedDelete);
         else if (requestedInsertAfter != int.MinValue) InsertCurvePoint(state, requestedInsertAfter);
-        if (state.Points.Count == 0) ImGui.TextDisabled("曲线还没有控制点，点“添加点”开始绘制");
+        if (state.Points.Count == 0) ImGui.TextDisabled(UiText.Get("曲线还没有控制点，点“添加点”开始绘制"));
     }
 
     /// <summary>
@@ -260,7 +260,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.Indent(10F);
         var point = state.Points[index];
         var position = point.Position;
-        BeginInspectorField("位置", "相对对象原点的体素坐标，和对象的格变换一起决定曲线在世界里的位置。");
+        BeginInspectorField(UiText.Get("位置"), UiText.Get("相对对象原点的体素坐标，和对象的格变换一起决定曲线在世界里的位置。"));
         if (DrawCurveFloat3("##CurvePointPosition", ref position, .1F, -1_000_000F, 1_000_000F))
         {
             state.Points[index] = point with { Position = position };
@@ -273,8 +273,8 @@ internal sealed partial class ImGuiEditorWindow
         // 所以这里只暴露一个“截面旋转”，避免调了没反应
         var current = state.Data with { Points = state.Points.ToArray() };
         var roll = CurveSpline.RollDegrees(current, index);
-        if (InspectorDragFloatField("截面旋转", ref roll, .5F, -180F, 180F, "%.1f°",
-                "截面绕曲线走向的滚转角，直接决定方块管与十字管的朝向；拖动场景里的旋转手柄改的是同一个角度。"))
+        if (InspectorDragFloatField(UiText.Get("截面旋转"), ref roll, .5F, -180F, 180F, "%.1f°",
+                UiText.Get("截面绕曲线走向的滚转角，直接决定方块管与十字管的朝向；拖动场景里的旋转手柄改的是同一个角度。")))
         {
             state.Points[index] = point with { Rotation = CurveSpline.WithRoll(current, index, roll) };
             point = state.Points[index];
@@ -285,9 +285,9 @@ internal sealed partial class ImGuiEditorWindow
         var linear = state.Data.Interpolation == CurveInterpolation.Linear;
         if (!linear)
         {
-            BeginInspectorField("切线联动", "自动按相邻点推算；对齐保持前后反向；镜像额外保持等长；自由则两侧互不影响。");
+            BeginInspectorField(UiText.Get("切线联动"), UiText.Get("自动按相邻点推算；对齐保持前后反向；镜像额外保持等长；自由则两侧互不影响。"));
             var mode = (int)point.TangentMode;
-            if (ImGui.Combo("##CurvePointTangentMode", ref mode, "自动\0对齐\0镜像\0自由\0"))
+            if (ImGui.Combo("##CurvePointTangentMode", ref mode, UiText.Get("自动\0对齐\0镜像\0自由\0")))
             {
                 point = point with { TangentMode = (CurveTangentMode)mode };
                 if (point.TangentMode == CurveTangentMode.Auto)
@@ -297,14 +297,14 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("拖动切线手柄时，自动模式会切换成自由模式");
+                ImGui.SetTooltip(UiText.Get("拖动切线手柄时，自动模式会切换成自由模式"));
             var linkingMode = point.TangentMode;
             var curve = state.Data with { Points = state.Points.ToArray() };
             CurveSpline.BasisAt(curve, index, out var up, out _);
             var nextDirection = ChordDirection(state.Points, index, true, state.Data.Closed);
             var previousDirection = ChordDirection(state.Points, index, false, state.Data.Closed);
             var width = point.Width;
-            if (InspectorDragFloatField("宽度倍率", "截面按这个倍率缩放，用来做曲线的粗细渐变。", ref width, .01F,
+            if (InspectorDragFloatField(UiText.Get("宽度倍率"), UiText.Get("截面按这个倍率缩放，用来做曲线的粗细渐变。"), ref width, .01F,
                     .05F, 8F, "%.2f×"))
             {
                 state.Points[index] = point with { Width = width };
@@ -316,7 +316,7 @@ internal sealed partial class ImGuiEditorWindow
             var outYaw = 0F;
             var outPitch = 0F;
             CurveSpline.DecomposeTangent(point.TangentOut, nextDirection, up, out outLength, out outYaw, out outPitch);
-            BeginInspectorField("出切线（长/水平/俯仰）", "朝向下一点的贝塞尔手柄，水平角与俯仰角以控制点走向为基准；拖动数值时自动切换到自由切线。");
+            BeginInspectorField(UiText.Get("出切线（长/水平/俯仰）"), UiText.Get("朝向下一点的贝塞尔手柄，水平角与俯仰角以控制点走向为基准；拖动数值时自动切换到自由切线。"));
             if (DrawCurveTangentAngles("##CurveTangentOut", ref outLength, ref outYaw, ref outPitch))
             {
                 var tangent = CurveSpline.ComposeTangent(outLength, outYaw, outPitch, nextDirection, up);
@@ -333,7 +333,7 @@ internal sealed partial class ImGuiEditorWindow
             var inYaw = 0F;
             var inPitch = 0F;
             CurveSpline.DecomposeTangent(point.TangentIn, previousDirection, up, out inLength, out inYaw, out inPitch);
-            BeginInspectorField("入切线（长/水平/俯仰）", "朝向上一点的贝塞尔手柄；长度决定进入该点时的弯曲程度。");
+            BeginInspectorField(UiText.Get("入切线（长/水平/俯仰）"), UiText.Get("朝向上一点的贝塞尔手柄；长度决定进入该点时的弯曲程度。"));
             if (DrawCurveTangentAngles("##CurveTangentIn", ref inLength, ref inYaw, ref inPitch))
             {
                 var tangent = CurveSpline.ComposeTangent(inLength, inYaw, inPitch, previousDirection, up);
@@ -346,7 +346,7 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
 
-        if (ImGui.SmallButton("复制此点到末尾"))
+        if (ImGui.SmallButton(UiText.Get("复制此点到末尾")))
         {
             state.Points.Add(point);
             _curvePointIndex = state.Points.Count - 1;
@@ -354,7 +354,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.SameLine();
-        if (ImGui.SmallButton("删除此点"))
+        if (ImGui.SmallButton(UiText.Get("删除此点")))
         {
             DeleteCurvePoint(state, index);
         }
@@ -372,11 +372,11 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawCurveGenerationSection(SceneObject sceneObject, ComponentRecord component, CurveEditState state)
     {
         ImGui.Separator();
-        ImGui.TextDisabled("生成体素");
-        BeginInspectorField("输出方式", "管体按截面扫掠成连续形状；沿曲线摆放会把体素源等距放在曲线上，适合路灯、围栏与阵列。");
+        ImGui.TextDisabled(UiText.Get("生成体素"));
+        BeginInspectorField(UiText.Get("输出方式"), UiText.Get("管体按截面扫掠成连续形状；沿曲线摆放会把体素源等距放在曲线上，适合路灯、围栏与阵列。"));
         var output = (int)state.Data.Output;
         ImGui.SetNextItemWidth(-1F);
-        if (ImGui.Combo("##CurveOutputMode", ref output, "管体\0沿曲线摆放\0"))
+        if (ImGui.Combo("##CurveOutputMode", ref output, UiText.Get("管体\0沿曲线摆放\0")))
         {
             state.Data = state.Data with { Output = (CurveOutputMode)output };
             state.GeometryChanged = true;
@@ -384,18 +384,18 @@ internal sealed partial class ImGuiEditorWindow
 
         if (state.Data.Output == CurveOutputMode.Tube)
         {
-            BeginInspectorField("截面形状", "方块管与圆管沿曲线铺开，珠链按采样间距排成球珠，十字管适合栏杆和窗棂。");
+            BeginInspectorField(UiText.Get("截面形状"), UiText.Get("方块管与圆管沿曲线铺开，珠链按采样间距排成球珠，十字管适合栏杆和窗棂。"));
             var shape = (int)state.Data.Shape;
             ImGui.SetNextItemWidth(-1F);
-            if (ImGui.Combo("##CurveBrushShape", ref shape, "方块管\0圆管\0珠链\0十字管\0"))
+            if (ImGui.Combo("##CurveBrushShape", ref shape, UiText.Get("方块管\0圆管\0珠链\0十字管\0")))
             {
                 state.Data = state.Data with { Shape = (CurveBrushShape)shape };
                 state.GeometryChanged = true;
             }
 
             var radius = state.Data.Radius;
-            if (InspectorDragFloatField("半径（格）", ref radius, .05F, .1F, 64F, "%.2f",
-                    "截面半径，乘以每个控制点的宽度倍率得到实际粗细。"))
+            if (InspectorDragFloatField(UiText.Get("半径（格）"), ref radius, .05F, .1F, 64F, "%.2f",
+                    UiText.Get("截面半径，乘以每个控制点的宽度倍率得到实际粗细。")))
             {
                 state.Data = state.Data with { Radius = radius };
                 state.GeometryChanged = true;
@@ -405,8 +405,8 @@ internal sealed partial class ImGuiEditorWindow
             if (state.Data.Shape == CurveBrushShape.Beads)
             {
                 var step = state.Data.Step;
-                if (InspectorDragFloatField("采样间距（格）", ref step, .02F, .1F, 8F, "%.2f",
-                        "珠链沿曲线排布球珠的间距；调大可以做出断续的点线效果。"))
+                if (InspectorDragFloatField(UiText.Get("采样间距（格）"), ref step, .02F, .1F, 8F, "%.2f",
+                        UiText.Get("珠链沿曲线排布球珠的间距；调大可以做出断续的点线效果。")))
                 {
                     state.Data = state.Data with { Step = step };
                     state.GeometryChanged = true;
@@ -417,7 +417,7 @@ internal sealed partial class ImGuiEditorWindow
             if (state.Data.Interpolation != CurveInterpolation.Linear)
             {
                 var resolution = state.Data.Resolution;
-                if (InspectorSliderIntField("曲线细分", "每段曲线的折线采样数；转弯越急越需要更高的细分。", ref resolution,
+                if (InspectorSliderIntField(UiText.Get("曲线细分"), UiText.Get("每段曲线的折线采样数；转弯越急越需要更高的细分。"), ref resolution,
                         CurveRendererComponentData.MinimumResolution, CurveRendererComponentData.MaximumResolution))
                 {
                     state.Data = state.Data with { Resolution = resolution };
@@ -425,11 +425,11 @@ internal sealed partial class ImGuiEditorWindow
                 }
             }
 
-            BeginInspectorField("体素颜色", "生成体素统一使用的颜色；透明度小于 255 会自动加半透明标记。");
+            BeginInspectorField(UiText.Get("体素颜色"), UiText.Get("生成体素统一使用的颜色；透明度小于 255 会自动加半透明标记。"));
             var color = new Vector4(state.Data.ColorR / 255F, state.Data.ColorG / 255F,
                 state.Data.ColorB / 255F, state.Data.ColorA / 255F);
             var pickerWidth = MathF.Max(ImGui.GetFontSize() * 4F, ImGui.GetContentRegionAvail().X -
-                ImGui.CalcTextSize("取笔刷色").X - ImGui.GetStyle().FramePadding.X * 2F -
+                ImGui.CalcTextSize(UiText.Get("取笔刷色")).X - ImGui.GetStyle().FramePadding.X * 2F -
                 ImGui.GetStyle().ItemSpacing.X);
             ImGui.SetNextItemWidth(pickerWidth);
             if (ImGui.ColorEdit4("##CurveColor", ref color, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.AlphaBar))
@@ -442,7 +442,7 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             ImGui.SameLine();
-            if (ImGui.SmallButton("取笔刷色"))
+            if (ImGui.SmallButton(UiText.Get("取笔刷色")))
             {
                 var brush = _sampledBrushColor ?? _palette[Math.Clamp(_paletteIndex, 0, VoxelPalette.EntryCount - 1)];
                 state.Data = state.Data with { ColorR = brush.R, ColorG = brush.G, ColorB = brush.B, ColorA = brush.A };
@@ -450,15 +450,15 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             var emissive = state.Data.Emissive;
-            if (ImGui.Checkbox("自发光", ref emissive))
+            if (ImGui.Checkbox(UiText.Get("自发光"), ref emissive))
             {
                 state.Data = state.Data with { Emissive = emissive };
                 state.GeometryChanged = true;
             }
 
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("给生成体素加自发光标记");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("给生成体素加自发光标记"));
             var materialSlot = (int)state.Data.MaterialSlot;
-            if (InspectorDragIntField("材质槽", "生成体素使用的本地材质槽；0 表示使用全局材质。", ref materialSlot, .2F, 0,
+            if (InspectorDragIntField(UiText.Get("材质槽"), UiText.Get("生成体素使用的本地材质槽；0 表示使用全局材质。"), ref materialSlot, .2F, 0,
                     ushort.MaxValue))
             {
                 state.Data = state.Data with { MaterialSlot = (ushort)Math.Clamp(materialSlot, 0, ushort.MaxValue) };
@@ -470,7 +470,7 @@ internal sealed partial class ImGuiEditorWindow
             DrawCurveScatterSection(state);
         }
 
-        BeginInspectorField("排序图层", "同一坐标按排序图层、排序顺序和层级顺序决定显示优先级。");
+        BeginInspectorField(UiText.Get("排序图层"), UiText.Get("同一坐标按排序图层、排序顺序和层级顺序决定显示优先级。"));
         var sortingLayer = state.Data.SortingLayer;
         if (_sceneDocument is { } sortingDocument && ImGui.BeginCombo("##CurveSortingLayer", sortingLayer))
         {
@@ -486,7 +486,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.EndCombo();
         }
 
-        BeginInspectorField("排序顺序", "同一排序图层内，数值大的覆盖数值小的体素。");
+        BeginInspectorField(UiText.Get("排序顺序"), UiText.Get("同一排序图层内，数值大的覆盖数值小的体素。"));
         var sortingOrder = state.Data.SortingOrder;
         if (ExpressionInput.Int("##CurveSortingOrder", ref sortingOrder))
         {
@@ -496,33 +496,33 @@ internal sealed partial class ImGuiEditorWindow
 
         var world = _objectVoxels.TryGetWorld(sceneObject.Id, out var objectWorld)
             ? objectWorld.OccupiedVoxelCount : 0;
-        BeginInspectorField("体素数量", "当前曲线生成的体素数量；只读，体素内容不能直接编辑。");
+        BeginInspectorField(UiText.Get("体素数量"), UiText.Get("当前曲线生成的体素数量；只读，体素内容不能直接编辑。"));
         ImGui.TextDisabled($"{world:N0}");
-        BeginInspectorField("数据体积", "场景文件里隐藏负载的大小，坐标差值压缩后通常只有体素数量的几分之一。");
+        BeginInspectorField(UiText.Get("数据体积"), UiText.Get("场景文件里隐藏负载的大小，坐标差值压缩后通常只有体素数量的几分之一。"));
         var payloadLength = SceneComponentTypes.GetGeneratedVoxelPayloadLength(component);
         ImGui.TextDisabled($"{payloadLength / 1024F:0.0} KB");
-        if (world == 0) ImGui.TextDisabled("没有生成体素：检查控制点数量、截面半径或体素源与间距");
+        if (world == 0) ImGui.TextDisabled(UiText.Get("没有生成体素：检查控制点数量、截面半径或体素源与间距"));
         else if (_generatedVoxelTruncated.TryGetValue(sceneObject.Id, out var truncated) && truncated)
             ImGui.TextColored(new Vector4(1F, .65F, .2F, 1F),
-                "生成结果已截断，请检查站点数量和体素数量上限");
+                UiText.Get("生成结果已截断，请检查站点数量和体素数量上限"));
         if (state.Data.Output == CurveOutputMode.Scatter)
         {
             var stations = SceneComponentTypes.LastScatterStations;
             var placed = SceneComponentTypes.LastScatterPlaced;
-            if (stations > 0) ImGui.TextDisabled($"站点 {stations:N0} · 已放置 {placed:N0}");
+            if (stations > 0) ImGui.TextDisabled(UiText.Format($"站点 {stations:N0} · 已放置 {placed:N0}"));
             var scatterMessage = SceneComponentTypes.LastScatterMessage;
             if (!string.IsNullOrWhiteSpace(scatterMessage))
                 ImGui.TextColored(new Vector4(1F, .55F, .45F, 1F), scatterMessage);
         }
         var half = MathF.Max(ImGui.GetFontSize() * 4F,
             MathF.Floor((ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * .5F) - 1F);
-        if (ImGui.Button("重新生成体素", new Vector2(half, 0F)))
+        if (ImGui.Button(UiText.Get("重新生成体素"), new Vector2(half, 0F)))
         {
-            RebuildGeneratedVoxels(sceneObject, component, "重新生成曲线体素");
+            RebuildGeneratedVoxels(sceneObject, component, UiText.Get("重新生成曲线体素"));
         }
 
         ImGui.SameLine();
-        if (ImGui.SmallButton("清空生成的体素"))
+        if (ImGui.SmallButton(UiText.Get("清空生成的体素")))
         {
             var current = SceneComponentTypes.ReadCurveRenderer(component);
             // 写入空负载并保留当前指纹：重新打开场景也是空的，改曲线参数后才重新生成
@@ -532,7 +532,7 @@ internal sealed partial class ImGuiEditorWindow
             RebuildObjectVoxelWorld();
             MarkSceneDocumentDirty();
             _pipeline?.ResetAccumulation();
-            SetStatus("已清空曲线生成的体素；曲线本身保留，修改参数或点“重新生成体素”即可恢复");
+            SetStatus(UiText.Get("已清空曲线生成的体素；曲线本身保留，修改参数或点“重新生成体素”即可恢复"));
         }
     }
 
@@ -545,11 +545,11 @@ internal sealed partial class ImGuiEditorWindow
         var source = state.Data.ScatterSource;
         var sourceLabel = source.Kind switch
         {
-            VoxelSourceKind.ModelAsset => $"模型资产 · {source.DisplayName}",
-            VoxelSourceKind.PrefabAsset => $"预制体 · {source.DisplayName}",
-            _ => "未指定",
+            VoxelSourceKind.ModelAsset => UiText.Format($"模型资产 · {source.DisplayName}"),
+            VoxelSourceKind.PrefabAsset => UiText.Format($"预制体 · {source.DisplayName}"),
+            _ => UiText.Get("未指定"),
         };
-        BeginInspectorField("体素源", "沿曲线摆放的物件来源：项目内的模型资产或预制体，不需要先拆成场景对象。");
+        BeginInspectorField(UiText.Get("体素源"), UiText.Get("沿曲线摆放的物件来源：项目内的模型资产或预制体，不需要先拆成场景对象。"));
         ImGui.SetNextItemWidth(-1F);
         if (ImGui.BeginCombo("##CurveScatterSource", sourceLabel))
         {
@@ -567,10 +567,10 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.EndCombo();
         }
 
-        BeginInspectorField("间距方式", "按固定弧长间距排布，或在起止范围内均分指定数量。");
+        BeginInspectorField(UiText.Get("间距方式"), UiText.Get("按固定弧长间距排布，或在起止范围内均分指定数量。"));
         var spacingMode = (int)state.Data.SpacingMode;
         ImGui.SetNextItemWidth(-1F);
-        if (ImGui.Combo("##ScatterSpacingMode", ref spacingMode, "按间距\0按数量\0"))
+        if (ImGui.Combo("##ScatterSpacingMode", ref spacingMode, UiText.Get("按间距\0按数量\0")))
         {
             state.Data = state.Data with { SpacingMode = (ScatterSpacingMode)spacingMode };
             state.GeometryChanged = true;
@@ -579,7 +579,7 @@ internal sealed partial class ImGuiEditorWindow
         if (state.Data.SpacingMode == ScatterSpacingMode.Distance)
         {
             var spacing = state.Data.Spacing;
-            if (InspectorDragFloatField("间距（格）", "相邻两个物件沿曲线弧长的距离。", ref spacing, .05F, .5F, 256F, "%.2f"))
+            if (InspectorDragFloatField(UiText.Get("间距（格）"), UiText.Get("相邻两个物件沿曲线弧长的距离。"), ref spacing, .05F, .5F, 256F, "%.2f"))
             {
                 state.Data = state.Data with { Spacing = spacing };
                 state.GeometryChanged = true;
@@ -588,40 +588,40 @@ internal sealed partial class ImGuiEditorWindow
         else
         {
             var count = state.Data.ScatterCount;
-            if (InspectorDragIntField("数量", "在起止范围内均分摆放的物件数量。", ref count, 1, 4096))
+            if (InspectorDragIntField(UiText.Get("数量"), UiText.Get("在起止范围内均分摆放的物件数量。"), ref count, 1, 4096))
             {
                 state.Data = state.Data with { ScatterCount = count };
                 state.GeometryChanged = true;
             }
         }
 
-        BeginInspectorField("对齐方式", "跟随切线会连同俯仰一起旋转；只绕竖轴转适合路灯与围栏；固定则保持源朝向。");
+        BeginInspectorField(UiText.Get("对齐方式"), UiText.Get("跟随切线会连同俯仰一起旋转；只绕竖轴转适合路灯与围栏；固定则保持源朝向。"));
         var align = (int)state.Data.Align;
         ImGui.SetNextItemWidth(-1F);
-        if (ImGui.Combo("##ScatterAlign", ref align, "跟随切线\0只绕竖轴\0固定朝向\0"))
+        if (ImGui.Combo("##ScatterAlign", ref align, UiText.Get("跟随切线\0只绕竖轴\0固定朝向\0")))
         {
             state.Data = state.Data with { Align = (ScatterAlign)align };
             state.GeometryChanged = true;
         }
 
-        BeginInspectorField("支点", "中心让物件中心落在曲线上；底部让物件站在曲线上，配合贴地更自然。");
+        BeginInspectorField(UiText.Get("支点"), UiText.Get("中心让物件中心落在曲线上；底部让物件站在曲线上，配合贴地更自然。"));
         var pivot = (int)state.Data.Pivot;
         ImGui.SetNextItemWidth(-1F);
-        if (ImGui.Combo("##ScatterPivot", ref pivot, "包围盒中心\0底部中心\0"))
+        if (ImGui.Combo("##ScatterPivot", ref pivot, UiText.Get("包围盒中心\0底部中心\0")))
         {
             state.Data = state.Data with { Pivot = (ScatterPivot)pivot };
             state.GeometryChanged = true;
         }
 
         var roll = state.Data.RollDegrees;
-        if (InspectorDragFloatField("滚转角", "绕朝向轴旋转的角度，用来对齐朝向细节。", ref roll, .5F, -180F, 180F, "%.1f°"))
+        if (InspectorDragFloatField(UiText.Get("滚转角"), UiText.Get("绕朝向轴旋转的角度，用来对齐朝向细节。"), ref roll, .5F, -180F, 180F, "%.1f°"))
         {
             state.Data = state.Data with { RollDegrees = roll };
             state.GeometryChanged = true;
         }
 
         var startOffset = state.Data.StartOffset;
-        if (InspectorDragFloatField("起点留空", "曲线起点跳过的一段弧长，避免物件贴墙或卡在地面边缘。", ref startOffset, .1F,
+        if (InspectorDragFloatField(UiText.Get("起点留空"), UiText.Get("曲线起点跳过的一段弧长，避免物件贴墙或卡在地面边缘。"), ref startOffset, .1F,
                 0F, 1000F, "%.2f"))
         {
             state.Data = state.Data with { StartOffset = startOffset };
@@ -629,14 +629,14 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var endOffset = state.Data.EndOffset;
-        if (InspectorDragFloatField("终点留空", null, ref endOffset, .1F, 0F, 1000F, "%.2f"))
+        if (InspectorDragFloatField(UiText.Get("终点留空"), null, ref endOffset, .1F, 0F, 1000F, "%.2f"))
         {
             state.Data = state.Data with { EndOffset = endOffset };
             state.GeometryChanged = true;
         }
 
         var jitterDistance = state.Data.JitterDistance;
-        if (InspectorDragFloatField("间距抖动", "每个物件沿切线随机浮动的最长距离，固定种子保证可复现。", ref jitterDistance,
+        if (InspectorDragFloatField(UiText.Get("间距抖动"), UiText.Get("每个物件沿切线随机浮动的最长距离，固定种子保证可复现。"), ref jitterDistance,
                 .05F, 0F, 64F, "%.2f"))
         {
             state.Data = state.Data with { JitterDistance = jitterDistance };
@@ -644,38 +644,38 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var jitterAngle = state.Data.JitterAngle;
-        if (InspectorDragFloatField("角度抖动", "每个物件在朝向上随机偏转的最大角度。", ref jitterAngle, .5F, 0F, 180F, "%.1f°"))
+        if (InspectorDragFloatField(UiText.Get("角度抖动"), UiText.Get("每个物件在朝向上随机偏转的最大角度。"), ref jitterAngle, .5F, 0F, 180F, "%.1f°"))
         {
             state.Data = state.Data with { JitterAngle = jitterAngle };
             state.GeometryChanged = true;
         }
 
         var seed = state.Data.ScatterSeed;
-        if (InspectorDragIntField("随机种子", "固定后抖动结果每次生成完全一致。", ref seed, 0, 65535))
+        if (InspectorDragIntField(UiText.Get("随机种子"), UiText.Get("固定后抖动结果每次生成完全一致。"), ref seed, 0, 65535))
         {
             state.Data = state.Data with { ScatterSeed = seed };
             state.GeometryChanged = true;
         }
 
         var groundSnap = state.Data.GroundSnap;
-        if (ImGui.Checkbox("贴地", ref groundSnap))
+        if (ImGui.Checkbox(UiText.Get("贴地"), ref groundSnap))
         {
             state.Data = state.Data with { GroundSnap = groundSnap };
             state.GeometryChanged = true;
         }
 
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("沿竖直方向向下探测场景体素，把物件放到地面上");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("沿竖直方向向下探测场景体素，把物件放到地面上"));
         if (state.Data.GroundSnap)
         {
             var groundOffset = state.Data.GroundOffset;
-            if (InspectorDragIntField("贴地偏移", "贴地后整体上下偏移的格数。", ref groundOffset, -64, 64))
+            if (InspectorDragIntField(UiText.Get("贴地偏移"), UiText.Get("贴地后整体上下偏移的格数。"), ref groundOffset, -64, 64))
             {
                 state.Data = state.Data with { GroundOffset = groundOffset };
                 state.GeometryChanged = true;
             }
         }
 
-        BeginInspectorField("闭合曲线首尾相连", "闭合且起终点留空均为零时沿整圈均分，避免首尾重复；设置留空时按开放区间摆放。");
+        BeginInspectorField(UiText.Get("闭合曲线首尾相连"), UiText.Get("闭合且起终点留空均为零时沿整圈均分，避免首尾重复；设置留空时按开放区间摆放。"));
         var closedWrap = state.Data.ClosedWrap;
         if (ImGui.Checkbox("##ScatterClosedWrap", ref closedWrap))
         {
@@ -687,7 +687,7 @@ internal sealed partial class ImGuiEditorWindow
         if (state.Data.Interpolation != CurveInterpolation.Linear)
         {
             var resolution = state.Data.Resolution;
-            if (InspectorSliderIntField("曲线细分", "每段曲线的折线采样数；转弯越急越需要更高的细分。", ref resolution,
+            if (InspectorSliderIntField(UiText.Get("曲线细分"), UiText.Get("每段曲线的折线采样数；转弯越急越需要更高的细分。"), ref resolution,
                     CurveRendererComponentData.MinimumResolution, CurveRendererComponentData.MaximumResolution))
             {
                 state.Data = state.Data with { Resolution = resolution };
@@ -739,7 +739,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         state.GeometryChanged = true;
-        SetStatus(state.Points.Count == 0 ? "已删除最后一个控制点，曲线不再生成体素" : "已删除控制点");
+        SetStatus(state.Points.Count == 0 ? UiText.Get("已删除最后一个控制点，曲线不再生成体素") : UiText.Get("已删除控制点"));
     }
 
     /// <summary>
@@ -765,7 +765,7 @@ internal sealed partial class ImGuiEditorWindow
         CurveSpline.RecomputeAutoTangents(state.Points, state.Data.Closed);
         _curvePointIndex = afterIndex + 1;
         state.GeometryChanged = true;
-        SetStatus("已插入控制点");
+        SetStatus(UiText.Get("已插入控制点"));
     }
 
     /// <summary>
@@ -835,7 +835,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.SetNextItemWidth(width);
         changed |= ImGui.DragFloat("##Z", ref value.Z, speed, minimum, maximum);
         ImGui.PopID();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("依次为 X、Y、Z");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("依次为 X、Y、Z"));
         return changed;
     }
 
@@ -863,7 +863,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.SetNextItemWidth(width);
         changed |= ImGui.DragFloat("##Pitch", ref pitch, .5F, -89F, 89F, "%.0f");
         ImGui.PopID();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("依次为长度、水平角（度）、俯仰角（度）");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("依次为长度、水平角（度）、俯仰角（度）"));
         return changed;
     }
 
@@ -898,8 +898,8 @@ internal sealed partial class ImGuiEditorWindow
         var beforeTransform = sceneObject.Transform.Grid;
         sceneObject.Transform.SetGrid(new GridTransform(beforeTransform.Position, newRotation));
         UpdateTransformMarker(sceneObject);
-        RebuildGeneratedVoxels(sceneObject, component, "旋转曲线对象");
-        SetStatus("已旋转曲线对象 90 度，曲线点与切线随之旋转");
+        RebuildGeneratedVoxels(sceneObject, component, UiText.Get("旋转曲线对象"));
+        SetStatus(UiText.Get("已旋转曲线对象 90 度，曲线点与切线随之旋转"));
     }
 
     /// <summary>绕世界轴旋转 90 度使用的四元数</summary>

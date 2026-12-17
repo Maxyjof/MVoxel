@@ -86,7 +86,7 @@ internal sealed partial class ImGuiEditorWindow
             var meta = JsonSerializer.Deserialize<ScaleBaseMeta>(File.ReadAllText(metaPath), ScaleMetaJson);
             if (meta is null)
             {
-                ReportScaleBaseCorruption(sceneObject, "元数据内容为空", metaPath);
+                ReportScaleBaseCorruption(sceneObject, UiText.Get("元数据内容为空"), metaPath);
                 return ScaleBaseReadResult.Corrupted;
             }
 
@@ -105,7 +105,7 @@ internal sealed partial class ImGuiEditorWindow
             InvalidOperationException or JsonException or UnauthorizedAccessException or NotSupportedException)
         {
             MVoxelLog.Error($"读取缩放基准失败：对象 {sceneObject.Name}（{sceneObject.Id}），路径 {metaPath}", exception);
-            SetStatus($"读取缩放基准失败：{exception.Message}");
+            SetStatus(UiText.Format($"读取缩放基准失败：{exception.Message}"));
             return ScaleBaseReadResult.Corrupted;
         }
     }
@@ -119,7 +119,7 @@ internal sealed partial class ImGuiEditorWindow
     private void ReportScaleBaseCorruption(SceneObject sceneObject, string reason, string metaPath)
     {
         MVoxelLog.Warn($"缩放基准元数据损坏：对象 {sceneObject.Name}（{sceneObject.Id}），原因：{reason}，路径 {metaPath}");
-        SetStatus($"缩放基准元数据损坏（{reason}），已保留原文件：{metaPath}");
+        SetStatus(UiText.Format($"缩放基准元数据损坏（{reason}），已保留原文件：{metaPath}"));
     }
 
     /// <summary>
@@ -129,11 +129,11 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>原因文本</returns>
     private static string DescribeRotationParseStatus(RotationParseStatus status) => status switch
     {
-        RotationParseStatus.InvalidLength => "旋转元素数量不是 9",
-        RotationParseStatus.InvalidElement => "旋转元素超出 -1 到 1 的范围",
-        RotationParseStatus.InvalidLayout => "旋转矩阵不是每行每列恰有一个非零元素",
-        RotationParseStatus.Mirrored => "旋转矩阵是镜像矩阵，行列式为 -1",
-        _ => "旋转矩阵无效",
+        RotationParseStatus.InvalidLength => UiText.Get("旋转元素数量不是 9"),
+        RotationParseStatus.InvalidElement => UiText.Get("旋转元素超出 -1 到 1 的范围"),
+        RotationParseStatus.InvalidLayout => UiText.Get("旋转矩阵不是每行每列恰有一个非零元素"),
+        RotationParseStatus.Mirrored => UiText.Get("旋转矩阵是镜像矩阵，行列式为 -1"),
+        _ => UiText.Get("旋转矩阵无效"),
     };
 
     /// <summary>
@@ -151,7 +151,7 @@ internal sealed partial class ImGuiEditorWindow
             if (File.Exists(metaPath) && !CanRewriteScaleBaseMeta(sceneObject, metaPath)) return false;
             if (!snapshot.TryGetBounds(out var minimum, out _))
             {
-                SetStatus("模型为空，无法建立缩放基准");
+                SetStatus(UiText.Get("模型为空，无法建立缩放基准"));
                 return false;
             }
 
@@ -166,7 +166,7 @@ internal sealed partial class ImGuiEditorWindow
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
         {
             MVoxelLog.Error($"写入缩放基准失败：{sceneObject.Name}", exception);
-            SetStatus($"写入缩放基准失败：{exception.Message}");
+            SetStatus(UiText.Format($"写入缩放基准失败：{exception.Message}"));
             return false;
         }
     }
@@ -212,7 +212,7 @@ internal sealed partial class ImGuiEditorWindow
             var meta = JsonSerializer.Deserialize<ScaleBaseMeta>(File.ReadAllText(metaPath), ScaleMetaJson);
             if (meta is null)
             {
-                ReportScaleBaseCorruption(sceneObject, "元数据内容为空", metaPath);
+                ReportScaleBaseCorruption(sceneObject, UiText.Get("元数据内容为空"), metaPath);
                 return false;
             }
 
@@ -249,14 +249,14 @@ internal sealed partial class ImGuiEditorWindow
         if (_project is null || _sceneDocument is null) return;
         if (sceneObject.Transform.Mode != TransformMode.Grid)
         {
-            SetStatus("只有体素模型对象支持倍数缩放");
+            SetStatus(UiText.Get("只有体素模型对象支持倍数缩放"));
             return;
         }
 
         var component = sceneObject.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel);
         if (component is null)
         {
-            SetStatus("对象没有体素模型组件");
+            SetStatus(UiText.Get("对象没有体素模型组件"));
             return;
         }
 
@@ -265,14 +265,14 @@ internal sealed partial class ImGuiEditorWindow
             !TryNormalizeAxis(scaleY, out var factorY, notes, "Y") ||
             !TryNormalizeAxis(scaleZ, out var factorZ, notes, "Z"))
         {
-            SetStatus(notes.Count > 0 ? notes[0] : "缩放倍数无效");
+            SetStatus(notes.Count > 0 ? notes[0] : UiText.Get("缩放倍数无效"));
             return;
         }
 
         var world = _objectVoxels.GetOrCreate(sceneObject.Id);
         if (!world.TryGetBounds(out var origin, out _))
         {
-            SetStatus("模型为空，无法缩放");
+            SetStatus(UiText.Get("模型为空，无法缩放"));
             return;
         }
 
@@ -288,7 +288,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!ModelScaleRule.TryResample(source, factorX, factorY, factorZ, origin, out var scaled, out var error,
                 _scaleCancellation.Token))
         {
-            SetStatus($"缩放失败：{error}");
+            SetStatus(UiText.Format($"缩放失败：{error}"));
             return;
         }
 
@@ -300,7 +300,7 @@ internal sealed partial class ImGuiEditorWindow
             if (!ModelRotationRule.TryResample(scaled, RotationFromDegrees(modelRotation), origin, out var oriented,
                     out var rotateError))
             {
-                SetStatus($"缩放失败：{rotateError}");
+                SetStatus(UiText.Format($"缩放失败：{rotateError}"));
                 return;
             }
 
@@ -310,7 +310,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!ReplaceObjectVoxels(sceneObject, scaled, origin,
                 scale: (factorX, factorY, factorZ)))
         {
-            SetStatus("缩放结果无法应用到对象");
+            SetStatus(UiText.Get("缩放结果无法应用到对象"));
             return;
         }
 
@@ -320,7 +320,7 @@ internal sealed partial class ImGuiEditorWindow
             ? $"{factorX:0.###}x"
             : $"{factorX:0.###}×{factorY:0.###}×{factorZ:0.###}";
         var note = notes.Count > 0 ? string.Join("；", notes) + "，" : string.Empty;
-        SetStatus($"{note}已缩放为 {factorText}：{scaled.OccupiedVoxelCount:N0} 体素");
+        SetStatus(UiText.Format($"{note}已缩放为 {factorText}：{scaled.OccupiedVoxelCount:N0} 体素"));
     }
 
     /// <summary>
@@ -350,7 +350,7 @@ internal sealed partial class ImGuiEditorWindow
             if (ModelScaleRule.TryResample(world, x, y, z, anchor, out var scaled, out var error,
                     _scaleCancellation.Token))
                 _objectVoxels.SetWorld(sceneObject.Id, scaled);
-            else SetStatus($"对象缩放失败：{error}");
+            else SetStatus(UiText.Format($"对象缩放失败：{error}"));
         }
 
         MarkSceneDocumentDirty();
@@ -371,11 +371,11 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (ModelScaleRule.TryNormalize(requested, out factor, out var note))
         {
-            if (note.Length > 0) notes.Add($"{axis} 轴{note}");
+            if (note.Length > 0) notes.Add(UiText.Format($"{axis} 轴{note}"));
             return true;
         }
 
-        notes.Add($"{axis} 轴：{note}");
+        notes.Add(UiText.Format($"{axis} 轴：{note}"));
         factor = 1F;
         return false;
     }
@@ -395,7 +395,7 @@ internal sealed partial class ImGuiEditorWindow
             if (readResult == ScaleBaseReadResult.Corrupted) return;
             // 还没缩放过的模型本来就在基准尺寸，不需要提示
             if (IsAtBaseScale(sceneObject)) return;
-            SetStatus("找不到缩放基准，无法恢复到 1x");
+            SetStatus(UiText.Get("找不到缩放基准，无法恢复到 1x"));
             return;
         }
 
@@ -405,13 +405,13 @@ internal sealed partial class ImGuiEditorWindow
             OrientScaleBase(local, recordedRotation, sceneObject.Transform.Grid.Rotation), origin);
         if (!ReplaceObjectVoxels(sceneObject, restored, origin, scale: (1F, 1F, 1F)))
         {
-            SetStatus("恢复结果无法应用到对象");
+            SetStatus(UiText.Get("恢复结果无法应用到对象"));
             return;
         }
 
         MarkSceneDocumentDirty();
         ResetAfterVoxelTransform();
-        SetStatus($"已恢复基准尺寸：{restored.OccupiedVoxelCount:N0} 体素");
+        SetStatus(UiText.Format($"已恢复基准尺寸：{restored.OccupiedVoxelCount:N0} 体素"));
     }
 
     /// <summary>
@@ -441,7 +441,7 @@ internal sealed partial class ImGuiEditorWindow
         var size = ModelScaleRule.IsUniform(data.ScaleX, data.ScaleY, data.ScaleZ)
             ? $"{data.ScaleX:0.###}x"
             : $"{data.ScaleX:0.###}×{data.ScaleY:0.###}×{data.ScaleZ:0.###}";
-        SetStatus($"已在 {size} 尺寸上继续编辑，当前形态成为新的基准");
+        SetStatus(UiText.Format($"已在 {size} 尺寸上继续编辑，当前形态成为新的基准"));
     }
 
     /// <summary>
@@ -517,7 +517,7 @@ internal sealed partial class ImGuiEditorWindow
             origin, out _, _scaleCancellation.Token);
         if (approximate.OccupiedVoxelCount == 0)
         {
-            SetStatus("无法还原缩放基准，缩放已取消");
+            SetStatus(UiText.Get("无法还原缩放基准，缩放已取消"));
             return null;
         }
 
@@ -586,7 +586,7 @@ internal sealed partial class ImGuiEditorWindow
         var previousScale = SceneComponentTypes.ReadVoxelModel(component);
         var changes = world.EnumerateOccupied().ToDictionary(cell => cell.Coordinate, _ => default(VoxelValue));
         foreach (var cell in replacement.EnumerateOccupied()) changes[cell.Coordinate] = cell.Value;
-        _voxelHistory.Execute(new VoxelStrokeCommand("缩放模型", world,
+        _voxelHistory.Execute(new VoxelStrokeCommand(UiText.Get("缩放模型"), world,
             changes.Select(cell => (cell.Key, cell.Value)), ObjectEditCallback(sceneObject.Id, forward =>
             {
                 sceneObject.Transform.SetGrid(forward ? after : before);

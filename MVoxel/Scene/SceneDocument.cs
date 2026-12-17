@@ -511,14 +511,14 @@ public static class SceneValidation
         var errors = new List<string>();
         var duplicates = scene.Objects.GroupBy(item => item.Id).Where(group => group.Count() > 1);
         foreach (var duplicate in duplicates)
-            errors.Add($"对象 ID 重复：{duplicate.Key}");
+            errors.Add(UiText.Format($"对象 ID 重复：{duplicate.Key}"));
 
         var objects = scene.Objects.GroupBy(item => item.Id).ToDictionary(group => group.Key, group => group.First());
         foreach (var sceneObject in scene.Objects)
         {
             if (sceneObject.ParentId is { } parentId && !objects.ContainsKey(parentId))
             {
-                errors.Add($"对象“{sceneObject.Name}”的父对象不存在：{parentId}");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”的父对象不存在：{parentId}"));
                 continue;
             }
 
@@ -528,7 +528,7 @@ public static class SceneValidation
             {
                 if (!visited.Add(current.Id))
                 {
-                    errors.Add($"对象“{sceneObject.Name}”所在层级存在循环");
+                    errors.Add(UiText.Format($"对象“{sceneObject.Name}”所在层级存在循环"));
                     break;
                 }
                 if (!objects.TryGetValue(ancestorId, out current!)) break;
@@ -536,34 +536,34 @@ public static class SceneValidation
 
             if (sceneObject.Components.Count(SceneComponentTypes.IsTransform) != 1 ||
                 !SceneComponentTypes.IsTransform(sceneObject.Components[0]))
-                errors.Add($"对象“{sceneObject.Name}”的变换组件不在首位或数量不正确");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”的变换组件不在首位或数量不正确"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsCamera) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的相机组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的相机组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsLight) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的光照组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的光照组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsProbeVolume) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的自动探针组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的自动探针组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsPostProcessOverride) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的局部后处理覆盖组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的局部后处理覆盖组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsWindField) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的局部风场组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的局部风场组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsWindReceiver) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的风力接收器组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的风力接收器组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsAnimation) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的动画组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的动画组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsVoxelSelection) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的体素框选组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的体素框选组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsCurveRenderer) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的曲线渲染器组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的曲线渲染器组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsTreeGenerator) > 1)
-                errors.Add($"对象“{sceneObject.Name}”包含重复的树生成器组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的树生成器组件"));
             if (sceneObject.Components.Any(component =>
                     SceneComponentTypes.IsCurveRenderer(component) || SceneComponentTypes.IsTreeGenerator(component)) &&
                 sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel))
-                errors.Add($"对象“{sceneObject.Name}”不能同时挂载程序化生成组件与模型组件");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”不能同时挂载程序化生成组件与模型组件"));
             if (sceneObject.Components.Any(SceneComponentTypes.IsCurveRenderer) &&
                 sceneObject.Components.Any(SceneComponentTypes.IsTreeGenerator))
-                errors.Add($"对象“{sceneObject.Name}”不能同时挂载曲线渲染器与树生成器");
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”不能同时挂载曲线渲染器与树生成器"));
         }
 
         return errors;
@@ -638,7 +638,7 @@ public static class SceneSerializer
         ArgumentNullException.ThrowIfNull(source);
         var json = JsonSerializer.Serialize(source, Options);
         return JsonSerializer.Deserialize<SceneObject>(json, Options)
-            ?? throw new InvalidDataException("无法复制场景对象");
+            ?? throw new InvalidDataException(UiText.Get("无法复制场景对象"));
     }
 
     /// <summary>比较场景对象的可保存状态，不受对象引用身份影响。</summary>
@@ -667,7 +667,7 @@ public static class SceneSerializer
         var environmentMissing = InspectStreamHeader(stream, path);
         stream.Position = 0;
         var scene = JsonSerializer.Deserialize<SceneDocument>(stream, Options);
-        if (scene is null) throw new InvalidDataException("场景 JSON 不是合法文档");
+        if (scene is null) throw new InvalidDataException(UiText.Get("场景 JSON 不是合法文档"));
         if (environmentMissing) scene.MarkEnvironmentMissing();
         Normalize(scene);
         return scene;
@@ -759,7 +759,7 @@ public static class SceneSerializer
     {
         ValidateCurrentFormatVersion(json, path);
         var scene = JsonSerializer.Deserialize<SceneDocument>(json, Options);
-        if (scene is null) throw new InvalidDataException("场景 JSON 不是合法文档");
+        if (scene is null) throw new InvalidDataException(UiText.Get("场景 JSON 不是合法文档"));
         using (var document = JsonDocument.Parse(json))
         {
             if (!document.RootElement.TryGetProperty("environment", out var environment) ||

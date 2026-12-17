@@ -48,15 +48,15 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawProbeVolumeWindow()
     {
         if (!_showProbeVolumeWindow) return;
-        if (!BeginToolWindow("探针体积##ProbeVolumeWindow", PanelWindowFlags, () => _showProbeVolumeWindow = false))
+        if (!BeginToolWindow(UiText.Get("探针体积##ProbeVolumeWindow"), PanelWindowFlags, () => _showProbeVolumeWindow = false))
         {
             ImGui.End();
             return;
         }
-        ImGui.TextWrapped("探针体积：沿固定方向集对体素世界采集可见天空与一次反弹，网格参数与可见度一起写入烘焙数据。勾选“自动烘焙”的对象会在场景内容稳定后自动重烘；也可以在这里手动重烘。");
+        ImGui.TextWrapped(UiText.Get("探针体积：沿固定方向集对体素世界采集可见天空与一次反弹，网格参数与可见度一起写入烘焙数据。勾选“自动烘焙”的对象会在场景内容稳定后自动重烘；也可以在这里手动重烘。"));
         if (_sceneDocument is null)
         {
-            ImGui.TextDisabled("请先打开场景");
+            ImGui.TextDisabled(UiText.Get("请先打开场景"));
             ImGui.End();
             return;
         }
@@ -65,12 +65,12 @@ internal sealed partial class ImGuiEditorWindow
             .ToArray();
         if (probes.Length == 0)
         {
-            ImGui.TextDisabled("场景中没有自动探针组件，请在对象检查器中添加");
+            ImGui.TextDisabled(UiText.Get("场景中没有自动探针组件，请在对象检查器中添加"));
             ImGui.End();
             return;
         }
         var selectedIndex = Math.Clamp(_probeVolumeSelection, 0, probes.Length - 1);
-        if (ImGui.BeginCombo("探针对象##ProbeObject", probes[selectedIndex].item.Name))
+        if (ImGui.BeginCombo(UiText.Get("探针对象##ProbeObject"), probes[selectedIndex].item.Name))
         {
             for (var index = 0; index < probes.Length; index++)
             {
@@ -85,31 +85,31 @@ internal sealed partial class ImGuiEditorWindow
         var selectedProbe = probes[selectedIndex];
         var data = SceneComponentTypes.ReadProbeVolume(selectedProbe.component);
         ImGui.SeparatorText(selectedProbe.item.Name);
-        ImGui.Text($"尺寸 {data.SizeX:0.##} × {data.SizeY:0.##} × {data.SizeZ:0.##} · 密度 {data.Density:0.##}");
+        ImGui.Text(UiText.Format($"尺寸 {data.SizeX:0.##} × {data.SizeY:0.##} × {data.SizeZ:0.##} · 密度 {data.Density:0.##}"));
         var (gridX, gridY, gridZ) = ProbeBakeJob.ResolveGrid(data, _renderSettings.ProbeBakeMaxProbes);
-        ImGui.TextDisabled($"网格 {gridX} × {gridY} × {gridZ} = {(long)gridX * gridY * gridZ:N0} 个探针 · " +
-            $"每探针 {Math.Clamp(_renderSettings.ProbeBakeRays, 8, 256)} 个方向 · 平滑 {_renderSettings.ProbeBakeSmoothing} 次");
+        ImGui.TextDisabled(UiText.Format($"网格 {gridX} × {gridY} × {gridZ} = {(long)gridX * gridY * gridZ:N0} 个探针 · ") +
+            UiText.Format($"每探针 {Math.Clamp(_renderSettings.ProbeBakeRays, 8, 256)} 个方向 · 平滑 {_renderSettings.ProbeBakeSmoothing} 次"));
         var baking = _probeBakeJob is not null && _probeBakeObjectId == selectedProbe.item.Id;
         if (baking)
         {
             ImGui.ProgressBar(_probeBakeJob!.Progress, new Vector2(-1F, 16F),
-                _probeBakePersist ? "手动烘焙中…" : "自动烘焙中…");
+                _probeBakePersist ? UiText.Get("手动烘焙中…") : UiText.Get("自动烘焙中…"));
         }
-        else if (ImGui.Button("生成探针数据##ProbeBake", new Vector2(-1F, 0F)))
+        else if (ImGui.Button(UiText.Get("生成探针数据##ProbeBake"), new Vector2(-1F, 0F)))
         {
             StartProbeBake(selectedProbe.item, selectedProbe.component, data, persist: true);
         }
 
         var autoBake = data.AutoBake;
-        if (ImGui.Checkbox("自动烘焙##ProbeAutoBakeInline", ref autoBake))
+        if (ImGui.Checkbox(UiText.Get("自动烘焙##ProbeAutoBakeInline"), ref autoBake))
         {
             SceneComponentTypes.WriteProbeVolume(selectedProbe.component, data with { AutoBake = autoBake });
             MarkSceneDocumentDirty();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("只在实际内容变化时自动重烘，调参不触发，改完点生成探针数据");
+            ImGui.SetTooltip(UiText.Get("只在实际内容变化时自动重烘，调参不触发，改完点生成探针数据"));
 
-        ImGui.SeparatorText("烘焙质量");
+        ImGui.SeparatorText(UiText.Get("烘焙质量"));
         DrawProbeBakeQualitySettings();
 
         var (currentRays, currentMaxProbes, currentSmoothing, currentDistance) =
@@ -118,14 +118,14 @@ internal sealed partial class ImGuiEditorWindow
         var currentQuality = new ProbeBakeQuality(currentRays, currentMaxProbes, currentSmoothing, currentDistance);
         if (ProbeBakeParameters(data, BuildProbeLighting(), currentQuality) != _probeBakedParameters &&
             _liveProbeBakeObjectId == selectedProbe.item.Id)
-            ImGui.TextDisabled("参数已修改，点“生成探针数据”应用");
+            ImGui.TextDisabled(UiText.Get("参数已修改，点“生成探针数据”应用"));
 
         if (_liveProbeBakeObjectId == selectedProbe.item.Id && _liveProbeBake is { Samples.Count: > 0 } live)
-            ImGui.Text($"当前生效的探针数据：{live.Samples.Count:N0} 个样本（{live.CountX} × {live.CountY} × {live.CountZ}）");
+            ImGui.Text(UiText.Format($"当前生效的探针数据：{live.Samples.Count:N0} 个样本（{live.CountX} × {live.CountY} × {live.CountZ}）"));
         else if (!string.IsNullOrWhiteSpace(data.BakedAsset))
-            ImGui.TextDisabled($"已保存到 {data.BakedAsset}，但本次会话尚未重新烘焙");
+            ImGui.TextDisabled(UiText.Format($"已保存到 {data.BakedAsset}，但本次会话尚未重新烘焙"));
         else
-            ImGui.TextDisabled("尚未生成探针数据");
+            ImGui.TextDisabled(UiText.Get("尚未生成探针数据"));
         ImGui.End();
     }
 
@@ -134,21 +134,21 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private void DrawProbeBakeQualitySettings()
     {
-        SliderInt("每探针方向数##ProbeRays", ref _renderSettings.ProbeBakeRays, 8, 256);
+        SliderInt(UiText.Get("每探针方向数##ProbeRays"), ref _renderSettings.ProbeBakeRays, 8, 256);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("每个探针的采样方向数，越多越稳定，默认 64");
+            ImGui.SetTooltip(UiText.Get("每个探针的采样方向数，越多越稳定，默认 64"));
         if (ImGui.IsItemDeactivatedAfterEdit()) SaveProjectSettings();
-        SliderInt("探针数量上限##ProbeMaxProbes", ref _renderSettings.ProbeBakeMaxProbes, 1024, 262144);
+        SliderInt(UiText.Get("探针数量上限##ProbeMaxProbes"), ref _renderSettings.ProbeBakeMaxProbes, 1024, 262144);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("单个探针体积的探针数上限，调高会显著增加烘焙时间，默认 65,536");
+            ImGui.SetTooltip(UiText.Get("单个探针体积的探针数上限，调高会显著增加烘焙时间，默认 65,536"));
         if (ImGui.IsItemDeactivatedAfterEdit()) SaveProjectSettings();
-        SliderInt("平滑次数##ProbeSmoothing", ref _renderSettings.ProbeBakeSmoothing, 0, 4);
+        SliderInt(UiText.Get("平滑次数##ProbeSmoothing"), ref _renderSettings.ProbeBakeSmoothing, 0, 4);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("三维盒式平滑迭代次数，过多会让明暗边界变软，默认 1");
+            ImGui.SetTooltip(UiText.Get("三维盒式平滑迭代次数，过多会让明暗边界变软，默认 1"));
         if (ImGui.IsItemDeactivatedAfterEdit()) SaveProjectSettings();
-        SliderFloat("最长探测距离##ProbeDistance", ref _renderSettings.ProbeBakeDistance, 0F, 512F, "%.0f");
+        SliderFloat(UiText.Get("最长探测距离##ProbeDistance"), ref _renderSettings.ProbeBakeDistance, 0F, 512F, "%.0f");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("探针射线的最大行进距离，0 表示按探针体积对角线自动取值");
+            ImGui.SetTooltip(UiText.Get("探针射线的最大行进距离，0 表示按探针体积对角线自动取值"));
         if (ImGui.IsItemDeactivatedAfterEdit()) SaveProjectSettings();
     }
 
@@ -172,7 +172,7 @@ internal sealed partial class ImGuiEditorWindow
         var job = ProbeBakeJob.TryCreate(world, probePosition, data, lighting, ProbeContentSignature(), quality);
         if (job is null)
         {
-            if (persist) SetStatus("探针烘焙没有可用的体素内容");
+            if (persist) SetStatus(UiText.Get("探针烘焙没有可用的体素内容"));
             return;
         }
 
@@ -183,7 +183,7 @@ internal sealed partial class ImGuiEditorWindow
         _probeBakeLighting = lighting;
         _probeBakeQuality = quality;
         _probeBakePersist = persist;
-        if (persist) SetStatus($"开始烘焙探针：{sceneObject.Name} · {job.ProbeCount:N0} 个探针");
+        if (persist) SetStatus(UiText.Format($"开始烘焙探针：{sceneObject.Name} · {job.ProbeCount:N0} 个探针"));
     }
 
     /// <summary>
@@ -353,7 +353,7 @@ internal sealed partial class ImGuiEditorWindow
         _probeBakeCompletedCount++;
         _liveProbeBake = result;
         _liveProbeBakeObjectId = _probeBakeObjectId;
-        var name = _sceneDocument?.Objects.FirstOrDefault(item => item.Id == _probeBakeObjectId)?.Name ?? "自动探针";
+        var name = _sceneDocument?.Objects.FirstOrDefault(item => item.Id == _probeBakeObjectId)?.Name ?? UiText.Get("自动探针");
         if (_probeBakePersist && _project is not null && _probeBakeComponent is not null)
         {
             try
@@ -366,17 +366,17 @@ internal sealed partial class ImGuiEditorWindow
                 SceneComponentTypes.WriteProbeVolume(_probeBakeComponent,
                     _probeBakeData with { BakedAsset = "Lighting/" + Path.GetFileName(path) });
                 MarkSceneDocumentDirty();
-                SetStatus($"已生成探针数据：{name} · {result.Samples.Count:N0} 个探针");
+                SetStatus(UiText.Format($"已生成探针数据：{name} · {result.Samples.Count:N0} 个探针"));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 MVoxelLog.Error("写入探针烘焙资产失败", exception);
-                SetStatus($"探针数据写入失败：{exception.Message}");
+                SetStatus(UiText.Format($"探针数据写入失败：{exception.Message}"));
             }
         }
         else if (_probeBakePersist)
         {
-            SetStatus($"已重新烘焙探针：{name}");
+            SetStatus(UiText.Format($"已重新烘焙探针：{name}"));
         }
 
         _probeBakeJob = null;

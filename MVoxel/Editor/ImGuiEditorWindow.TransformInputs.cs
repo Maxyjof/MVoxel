@@ -111,7 +111,7 @@ internal sealed partial class ImGuiEditorWindow
             }
             else
             {
-                SetStatus("表达式无效，请检查数字和运算符");
+                SetStatus(UiText.Get("表达式无效，请检查数字和运算符"));
             }
         }
 
@@ -175,7 +175,7 @@ internal sealed partial class ImGuiEditorWindow
         var rotation = free ? transform.GetEulerDegrees() : GridEuler(transform.Grid.Rotation);
         var positionValues = new[] { position.X, position.Y, position.Z };
         var rotationValues = new[] { rotation.X, rotation.Y, rotation.Z };
-        DrawTransformRow("位置", positionValues, 1D, 12D, (axis, value) =>
+        DrawTransformRow(UiText.Get("位置"), positionValues, 1D, 12D, (axis, value) =>
         {
             positionValues[axis] = value;
             ApplyObjectPosition(item, new Double3(positionValues[0], positionValues[1], positionValues[2]));
@@ -188,7 +188,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 var modelData = SceneComponentTypes.ReadVoxelModel(rotationComponent);
                 var modelRotation = new[] { (double)modelData.RotationX, modelData.RotationY, modelData.RotationZ };
-                DrawTransformRow("旋转", modelRotation, 5D, 12D, (axis, value) =>
+                DrawTransformRow(UiText.Get("旋转"), modelRotation, 5D, 12D, (axis, value) =>
                 {
                     modelRotation[axis] = value;
                     if (_editorSettings.ApplyTransformImmediately)
@@ -202,7 +202,7 @@ internal sealed partial class ImGuiEditorWindow
 
                     _pendingModelRotation = modelRotation;
                     _pendingModelRotationObjectId = item.Id;
-                }, "浮点旋转：按角度对基准体素重新采集，结果是干净的整数体素而不是斜格子。");
+                }, UiText.Get("浮点旋转：按角度对基准体素重新采集，结果是干净的整数体素而不是斜格子。"));
                 CommitPendingModelRotation(item, rotationComponent);
             }
             else if (item.Components.FirstOrDefault(SceneComponentTypes.IsGeneratedVoxelComponent) is { } generated)
@@ -213,7 +213,7 @@ internal sealed partial class ImGuiEditorWindow
                 {
                     (double)generatedRotation.X, generatedRotation.Y, generatedRotation.Z,
                 };
-                DrawTransformRow("旋转", generatedValues, 5D, 12D, (axis, value) =>
+                DrawTransformRow(UiText.Get("旋转"), generatedValues, 5D, 12D, (axis, value) =>
                 {
                     generatedValues[axis] = value;
                     if (_editorSettings.ApplyTransformImmediately)
@@ -226,16 +226,16 @@ internal sealed partial class ImGuiEditorWindow
 
                     _pendingModelRotation = generatedValues;
                     _pendingModelRotationObjectId = item.Id;
-                }, "浮点旋转：按角度对生成体素重新采样。生成器参数保持不变，重新生成时会按这个角度重新套用。");
+                }, UiText.Get("浮点旋转：按角度对生成体素重新采样。生成器参数保持不变，重新生成时会按这个角度重新套用。"));
                 CommitPendingModelRotation(item, null);
             }
             else
             {
-                DrawTransformRow("旋转", rotationValues, 90D, 24D, (axis, value) =>
+                DrawTransformRow(UiText.Get("旋转"), rotationValues, 90D, 24D, (axis, value) =>
                 {
                     if (Math.Abs(value) > 360000 || Math.Abs(value / 90 - Math.Round(value / 90)) > 0.00001)
                     {
-                        SetStatus("体素旋转角度必须为 90 度的整数倍");
+                        SetStatus(UiText.Get("体素旋转角度必须为 90 度的整数倍"));
                         return;
                     }
 
@@ -246,7 +246,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         else
         {
-            DrawTransformRow("旋转", rotationValues, 5D, 12D, (axis, value) =>
+            DrawTransformRow(UiText.Get("旋转"), rotationValues, 5D, 12D, (axis, value) =>
             {
                 rotationValues[axis] = value;
                 transform.SetFreeEuler(transform.Free.Position, new Double3(rotationValues[0], rotationValues[1], rotationValues[2]));
@@ -274,7 +274,7 @@ internal sealed partial class ImGuiEditorWindow
             position.Y < long.MinValue || position.Y >= (double)long.MaxValue ||
             position.Z < long.MinValue || position.Z >= (double)long.MaxValue)
         {
-            SetStatus("位置超出整数范围");
+            SetStatus(UiText.Get("位置超出整数范围"));
             return;
         }
 
@@ -287,7 +287,7 @@ internal sealed partial class ImGuiEditorWindow
                 var delta = target - item.Transform.Grid.Position;
                 if (delta != VoxelCoord64.Zero) MoveModelObjectByGrid(item, delta);
             }
-            catch (OverflowException) { SetStatus("位置变化超出整数范围"); }
+            catch (OverflowException) { SetStatus(UiText.Get("位置变化超出整数范围")); }
             return;
         }
 
@@ -307,7 +307,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         // 位移与对象体素一起记入同一条命令，撤回时位置和体素同时回到原处
-        var command = _objectVoxels.CreateTransform(item.Id, "移动模型",
+        var command = _objectVoxels.CreateTransform(item.Id, UiText.Get("移动模型"),
             coordinate => coordinate + worldDelta, forward =>
             {
                 item.Transform.SetFree(forward ? nextFree : beforeFree);
@@ -371,7 +371,7 @@ internal sealed partial class ImGuiEditorWindow
         var center = origin + new Vector2(size * .5F, size * .5F);
         draw.AddCircle(center + new Vector2(-3.4F, 0F), 3.2F, color, 10, 1.4F);
         draw.AddCircle(center + new Vector2(3.4F, 0F), 3.2F, color, 10, 1.4F);
-        if (hovered) ImGui.SetTooltip(locked ? "已锁定：改一个轴会同步其余两轴" : "点击锁定：改一个轴会同步其余两轴");
+        if (hovered) ImGui.SetTooltip(locked ? UiText.Get("已锁定：改一个轴会同步其余两轴") : UiText.Get("点击锁定：改一个轴会同步其余两轴"));
         ImGui.PopID();
     }
 
@@ -384,12 +384,12 @@ internal sealed partial class ImGuiEditorWindow
     {
         var scale = ReadGeneratedObjectTransform(item).Scale;
         var values = new[] { (double)scale.X, scale.Y, scale.Z };
-        DrawTransformRow("缩放", values, .05D, 12D, (axis, value) =>
+        DrawTransformRow(UiText.Get("缩放"), values, .05D, 12D, (axis, value) =>
         {
             values[axis] = MathF.Max(0F, (float)value);
             ApplyGeneratedObjectTransform(item, component,
                 scale: new System.Numerics.Vector3((float)values[0], (float)values[1], (float)values[2]));
-        }, "浮点缩放：0 表示隐藏，不能为负；按绝对倍数重新采样，反复调整不累积失真。");
+        }, UiText.Get("浮点缩放：0 表示隐藏，不能为负；按绝对倍数重新采样，反复调整不累积失真。"));
     }
 
     /// <summary>
@@ -400,7 +400,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var transform = item.Transform;
         var values = new[] { (double)transform.ScaleX, transform.ScaleY, transform.ScaleZ };
-        DrawTransformRowLocked("缩放", values, .05D, 12D, ref _transformScaleLocked, (axis, value) =>
+        DrawTransformRowLocked(UiText.Get("缩放"), values, .05D, 12D, ref _transformScaleLocked, (axis, value) =>
         {
             var clamped = MathF.Max(0F, (float)value);
             values[axis] = clamped;
@@ -418,7 +418,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var data = SceneComponentTypes.ReadVoxelModel(component);
         var scaleValues = new[] { (double)data.ScaleX, data.ScaleY, data.ScaleZ };
-        DrawTransformRowLocked("缩放", scaleValues, 0.1D, 12D, ref _modelScaleLocked, (axis, value) =>
+        DrawTransformRowLocked(UiText.Get("缩放"), scaleValues, 0.1D, 12D, ref _modelScaleLocked, (axis, value) =>
         {
             scaleValues[axis] = value;
             ApplyModelScale(item, (float)scaleValues[0], (float)scaleValues[1], (float)scaleValues[2]);
@@ -437,7 +437,7 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawTransformRow(string label, double[] values, double dragStep, double pixelsPerStep,
         Action<int, double> apply, string? tooltip = null)
     {
-        BeginInspectorField(label, tooltip ?? "输入数字或表达式时数值立即应用到对象，输入中的不完整内容会等解析成功再生效；按住 X、Y、Z 标签左右拖动也能实时调值，指针会变成左右调整光标。体素旋转为 90 度整数倍。");
+        BeginInspectorField(label, tooltip ?? UiText.Get("输入数字或表达式时数值立即应用到对象，输入中的不完整内容会等解析成功再生效；按住 X、Y、Z 标签左右拖动也能实时调值，指针会变成左右调整光标。体素旋转为 90 度整数倍。"));
         string[] axes = ["X", "Y", "Z"];
         var labelWidth = 0F;
         foreach (var axis in axes)

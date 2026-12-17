@@ -183,7 +183,7 @@ public static class LargeWorldFormat
         {
             var plans = BuildChunkPlans(chunks, 0, reuseStream is null ? null : snapshot);
             if (startContentVersion != world.ContentVersion || startStructureStamp != world.StructureStamp)
-                throw new InvalidOperationException("写模型期间世界被编辑，请稍后重试保存");
+                throw new InvalidOperationException(UiText.Get("写模型期间世界被编辑，请稍后重试保存"));
 
             bool Consistent() => world.ContentVersion == startContentVersion &&
                                  world.StructureStamp == startStructureStamp;
@@ -286,7 +286,7 @@ public static class LargeWorldFormat
             if (objects[segmentIndex].World.ContentVersion != startVersions[segmentIndex] ||
                 objects[segmentIndex].World.StructureStamp != startStamps[segmentIndex])
             {
-                throw new InvalidOperationException("写入对象片段期间体素发生变化，请重新保存");
+                throw new InvalidOperationException(UiText.Get("写入对象片段期间体素发生变化，请重新保存"));
             }
         }
 
@@ -312,20 +312,20 @@ public static class LargeWorldFormat
     {
         ArgumentNullException.ThrowIfNull(objects);
         if (objects.Count == 0 || objects.Count > MaximumObjectSegments)
-            throw new ArgumentException("对象片段数量无效", nameof(objects));
+            throw new ArgumentException(UiText.Get("对象片段数量无效"), nameof(objects));
         var objectIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var segment in objects)
         {
             if (segment is null || segment.World is null)
-                throw new ArgumentException("对象片段缺少体素世界", nameof(objects));
+                throw new ArgumentException(UiText.Get("对象片段缺少体素世界"), nameof(objects));
             if (string.IsNullOrWhiteSpace(segment.ObjectId))
-                throw new ArgumentException("对象片段缺少标识", nameof(objects));
+                throw new ArgumentException(UiText.Get("对象片段缺少标识"), nameof(objects));
             if (Encoding.UTF8.GetByteCount(segment.ObjectId) > MaximumObjectIdBytes)
-                throw new ArgumentException("对象标识过长", nameof(objects));
+                throw new ArgumentException(UiText.Get("对象标识过长"), nameof(objects));
             if (!objectIds.Add(segment.ObjectId))
-                throw new ArgumentException($"对象片段标识重复：{segment.ObjectId}", nameof(objects));
+                throw new ArgumentException(UiText.Format($"对象片段标识重复：{segment.ObjectId}"), nameof(objects));
             if (Encoding.UTF8.GetByteCount(segment.Name ?? string.Empty) > MaximumObjectNameBytes)
-                throw new ArgumentException("对象名称过长", nameof(objects));
+                throw new ArgumentException(UiText.Get("对象名称过长"), nameof(objects));
         }
     }
 
@@ -386,13 +386,13 @@ public static class LargeWorldFormat
     private static NativeObjectDocument ReadObjects(Stream stream)
     {
         if (stream.Length < 12)
-            throw new InvalidDataException("对象片段文件头不完整");
+            throw new InvalidDataException(UiText.Get("对象片段文件头不完整"));
         var magicVersion = new byte[8];
         ReadFully(stream, magicVersion, magicVersion.Length);
         if (BinaryPrimitives.ReadUInt32LittleEndian(magicVersion) != Magic ||
             BinaryPrimitives.ReadInt32LittleEndian(magicVersion.AsSpan(4)) != Version)
         {
-            throw new InvalidDataException("不是受支持的 MVoxel v5 多对象文件");
+            throw new InvalidDataException(UiText.Get("不是受支持的 MVoxel v5 多对象文件"));
         }
 
         stream.Position = 0;
@@ -645,21 +645,21 @@ public static class LargeWorldFormat
                 }
 
                 if (!verifyHash.GetHashAndReset().AsSpan().SequenceEqual(expectedAppendHash))
-                    throw new IOException("原地保存追加区校验失败");
+                    throw new IOException(UiText.Get("原地保存追加区校验失败"));
             }
 
             writer.Position = indexStart;
             var verifyIndex = new byte[indexBytes.Length];
             ReadFully(writer, verifyIndex, verifyIndex.Length);
             if (!verifyIndex.AsSpan().SequenceEqual(indexBytes))
-                throw new IOException("原地保存区块索引校验失败");
+                throw new IOException(UiText.Get("原地保存区块索引校验失败"));
 
             if (writer.Length != fileLength)
-                throw new IOException("原地保存文件长度与索引不一致");
+                throw new IOException(UiText.Get("原地保存文件长度与索引不一致"));
 
             // 4. 世界在写入期间被编辑时回滚，不提交新文件头
             if (!consistencyCheck())
-                throw new InvalidOperationException("写入模型期间体素发生变化，请重新保存");
+                throw new InvalidOperationException(UiText.Get("写入模型期间体素发生变化，请重新保存"));
 
             // 5. 最后写入文件头作为提交点
             writer.Position = 0;
@@ -669,7 +669,7 @@ public static class LargeWorldFormat
             var verifyHeader = new byte[V5HeaderSize];
             ReadFully(writer, verifyHeader, verifyHeader.Length);
             if (!verifyHeader.AsSpan().SequenceEqual(headerBytes))
-                throw new IOException("原地保存文件头校验失败");
+                throw new IOException(UiText.Get("原地保存文件头校验失败"));
         }
         catch (Exception exception)
         {
@@ -784,7 +784,7 @@ public static class LargeWorldFormat
 
             if (stream.Length < originalLength)
             {
-                throw new IOException($"模型文件存在未完成的原地保存，长度不足以回滚：{path}");
+                throw new IOException(UiText.Format($"模型文件存在未完成的原地保存，长度不足以回滚：{path}"));
             }
 
             stream.SetLength(originalLength);
@@ -801,7 +801,7 @@ public static class LargeWorldFormat
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             MVoxelLog.Error($"恢复原地保存回滚日志失败：{path}", exception);
-            throw new IOException($"模型文件存在未完成的原地保存且无法回滚：{path}", exception);
+            throw new IOException(UiText.Format($"模型文件存在未完成的原地保存且无法回滚：{path}"), exception);
         }
 
         TryDeleteJournal(journalPath);
@@ -857,12 +857,12 @@ public static class LargeWorldFormat
                     metadataOffset, metadata, minimum, width, depth, height, reuseStream);
                 stream.Flush(flushToDisk: true);
                 if (stream.Length != fileLength)
-                    throw new IOException("大世界模型写出长度与索引不一致");
+                    throw new IOException(UiText.Get("大世界模型写出长度与索引不一致"));
             }
 
             VerifyTemporary(temporaryPath, writtenHash);
             if (!consistencyCheck())
-                throw new InvalidOperationException("写入模型期间体素发生变化，请重新保存");
+                throw new InvalidOperationException(UiText.Get("写入模型期间体素发生变化，请重新保存"));
             AtomicFile.CommitTemporary(temporaryPath, path);
         }
         finally
@@ -921,7 +921,7 @@ public static class LargeWorldFormat
             hashed.FlushFinalBlock();
         }
 
-        return hash.Hash ?? throw new IOException("模型写入哈希计算失败");
+        return hash.Hash ?? throw new IOException(UiText.Get("模型写入哈希计算失败"));
     }
 
     /// <summary>回读临时文件重算哈希，与写入结果不一致说明磁盘内容不可信</summary>
@@ -929,7 +929,7 @@ public static class LargeWorldFormat
     {
         using var verify = new FileStream(temporaryPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
         if (!SHA256.HashData(verify).AsSpan().SequenceEqual(expectedHash))
-            throw new IOException("大世界模型写入校验失败，原资产未替换");
+            throw new IOException(UiText.Get("大世界模型写入校验失败，原资产未替换"));
     }
 
     /// <summary>v5 文件头：签名、版本、标志、Int64 计数/偏移、包围盒与尺寸</summary>
@@ -1185,10 +1185,10 @@ public static class LargeWorldFormat
     private static void SerializeChunkBlob(byte[] target, V5ChunkPlan plan)
     {
         if (plan.Chunk.OccupiedCount != plan.RecordCount)
-            throw new InvalidOperationException("写模型期间区块体素数量发生变化，请重新保存");
+            throw new InvalidOperationException(UiText.Get("写模型期间区块体素数量发生变化，请重新保存"));
         var palette = BuildPalette(plan.Chunk, plan.PaletteCount);
         if (palette.Count != plan.PaletteCount)
-            throw new InvalidOperationException("写模型期间区块调色板发生变化，请重新保存");
+            throw new InvalidOperationException(UiText.Get("写模型期间区块调色板发生变化，请重新保存"));
         BinaryPrimitives.WriteInt32LittleEndian(target, palette.Count);
         var position = V5ChunkBlobHeaderSize;
         var indices = new Dictionary<VoxelValue, int>(palette.Count);
@@ -1217,7 +1217,7 @@ public static class LargeWorldFormat
 
         // 调用方按最大区块长度复用同一缓冲区，校验目标是本区块自身长度而不是整个缓冲区
         if (position != plan.BlobLength)
-            throw new InvalidOperationException("区块载荷长度与索引不一致");
+            throw new InvalidOperationException(UiText.Get("区块载荷长度与索引不一致"));
     }
 
     private static List<VoxelValue> BuildPalette(SparseVoxelChunk chunk, int expectedCount)
@@ -1270,13 +1270,13 @@ public static class LargeWorldFormat
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
             FileShare.Read, bufferSize: 1 << 20, FileOptions.SequentialScan | FileOptions.Asynchronous);
         if (stream.Length < 24)
-            throw new InvalidDataException("大世界模型文件头不完整");
+            throw new InvalidDataException(UiText.Get("大世界模型文件头不完整"));
         var peek = new byte[8];
         ReadFully(stream, peek, peek.Length);
         var version = BinaryPrimitives.ReadInt32LittleEndian(peek.AsSpan(4));
         stream.Position = 0;
         if (version != Version)
-            throw new InvalidDataException("不是受支持的 MVoxel v5 原生模型文件，请在当前版本重新导出");
+            throw new InvalidDataException(UiText.Get("不是受支持的 MVoxel v5 原生模型文件，请在当前版本重新导出"));
         return ReadV5Single(stream, origin, cancellationToken, reportProgress);
     }
 
@@ -1290,10 +1290,10 @@ public static class LargeWorldFormat
     {
         ArgumentNullException.ThrowIfNull(bytes);
         if (bytes.Length < 24)
-            throw new InvalidDataException("大世界模型文件头不完整");
+            throw new InvalidDataException(UiText.Get("大世界模型文件头不完整"));
         var version = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4));
         if (version != Version)
-            throw new InvalidDataException("不是受支持的 MVoxel v5 原生模型文件，请在当前版本重新导出");
+            throw new InvalidDataException(UiText.Get("不是受支持的 MVoxel v5 原生模型文件，请在当前版本重新导出"));
         using var stream = new MemoryStream(bytes, writable: false);
         return ReadV5Single(stream, origin, CancellationToken.None, null);
     }
@@ -1325,12 +1325,12 @@ public static class LargeWorldFormat
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
             FileOptions.SequentialScan);
-        if (stream.Length < 24) throw new InvalidDataException("大世界模型文件头不完整");
+        if (stream.Length < 24) throw new InvalidDataException(UiText.Get("大世界模型文件头不完整"));
         var peek = new byte[8];
         ReadFully(stream, peek, peek.Length);
         var version = BinaryPrimitives.ReadInt32LittleEndian(peek.AsSpan(4));
         if (version != Version)
-            throw new InvalidDataException("不是受支持的 MVoxel v5 原生模型文件，请在当前版本重新导出");
+            throw new InvalidDataException(UiText.Get("不是受支持的 MVoxel v5 原生模型文件，请在当前版本重新导出"));
         stream.Position = 0;
         var header = ReadV5Header(stream, stream.Length);
         if (!header.HasMetadata) return new MaterialExchangeMetadata();
@@ -1345,7 +1345,7 @@ public static class LargeWorldFormat
     {
         var header = ReadV5Header(stream, stream.Length);
         if (header.IsMultiObject)
-            throw new InvalidDataException("对象片段文档请使用 ReadObjects 读取");
+            throw new InvalidDataException(UiText.Get("对象片段文档请使用 ReadObjects 读取"));
         var entries = ReadChunkIndex(stream, header, 1);
         var materials = ReadV5Metadata(stream, header);
         var voxelOrigin = origin + materials.OriginOffset;
@@ -1375,7 +1375,7 @@ public static class LargeWorldFormat
                 {
                     var entry = entries[start + index];
                     if (entry.SegmentIndex != 0)
-                        throw new InvalidDataException("单模型文档包含非零片段索引");
+                        throw new InvalidDataException(UiText.Get("单模型文档包含非零片段索引"));
                     ApplyDecodedChunk(writer, decoded[index]);
                     processed += entry.RecordCount;
                 }
@@ -1389,7 +1389,7 @@ public static class LargeWorldFormat
         }
 
         if (processed != header.RecordCount)
-            throw new InvalidDataException("大世界模型记录数与区块索引不一致");
+            throw new InvalidDataException(UiText.Get("大世界模型记录数与区块索引不一致"));
         return new NativeVoxelDocument(world, materials);
     }
 
@@ -1398,7 +1398,7 @@ public static class LargeWorldFormat
     {
         var header = ReadV5Header(stream, stream.Length);
         if (!header.IsMultiObject)
-            throw new InvalidDataException("对象片段文档缺少对象表");
+            throw new InvalidDataException(UiText.Get("对象片段文档缺少对象表"));
         var table = ReadV5ObjectTable(stream);
         var segmentCount = table.Count;
         var objects = new List<NativeObjectSegment>(segmentCount);
@@ -1440,7 +1440,7 @@ public static class LargeWorldFormat
                 {
                     var entry = entries[start + index];
                     if (entry.SegmentIndex < 0 || entry.SegmentIndex >= segmentCount)
-                        throw new InvalidDataException("区块索引引用了不存在的对象片段");
+                        throw new InvalidDataException(UiText.Get("区块索引引用了不存在的对象片段"));
                     ApplyDecodedChunk(writers[entry.SegmentIndex], decoded[index]);
                     decodedCounts[entry.SegmentIndex] += entry.RecordCount;
                 }
@@ -1454,7 +1454,7 @@ public static class LargeWorldFormat
         for (var index = 0; index < segmentCount; index++)
         {
             if (decodedCounts[index] != expectedCounts[index])
-                throw new InvalidDataException("对象片段体素数量与区块索引不一致");
+                throw new InvalidDataException(UiText.Get("对象片段体素数量与区块索引不一致"));
         }
 
         return new NativeObjectDocument(objects, materials);
@@ -1467,7 +1467,7 @@ public static class LargeWorldFormat
         ReadFully(stream, countBytes, countBytes.Length);
         var count64 = BinaryPrimitives.ReadInt64LittleEndian(countBytes);
         if (count64 < 1 || count64 > MaximumObjectSegments)
-            throw new InvalidDataException("v5 对象片段数量无效");
+            throw new InvalidDataException(UiText.Get("v5 对象片段数量无效"));
         var count = (int)count64;
         var entries = new List<V5ObjectHeaderEntry>(count);
         var objectIds = new HashSet<string>(StringComparer.Ordinal);
@@ -1486,7 +1486,7 @@ public static class LargeWorldFormat
                 nameLength < 0 || nameLength > MaximumObjectNameBytes ||
                 idLength + nameLength > stream.Length - stream.Position)
             {
-                throw new InvalidDataException("对象标识、名称或记录数无效");
+                throw new InvalidDataException(UiText.Get("对象标识、名称或记录数无效"));
             }
 
             var idBytes = new byte[idLength];
@@ -1496,7 +1496,7 @@ public static class LargeWorldFormat
             var id = Encoding.UTF8.GetString(idBytes);
             var name = Encoding.UTF8.GetString(nameBytes);
             if (string.IsNullOrWhiteSpace(id) || !objectIds.Add(id))
-                throw new InvalidDataException("对象标识为空或重复");
+                throw new InvalidDataException(UiText.Get("对象标识为空或重复"));
             entries.Add(new V5ObjectHeaderEntry(id, name, origin, recordCount));
         }
 
@@ -1521,7 +1521,7 @@ public static class LargeWorldFormat
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20,
             FileOptions.RandomAccess);
         if (stream.Length < V5HeaderSize)
-            throw new InvalidDataException("大世界模型文件头不完整");
+            throw new InvalidDataException(UiText.Get("大世界模型文件头不完整"));
         var header = ReadV5Header(stream, stream.Length);
         var segmentCount = 1;
         if (header.IsMultiObject) segmentCount = ReadV5ObjectTable(stream).Count;
@@ -1537,13 +1537,13 @@ public static class LargeWorldFormat
             if (paletteCount < 1 || paletteCount > V5MaximumPaletteEntries ||
                 paletteCount > entry.RecordCount)
             {
-                throw new InvalidDataException("v5 模型区块调色板数量无效");
+                throw new InvalidDataException(UiText.Get("v5 模型区块调色板数量无效"));
             }
 
             var length = checked(V5ChunkBlobHeaderSize + (long)paletteCount * V5PaletteEntrySize
                 + (long)entry.RecordCount * V5RecordSize);
             if (entry.BlobOffset + length > dataEnd)
-                throw new InvalidDataException("v5 模型区块载荷超出文件数据区");
+                throw new InvalidDataException(UiText.Get("v5 模型区块载荷超出文件数据区"));
             var contentHash = includeHashes ? HashBlob(stream, entry.BlobOffset, length) : string.Empty;
             chunks.Add(new NativeChunkIndexEntry(entry.SegmentIndex, entry.Coordinate, entry.BlobOffset,
                 length, paletteCount, entry.RecordCount, contentHash));
@@ -1578,15 +1578,15 @@ public static class LargeWorldFormat
         if (BinaryPrimitives.ReadUInt32LittleEndian(header) != Magic ||
             BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4)) != Version)
         {
-            throw new InvalidDataException("不是 MVoxel v5 大世界模型文件");
+            throw new InvalidDataException(UiText.Get("不是 MVoxel v5 大世界模型文件"));
         }
 
         var flags = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8));
         if ((flags & ~V5KnownFlags) != 0)
-            throw new InvalidDataException("v5 模型包含未知标志");
+            throw new InvalidDataException(UiText.Get("v5 模型包含未知标志"));
         var headerSize = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(12));
         if (headerSize < V5HeaderSize || headerSize > fileLength)
-            throw new InvalidDataException("v5 模型文件头长度无效");
+            throw new InvalidDataException(UiText.Get("v5 模型文件头长度无效"));
         var recordCount = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(16));
         var chunkCount = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(24));
         var metadataOffset = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(32));
@@ -1604,7 +1604,7 @@ public static class LargeWorldFormat
             (depth > 0 && (width <= 0 || height <= 0)) ||
             (height > 0 && (width <= 0 || depth <= 0)))
         {
-            throw new InvalidDataException("v5 模型计数或尺寸无效");
+            throw new InvalidDataException(UiText.Get("v5 模型计数或尺寸无效"));
         }
 
         if (metadataLength < 0 || metadataLength > MaterialExchangeCodec.MaximumBytes ||
@@ -1612,7 +1612,7 @@ public static class LargeWorldFormat
                 ? metadataOffset < headerSize || metadataOffset + metadataLength != fileLength
                 : metadataOffset != 0))
         {
-            throw new InvalidDataException("v5 模型材质元数据位置无效");
+            throw new InvalidDataException(UiText.Get("v5 模型材质元数据位置无效"));
         }
 
         stream.Position = headerSize;
@@ -1629,7 +1629,7 @@ public static class LargeWorldFormat
         var dataStart = checked(indexStart + header.ChunkCount * V5ChunkIndexEntrySize);
         var dataEnd = header.HasMetadata ? header.MetadataOffset : stream.Length;
         if (dataStart > dataEnd)
-            throw new InvalidDataException("v5 模型区块索引超出文件范围");
+            throw new InvalidDataException(UiText.Get("v5 模型区块索引超出文件范围"));
         long totalRecords = 0;
         for (var index = 0; index < header.ChunkCount; index++)
         {
@@ -1645,7 +1645,7 @@ public static class LargeWorldFormat
                 recordCount < 1 || recordCount > V5MaximumPaletteEntries ||
                 blobOffset < dataStart || blobOffset > dataEnd - V5ChunkBlobHeaderSize)
             {
-                throw new InvalidDataException("v5 模型区块索引条目无效");
+                throw new InvalidDataException(UiText.Get("v5 模型区块索引条目无效"));
             }
 
             entries.Add(new V5ChunkEntry(segmentIndex, coordinate, blobOffset, (int)recordCount));
@@ -1653,7 +1653,7 @@ public static class LargeWorldFormat
         }
 
         if (totalRecords != header.RecordCount)
-            throw new InvalidDataException("v5 模型记录数与区块索引不一致");
+            throw new InvalidDataException(UiText.Get("v5 模型记录数与区块索引不一致"));
         stream.Position = dataStart;
         return entries;
     }
@@ -1677,7 +1677,7 @@ public static class LargeWorldFormat
     {
         if (length < 1 || length > MaterialExchangeCodec.MaximumBytes ||
             offset < 0 || offset + length > stream.Length)
-            throw new InvalidDataException("材质元数据长度无效");
+            throw new InvalidDataException(UiText.Get("材质元数据长度无效"));
         stream.Position = offset;
         var bytes = new byte[length];
         ReadFully(stream, bytes, bytes.Length);
@@ -1721,13 +1721,13 @@ public static class LargeWorldFormat
             if (paletteCount < 1 || paletteCount > V5MaximumPaletteEntries ||
                 paletteCount > entry.RecordCount)
             {
-                throw new InvalidDataException("v5 模型区块调色板数量无效");
+                throw new InvalidDataException(UiText.Get("v5 模型区块调色板数量无效"));
             }
 
             var blobBytes = checked(V5ChunkBlobHeaderSize + (long)paletteCount * V5PaletteEntrySize
                 + (long)entry.RecordCount * V5RecordSize);
             if (entry.BlobOffset + blobBytes > dataEnd || blobBytes > int.MaxValue)
-                throw new InvalidDataException("v5 模型区块载荷超出文件数据区");
+                throw new InvalidDataException(UiText.Get("v5 模型区块载荷超出文件数据区"));
             var bytes = new byte[checked((int)blobBytes)];
             paletteCountBytes.CopyTo(bytes, 0);
             // count 是本次要读入的字节数，不是写入终点：载荷缓冲已含 4 字节调色板数
@@ -1764,7 +1764,7 @@ public static class LargeWorldFormat
                 .ConfigureAwait(false);
             if (got <= 0)
             {
-                throw new InvalidDataException("大世界模型文件在记录结束前截断");
+                throw new InvalidDataException(UiText.Get("大世界模型文件在记录结束前截断"));
             }
 
             read += got;
@@ -1815,7 +1815,7 @@ public static class LargeWorldFormat
         if (paletteCount < 1 || paletteCount > V5MaximumPaletteEntries ||
             paletteCount > entry.RecordCount)
         {
-            throw new InvalidDataException("v5 模型区块调色板数量无效");
+            throw new InvalidDataException(UiText.Get("v5 模型区块调色板数量无效"));
         }
 
         var palette = new VoxelValue[paletteCount];
@@ -1827,7 +1827,7 @@ public static class LargeWorldFormat
                 new Rgba32(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]),
                 BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset + 4)),
                 bytes[offset + 6]);
-            if (value.IsEmpty) throw new InvalidDataException("v5 模型区块包含空体素");
+            if (value.IsEmpty) throw new InvalidDataException(UiText.Get("v5 模型区块包含空体素"));
             palette[index] = value;
         }
 
@@ -1846,12 +1846,12 @@ public static class LargeWorldFormat
             if (localX >= VoxelWorld.ChunkSize || localY >= VoxelWorld.ChunkSize ||
                 localZ >= VoxelWorld.ChunkSize)
             {
-                throw new InvalidDataException("v5 模型区块局部坐标越界");
+                throw new InvalidDataException(UiText.Get("v5 模型区块局部坐标越界"));
             }
 
             var paletteIndex = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset + 3));
             if (paletteIndex >= paletteCount)
-                throw new InvalidDataException("v5 模型区块调色板索引越界");
+                throw new InvalidDataException(UiText.Get("v5 模型区块调色板索引越界"));
             var absolute = new VoxelCoord64(checked(baseX + localX), checked(baseY + localY),
                 checked(baseZ + localZ));
             if (rebase)
@@ -1860,7 +1860,7 @@ public static class LargeWorldFormat
                     absolute.Y < header.Minimum.Y || absolute.Y > header.MaximumY ||
                     absolute.Z < header.Minimum.Z || absolute.Z > header.MaximumZ)
                 {
-                    throw new InvalidDataException("v5 模型区块坐标超出包围盒");
+                    throw new InvalidDataException(UiText.Get("v5 模型区块坐标超出包围盒"));
                 }
 
                 targets[index] = new VoxelCoord64(
@@ -1900,7 +1900,7 @@ public static class LargeWorldFormat
         ReadFully(stream, lengthBytes, 4);
         var length = BinaryPrimitives.ReadInt32LittleEndian(lengthBytes);
         if (length < 1 || length > MaterialExchangeCodec.MaximumBytes || stream.Length - stream.Position != length)
-            throw new InvalidDataException("材质元数据长度无效");
+            throw new InvalidDataException(UiText.Get("材质元数据长度无效"));
         var bytes = new byte[length];
         ReadFully(stream, bytes, length);
         return MaterialExchangeCodec.Decode(bytes);
@@ -1921,7 +1921,7 @@ public static class LargeWorldFormat
             var got = stream.Read(buffer, offset + read, count - read);
             if (got <= 0)
             {
-                throw new InvalidDataException("大世界模型文件在记录结束前截断");
+                throw new InvalidDataException(UiText.Get("大世界模型文件在记录结束前截断"));
             }
 
             read += got;

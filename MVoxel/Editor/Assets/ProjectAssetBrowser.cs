@@ -144,13 +144,13 @@ internal sealed class ProjectAssetBrowser
         if (!string.IsNullOrEmpty(_selectedFolder))
         {
             ImGui.SameLine();
-            if (ImGui.SmallButton("返回上级")) ActivateFolder(ParentFolder(_selectedFolder));
+            if (ImGui.SmallButton(UiText.Get("返回上级"))) ActivateFolder(ParentFolder(_selectedFolder));
         }
 
         var filterLabel = FilterLabel(_filter);
         var filterWidth = Math.Max(156F, ImGui.CalcTextSize(filterLabel).X + ImGui.GetFrameHeight() + 20F);
-        var scopeWidth = Math.Max(52F, ImGui.CalcTextSize(_searchAll ? "全局" : "当前").X + 20F);
-        var searchWidth = Math.Max(176F, ImGui.CalcTextSize("搜索资产…").X + 72F);
+        var scopeWidth = Math.Max(52F, ImGui.CalcTextSize(_searchAll ? UiText.Get("全局") : UiText.Get("当前")).X + 20F);
+        var searchWidth = Math.Max(176F, ImGui.CalcTextSize(UiText.Get("搜索资产…")).X + 72F);
         var sliderWidth = Math.Max(ImGui.GetFontSize() * 7F, ImGui.CalcTextSize("112").X + ImGui.GetFrameHeight() * 2F);
         var left = ImGui.GetCursorPosX();
         var right = left + ImGui.GetContentRegionAvail().X;
@@ -173,7 +173,7 @@ internal sealed class ProjectAssetBrowser
             if (itemRight + spacing + width <= right) ImGui.SameLine();
         }
 
-        if (ImGui.Button(_searchAll ? "全局" : "当前", new Vector2(scopeWidth, 0F)))
+        if (ImGui.Button(_searchAll ? UiText.Get("全局") : UiText.Get("当前"), new Vector2(scopeWidth, 0F)))
         {
             _searchAll = !_searchAll;
         }
@@ -182,7 +182,7 @@ internal sealed class ProjectAssetBrowser
         ImGui.SetNextItemWidth(filterWidth);
         if (ImGui.BeginCombo("##资源类型筛选", filterLabel))
         {
-            if (ImGui.Selectable("全部类型", _filter is null)) _filter = null;
+            if (ImGui.Selectable(UiText.Get("全部类型"), _filter is null)) _filter = null;
             foreach (var kind in ProjectAssetCatalog.FilterKinds)
             {
                 if (ImGui.Selectable(ProjectAssetCatalog.KindLabel(kind), _filter == kind)) _filter = kind;
@@ -193,12 +193,12 @@ internal sealed class ProjectAssetBrowser
 
         SameLineWhenFits(searchWidth);
         ImGui.SetNextItemWidth(searchWidth);
-        ImGui.InputTextWithHint("##资源搜索", "搜索资产…", ref _searchText, 256, ImGuiInputTextFlags.AutoSelectAll);
+        ImGui.InputTextWithHint("##资源搜索", UiText.Get("搜索资产…"), ref _searchText, 256, ImGuiInputTextFlags.AutoSelectAll);
 
         SameLineWhenFits(sliderWidth);
         ImGui.SetNextItemWidth(sliderWidth);
         ImGui.SliderFloat("##资源图标大小", ref _tileSize, 48F, 112F, "%.0f");
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("调整资产图标大小");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("调整资产图标大小"));
     }
 
     private void DrawGrid(ProjectHandle? project, Action<string> reportStatus, Action<ProjectAssetChange> assetChanged,
@@ -221,13 +221,13 @@ internal sealed class ProjectAssetBrowser
             ImGui.Dummy(new Vector2(0F, UiScale.Px(14F)));
             if (string.IsNullOrWhiteSpace(_searchText))
             {
-                ImGui.TextDisabled("此文件夹暂时没有资产。");
+                ImGui.TextDisabled(UiText.Get("此文件夹暂时没有资产。"));
                 var description = ProjectAssetCatalog.FolderDescription(_selectedFolder);
                 if (description.Length > 0) ImGui.TextWrapped(description);
             }
             else
             {
-                ImGui.TextDisabled("没有找到符合条件的资产。");
+                ImGui.TextDisabled(UiText.Get("没有找到符合条件的资产。"));
             }
             return;
         }
@@ -253,7 +253,7 @@ internal sealed class ProjectAssetBrowser
             if (activated)
             {
                 _selectedAsset = entry.RelativePath;
-                reportStatus($"已选择{ProjectAssetCatalog.KindLabel(entry.Kind)}：{entry.DisplayName}");
+                reportStatus(UiText.Format($"已选择{ProjectAssetCatalog.KindLabel(entry.Kind)}：{entry.DisplayName}"));
             }
 
             // 文件夹是导航项，不要求用户先选中再双击。单击立即进入，双击自然保持
@@ -261,7 +261,7 @@ internal sealed class ProjectAssetBrowser
             if (entry.IsFolder && activated)
             {
                 ActivateFolder(entry.RelativePath);
-                reportStatus($"已打开文件夹：{entry.DisplayName}");
+                reportStatus(UiText.Format($"已打开文件夹：{entry.DisplayName}"));
             }
             else if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
                      doubleClicked)
@@ -289,10 +289,10 @@ internal sealed class ProjectAssetBrowser
                 switch (entry.Kind)
                 {
                     case ProjectAssetKind.Material:
-                        reportStatus("材质资产：在右侧检查器中修改参数后保存");
+                        reportStatus(UiText.Get("材质资产：在右侧检查器中修改参数后保存"));
                         break;
                     case ProjectAssetKind.Scene:
-                        reportStatus("场景资产：用菜单“文件 > 打开场景”切换");
+                        reportStatus(UiText.Get("场景资产：用菜单“文件 > 打开场景”切换"));
                         break;
                     default:
                         OpenWithShell(project, entry.RelativePath, reportStatus);
@@ -318,7 +318,7 @@ internal sealed class ProjectAssetBrowser
             if (ImGui.BeginPopupContextItem("##资源右键菜单"))
             {
                 _selectedAsset = entry.RelativePath;
-                if (ImGui.MenuItem("打开"))
+                if (ImGui.MenuItem(UiText.Get("打开")))
                 {
                     if (entry.IsFolder)
                     {
@@ -335,42 +335,42 @@ internal sealed class ProjectAssetBrowser
                 if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
                     (entry.RelativePath.EndsWith(".mvmodel", StringComparison.OrdinalIgnoreCase) ||
                      entry.RelativePath.EndsWith(".mvworld", StringComparison.OrdinalIgnoreCase)) &&
-                    ImGui.MenuItem("添加引用到场景"))
+                    ImGui.MenuItem(UiText.Get("添加引用到场景")))
                 {
                     instantiateVoxelRequest?.Invoke(entry.RelativePath);
                 }
 
                 if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
-                    ImGui.MenuItem("导出为 .vox…"))
+                    ImGui.MenuItem(UiText.Get("导出为 .vox…")))
                 {
                     exportVoxRequest?.Invoke(entry.RelativePath);
                 }
 
                 if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
-                    ImGui.MenuItem("导出为 .qb…"))
+                    ImGui.MenuItem(UiText.Get("导出为 .qb…")))
                 {
                     exportQubicleRequest?.Invoke(entry.RelativePath);
                 }
 
                 if (!entry.IsFolder && entry.Kind == ProjectAssetKind.Prefab &&
-                    ImGui.MenuItem("实例化到场景"))
+                    ImGui.MenuItem(UiText.Get("实例化到场景")))
                 {
                     instantiatePrefabRequest?.Invoke(entry.RelativePath);
                 }
                 if (!entry.IsFolder && entry.Kind == ProjectAssetKind.Generator &&
-                    ImGui.MenuItem("在生成器面板打开"))
+                    ImGui.MenuItem(UiText.Get("在生成器面板打开")))
                 {
                     openGeneratorRequest?.Invoke(entry.RelativePath);
                 }
                 if (entry.IsFolder && project is not null)
                     DrawCreateAssetMenu(project, entry.RelativePath, reportStatus, assetChanged, openGeneratorRequest);
-                if (ImGui.MenuItem("在资源管理器中打开"))
+                if (ImGui.MenuItem(UiText.Get("在资源管理器中打开")))
                     RevealInExplorer(project, entry.RelativePath, reportStatus);
                 if (!entry.IsFolder)
                 {
-                    if (ImGui.MenuItem("重命名"))
+                    if (ImGui.MenuItem(UiText.Get("重命名")))
                         BeginRename(entry.RelativePath);
-                    if (ImGui.MenuItem("创建副本"))
+                    if (ImGui.MenuItem(UiText.Get("创建副本")))
                     {
                         var result = ProjectAssetOperations.Duplicate(project!, entry.RelativePath);
                         reportStatus(result.Message);
@@ -381,31 +381,31 @@ internal sealed class ProjectAssetBrowser
                             BeginRenameCreatedAsset(result.RelativePath);
                         }
                     }
-                    if (ImGui.MenuItem("移动到文件夹…"))
+                    if (ImGui.MenuItem(UiText.Get("移动到文件夹…")))
                     {
                         _movePath = entry.RelativePath;
                         _moveTargetFolder = Path.GetDirectoryName(entry.RelativePath)?.Replace('\\', '/') ?? string.Empty;
                         _openMoveDialog = true;
                     }
-                    if (ImGui.MenuItem("删除"))
+                    if (ImGui.MenuItem(UiText.Get("删除")))
                     {
                         _deletePath = entry.RelativePath;
                         _referencedBy = null;
                         _openDeleteDialog = true;
                     }
                 }
-                if (ImGui.MenuItem("复制相对路径"))
+                if (ImGui.MenuItem(UiText.Get("复制相对路径")))
                 {
                     ImGui.SetClipboardText(entry.RelativePath);
-                    reportStatus($"已复制相对路径：{entry.RelativePath}");
+                    reportStatus(UiText.Format($"已复制相对路径：{entry.RelativePath}"));
                 }
-                if (ImGui.MenuItem("复制绝对路径"))
+                if (ImGui.MenuItem(UiText.Get("复制绝对路径")))
                 {
                     var absolutePath = ResolveAssetPath(project, entry.RelativePath);
                     if (absolutePath is not null)
                     {
                         ImGui.SetClipboardText(absolutePath);
-                        reportStatus($"已复制绝对路径：{absolutePath}");
+                        reportStatus(UiText.Format($"已复制绝对路径：{absolutePath}"));
                     }
                 }
                 ImGui.EndPopup();
@@ -430,7 +430,7 @@ internal sealed class ProjectAssetBrowser
 
             DrawCenteredText(draw, entry.DisplayName, min.X, tileWidth, iconMin.Y + iconSize + 4F, EditorPalette.Text);
             var editing = IsEditingAsset(entry.RelativePath);
-            var kindLabel = ProjectAssetCatalog.KindLabel(entry.Kind) + (editing ? " · 编辑中" : string.Empty);
+            var kindLabel = ProjectAssetCatalog.KindLabel(entry.Kind) + (editing ? UiText.Get(" · 编辑中") : string.Empty);
             DrawCenteredText(draw, kindLabel, min.X, tileWidth,
                 iconMin.Y + iconSize + ImGui.GetTextLineHeight() + 5F,
                 editing ? EditorPalette.Accent : EditorPalette.MutedText);
@@ -447,7 +447,7 @@ internal sealed class ProjectAssetBrowser
         if (_renamePath is not null && CenteredModal.Begin("##资源重命名", ImGuiWindowFlags.AlwaysAutoResize))
         {
             var extension = ProjectAssetOperations.SplitName(_renameSourceName).Extension;
-            ImGui.TextUnformatted($"重命名{ProjectAssetCatalog.KindLabel(ProjectAssetCatalog.Classify(_renamePath, false))}");
+            ImGui.TextUnformatted(UiText.Format($"重命名{ProjectAssetCatalog.KindLabel(ProjectAssetCatalog.Classify(_renamePath, false))}"));
             ImGui.SetNextItemWidth(360F);
             if (_focusRenameInput)
             {
@@ -456,10 +456,10 @@ internal sealed class ProjectAssetBrowser
             }
             var entered = ImGui.InputText("##资源新名称", ref _renameName, 260,
                 ImGuiInputTextFlags.AutoSelectAll | ImGuiInputTextFlags.EnterReturnsTrue);
-            if (extension.Length > 0) ImGui.TextDisabled($"扩展名保持不变：{extension}");
-            var confirm = ImGui.Button("确定", UiScale.Size(110F, 0F)) || entered;
+            if (extension.Length > 0) ImGui.TextDisabled(UiText.Format($"扩展名保持不变：{extension}"));
+            var confirm = UiScale.Button(UiText.Get("确定"), 110F, 0F) || entered;
             ImGui.SameLine();
-            var cancel = ImGui.Button("取消", UiScale.Size(110F, 0F)) ||
+            var cancel = UiScale.Button(UiText.Get("取消"), 110F, 0F) ||
                          ImGui.IsKeyPressed(ImGuiKey.Escape);
             if (confirm)
             {
@@ -484,24 +484,24 @@ internal sealed class ProjectAssetBrowser
 
         if (_movePath is not null && CenteredModal.Begin("##资源移动", ImGuiWindowFlags.AlwaysAutoResize))
         {
-            ImGui.TextUnformatted("移动文件到 Assets 下的目标文件夹");
+            ImGui.TextUnformatted(UiText.Get("移动文件到 Assets 下的目标文件夹"));
             var folders = CollectFolders(project);
             var current = ProjectAssetOperations.NormalizeFolder(_moveTargetFolder);
-            var currentLabel = current.Length == 0 ? "（Assets 根目录）" : current;
+            var currentLabel = current.Length == 0 ? UiText.Get("（Assets 根目录）") : current;
             ImGui.SetNextItemWidth(360F);
             if (ImGui.BeginCombo("##资源目标文件夹", currentLabel))
             {
                 foreach (var folder in folders)
                 {
-                    var label = folder.Length == 0 ? "（Assets 根目录）" : folder;
+                    var label = folder.Length == 0 ? UiText.Get("（Assets 根目录）") : folder;
                     if (ImGui.Selectable(label, string.Equals(folder, current, StringComparison.OrdinalIgnoreCase)))
                         _moveTargetFolder = folder;
                 }
                 ImGui.EndCombo();
             }
-            var moveConfirm = ImGui.Button("确定", UiScale.Size(110F, 0F));
+            var moveConfirm = UiScale.Button(UiText.Get("确定"), 110F, 0F);
             ImGui.SameLine();
-            var moveCancel = ImGui.Button("取消", UiScale.Size(110F, 0F)) ||
+            var moveCancel = UiScale.Button(UiText.Get("取消"), 110F, 0F) ||
                              ImGui.IsKeyPressed(ImGuiKey.Escape);
             if (moveConfirm)
             {
@@ -531,38 +531,38 @@ internal sealed class ProjectAssetBrowser
             var referencingFiles = GetReferencingFiles(project, _deletePath);
             var isMaterial = ProjectAssetCatalog.Classify(_deletePath, false) == ProjectAssetKind.Material;
             var editingThisAsset = IsEditingAsset(_deletePath);
-            ImGui.TextWrapped($"确定删除文件“{Path.GetFileName(_deletePath)}”吗？");
+            ImGui.TextWrapped(UiText.Format($"确定删除文件“{Path.GetFileName(_deletePath)}”吗？"));
             if (editingThisAsset)
             {
                 ImGui.TextColored(new Vector4(1F, 0.5F, 0.3F, 1F),
-                    "该资产正在编辑空间中打开，删除后无法保存回原文件；请先返回场景再删除。");
+                    UiText.Get("该资产正在编辑空间中打开，删除后无法保存回原文件；请先返回场景再删除。"));
             }
             if (referenceCount > 0)
             {
                 ImGui.TextColored(new Vector4(1F, 0.5F, 0.3F, 1F),
-                    $"警告：该资产正被 {referenceCount} 个场景对象引用，删除后将出现断链。");
+                    UiText.Format($"警告：该资产正被 {referenceCount} 个场景对象引用，删除后将出现断链。"));
                 if (referenceNames.Count > 0)
-                    ImGui.TextWrapped($"引用模型或对象：{string.Join("、", referenceNames)}");
+                    ImGui.TextWrapped(UiText.Format($"引用模型或对象：{string.Join("、", referenceNames)}"));
             }
             if (isMaterial)
             {
-                ImGui.TextWrapped("删除后保留组件中的失效材质引用和本地槽位编号，不清空、不重编号；引用模型将使用默认外观。仍可确认继续删除。");
+                ImGui.TextWrapped(UiText.Get("删除后保留组件中的失效材质引用和本地槽位编号，不清空、不重编号；引用模型将使用默认外观。仍可确认继续删除。"));
             }
 
             if (referencingFiles.Count > 0)
             {
                 ImGui.TextColored(new Vector4(1F, 0.5F, 0.3F, 1F),
-                    $"警告：{string.Join("、", referencingFiles.Take(4))}" +
-                    (referencingFiles.Count > 4 ? $" 等 {referencingFiles.Count} 个项目文件" : "") +
-                    "引用了该资产，删除后将出现断链。");
+                    UiText.Format($"警告：{string.Join("、", referencingFiles.Take(4))}") +
+                    (referencingFiles.Count > 4 ? UiText.Format($" 等 {referencingFiles.Count} 个项目文件") : "") +
+                    UiText.Get("引用了该资产，删除后将出现断链。"));
             }
             ImGui.BeginDisabled(editingThisAsset);
-            var confirm = ImGui.Button("删除", UiScale.Size(110F, 0F));
+            var confirm = UiScale.Button(UiText.Get("删除"), 110F, 0F);
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && editingThisAsset)
-                ImGui.SetTooltip("正在编辑空间的资产不允许删除");
+                ImGui.SetTooltip(UiText.Get("正在编辑空间的资产不允许删除"));
             ImGui.SameLine();
-            var cancel = ImGui.Button("取消", UiScale.Size(110F, 0F));
+            var cancel = UiScale.Button(UiText.Get("取消"), 110F, 0F);
             if (confirm)
             {
                 var deletedPath = _deletePath;
@@ -693,12 +693,12 @@ internal sealed class ProjectAssetBrowser
 
     private string BuildBreadcrumb(ProjectHandle? project)
     {
-        var root = project is null ? "资产（未打开项目）" : "资产";
+        var root = project is null ? UiText.Get("资产（未打开项目）") : "资产";
         var path = ProjectAssetCatalog.DisplayPath(_selectedFolder);
         return path == "资产" ? root : $"{root}  /  {path["资产".Length..].TrimStart(' ', '/', '／')}";
     }
 
-    private static string FilterLabel(ProjectAssetKind? kind) => kind is null ? "筛选：全部" : ProjectAssetCatalog.KindLabel(kind.Value);
+    private static string FilterLabel(ProjectAssetKind? kind) => kind is null ? UiText.Get("筛选：全部") : ProjectAssetCatalog.KindLabel(kind.Value);
 
     /// <summary>收集 Assets 下可用于移动的目录，含根目录；深度设上限避免异常结构拖慢界面</summary>
     /// <param name="project">当前项目</param>
@@ -725,14 +725,14 @@ internal sealed class ProjectAssetBrowser
         var path = ResolveAssetPath(project, relativePath);
         if (path is null)
         {
-            reportStatus("请先打开项目再打开资产");
+            reportStatus(UiText.Get("请先打开项目再打开资产"));
             return;
         }
         try
         {
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
-        catch (Exception exception) { reportStatus($"打开资产失败：{exception.Message}"); }
+        catch (Exception exception) { reportStatus(UiText.Format($"打开资产失败：{exception.Message}")); }
     }
 
     private static void RevealInExplorer(ProjectHandle? project, string relativePath, Action<string> reportStatus)
@@ -740,7 +740,7 @@ internal sealed class ProjectAssetBrowser
         var path = ResolveAssetPath(project, relativePath);
         if (path is null)
         {
-            reportStatus("请先打开项目再定位资产");
+            reportStatus(UiText.Get("请先打开项目再定位资产"));
             return;
         }
         try
@@ -750,18 +750,18 @@ internal sealed class ProjectAssetBrowser
             else
                 Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
         }
-        catch (Exception exception) { reportStatus($"打开资源管理器失败：{exception.Message}"); }
+        catch (Exception exception) { reportStatus(UiText.Format($"打开资源管理器失败：{exception.Message}")); }
     }
 
     private void DrawCreateAssetMenu(ProjectHandle project, string folder, Action<string> reportStatus,
         Action<ProjectAssetChange> assetChanged, Action<string>? openGeneratorRequest)
     {
-        if (!ImGui.BeginMenu("创建")) return;
-        if (ImGui.BeginMenu("文件夹"))
+        if (!ImGui.BeginMenu(UiText.Get("创建"))) return;
+        if (ImGui.BeginMenu(UiText.Get("文件夹")))
         {
-            ImGui.SetNextItemWidth(Math.Max(ImGui.CalcTextSize("文件夹名称").X * 3F, ImGui.GetFontSize() * 12F));
-            ImGui.InputTextWithHint("##新文件夹名", "文件夹名称", ref _newFolderName, 128, ImGuiInputTextFlags.AutoSelectAll);
-            if (ImGui.Button("创建"))
+            ImGui.SetNextItemWidth(Math.Max(ImGui.CalcTextSize(UiText.Get("文件夹名称")).X * 3F, ImGui.GetFontSize() * 12F));
+            ImGui.InputTextWithHint("##新文件夹名", UiText.Get("文件夹名称"), ref _newFolderName, 128, ImGuiInputTextFlags.AutoSelectAll);
+            if (ImGui.Button(UiText.Get("创建")))
             {
                 var result = ProjectAssetOperations.CreateFolder(project, folder, _newFolderName);
                 reportStatus(result.Message);
@@ -773,19 +773,19 @@ internal sealed class ProjectAssetBrowser
             }
             ImGui.EndMenu();
         }
-        if (ImGui.MenuItem("体素数据")) CreateAssetAndRename(project, ProjectAssetOperations.KindVoxel, folder, reportStatus, assetChanged);
-        if (ImGui.MenuItem("场景")) CreateAssetAndRename(project, ProjectAssetOperations.KindScene, folder, reportStatus, assetChanged);
-        if (ImGui.MenuItem("调色盘")) CreateAssetAndRename(project, ProjectAssetOperations.KindPalette, folder, reportStatus, assetChanged);
-        if (ImGui.MenuItem("材质")) CreateAssetAndRename(project, ProjectAssetOperations.KindMaterial, folder, reportStatus, assetChanged);
-        if (ImGui.MenuItem("渲染预设")) CreateAssetAndRename(project, ProjectAssetOperations.KindRenderPreset, folder, reportStatus, assetChanged);
-        if (ImGui.MenuItem("动画片段")) CreateAssetAndRename(project, ProjectAssetOperations.KindAnimationClip, folder, reportStatus, assetChanged);
-        if (ImGui.MenuItem("时间轴")) CreateAssetAndRename(project, ProjectAssetOperations.KindTimeline, folder, reportStatus, assetChanged);
-        if (ImGui.MenuItem("生成器（JavaScript）")) CreateGeneratorAndOpen(project, ProjectAssetOperations.KindGeneratorJavaScript, folder, reportStatus, assetChanged, openGeneratorRequest);
-        if (ImGui.MenuItem("生成器（Lua）")) CreateGeneratorAndOpen(project, ProjectAssetOperations.KindGeneratorLua, folder, reportStatus, assetChanged, openGeneratorRequest);
-        if (ImGui.BeginMenu("文档"))
+        if (ImGui.MenuItem(UiText.Get("体素数据"))) CreateAssetAndRename(project, ProjectAssetOperations.KindVoxel, folder, reportStatus, assetChanged);
+        if (ImGui.MenuItem(UiText.Get("场景"))) CreateAssetAndRename(project, ProjectAssetOperations.KindScene, folder, reportStatus, assetChanged);
+        if (ImGui.MenuItem(UiText.Get("调色盘"))) CreateAssetAndRename(project, ProjectAssetOperations.KindPalette, folder, reportStatus, assetChanged);
+        if (ImGui.MenuItem(UiText.Get("材质"))) CreateAssetAndRename(project, ProjectAssetOperations.KindMaterial, folder, reportStatus, assetChanged);
+        if (ImGui.MenuItem(UiText.Get("渲染预设"))) CreateAssetAndRename(project, ProjectAssetOperations.KindRenderPreset, folder, reportStatus, assetChanged);
+        if (ImGui.MenuItem(UiText.Get("动画片段"))) CreateAssetAndRename(project, ProjectAssetOperations.KindAnimationClip, folder, reportStatus, assetChanged);
+        if (ImGui.MenuItem(UiText.Get("时间轴"))) CreateAssetAndRename(project, ProjectAssetOperations.KindTimeline, folder, reportStatus, assetChanged);
+        if (ImGui.MenuItem(UiText.Get("生成器（JavaScript）"))) CreateGeneratorAndOpen(project, ProjectAssetOperations.KindGeneratorJavaScript, folder, reportStatus, assetChanged, openGeneratorRequest);
+        if (ImGui.MenuItem(UiText.Get("生成器（Lua）"))) CreateGeneratorAndOpen(project, ProjectAssetOperations.KindGeneratorLua, folder, reportStatus, assetChanged, openGeneratorRequest);
+        if (ImGui.BeginMenu(UiText.Get("文档")))
         {
-            if (ImGui.MenuItem("文本文件")) CreateAssetAndRename(project, ProjectAssetOperations.KindDocument, folder, reportStatus, assetChanged);
-            if (ImGui.MenuItem("Markdown 文档")) CreateAssetAndRename(project, ProjectAssetOperations.KindMarkdown, folder, reportStatus, assetChanged);
+            if (ImGui.MenuItem(UiText.Get("文本文件"))) CreateAssetAndRename(project, ProjectAssetOperations.KindDocument, folder, reportStatus, assetChanged);
+            if (ImGui.MenuItem(UiText.Get("Markdown 文档"))) CreateAssetAndRename(project, ProjectAssetOperations.KindMarkdown, folder, reportStatus, assetChanged);
             ImGui.EndMenu();
         }
         ImGui.EndMenu();

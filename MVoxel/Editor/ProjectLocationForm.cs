@@ -7,7 +7,7 @@ namespace MVoxel.Editor;
 internal sealed class ProjectLocationForm
 {
     private string _lastPath = string.Empty;
-    private string _name = "新项目";
+    private string _name = UiText.Get("新项目");
     private string _location = string.Empty;
     private string _browsePath = string.Empty;
     private string _error = string.Empty;
@@ -20,43 +20,43 @@ internal sealed class ProjectLocationForm
             _name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             _location = Path.GetDirectoryName(path) ?? string.Empty;
         }
-        ImGui.TextUnformatted("项目名称");
+        ImGui.TextUnformatted(UiText.Get("项目名称"));
         ImGui.SetNextItemWidth(-1F);
         ImGui.InputText("##ProjectName", ref _name, 160, ImGuiInputTextFlags.AutoSelectAll);
-        ImGui.TextUnformatted("保存位置");
-        var buttonWidth = ImGui.CalcTextSize("浏览…").X + ImGui.GetStyle().FramePadding.X * 2F;
+        ImGui.TextUnformatted(UiText.Get("保存位置"));
+        var buttonWidth = ImGui.CalcTextSize(UiText.Get("浏览…")).X + ImGui.GetStyle().FramePadding.X * 2F;
         ImGui.SetNextItemWidth(Math.Max(80F, ImGui.GetContentRegionAvail().X - buttonWidth - ImGui.GetStyle().ItemSpacing.X));
         ImGui.InputText("##ProjectLocation", ref _location, 2048, ImGuiInputTextFlags.AutoSelectAll);
         ImGui.SameLine();
-        if (ImGui.Button("浏览…"))
+        if (ImGui.Button(UiText.Get("浏览…")))
         {
             Navigate(Directory.Exists(_location) ? _location : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-            ImGui.OpenPopup("选择项目保存位置");
+            ImGui.OpenPopup(UiText.Get("选择项目保存位置"));
         }
         ImGui.SetNextWindowSize(new Vector2(620F, 450F), ImGuiCond.Appearing);
-        if (CenteredModal.Begin("选择项目保存位置", ImGuiWindowFlags.AlwaysAutoResize))
+        if (CenteredModal.Begin(UiText.Get("选择项目保存位置"), ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.TextWrapped(_browsePath);
-            if (ImGui.Button("上一级")) Navigate(Path.GetDirectoryName(_browsePath) ?? _browsePath);
+            if (ImGui.Button(UiText.Get("上一级"))) Navigate(Path.GetDirectoryName(_browsePath) ?? _browsePath);
             ImGui.SameLine();
-            if (ImGui.Button("文档")) Navigate(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+            if (ImGui.Button(UiText.Get("文档"))) Navigate(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
             ImGui.SameLine();
-            if (ImGui.BeginCombo("磁盘", Path.GetPathRoot(_browsePath)))
+            if (ImGui.BeginCombo(UiText.Get("磁盘"), Path.GetPathRoot(_browsePath)))
             {
                 foreach (var drive in Environment.GetLogicalDrives())
                     if (ImGui.Selectable(drive)) Navigate(drive);
                 ImGui.EndCombo();
             }
             if (_error.Length > 0) ImGui.TextWrapped(_error);
-            if (ImGui.BeginChild("目录", new Vector2(-1F, 280F), ImGuiChildFlags.Borders))
+            if (ImGui.BeginChild(UiText.Get("目录"), new Vector2(-1F, 280F), ImGuiChildFlags.Borders))
             {
                 foreach (var directory in _directories)
                     if (ImGui.Selectable(Path.GetFileName(directory))) { Navigate(directory); break; }
             }
             ImGui.EndChild();
-            if (ImGui.Button("使用此位置")) { _location = _browsePath; ImGui.CloseCurrentPopup(); }
+            if (ImGui.Button(UiText.Get("使用此位置"))) { _location = _browsePath; ImGui.CloseCurrentPopup(); }
             ImGui.SameLine();
-            if (ImGui.Button("取消")) ImGui.CloseCurrentPopup();
+            if (ImGui.Button(UiText.Get("取消"))) ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
         }
         // 拼接留到提交时验证；非法字符不能导致绘制循环抛异常。
@@ -76,7 +76,7 @@ internal sealed class ProjectLocationForm
                 stem is "CON" or "PRN" or "AUX" or "NUL" ||
                 (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) && stem[3] is >= '1' and <= '9'))
             {
-                error = "请输入有效项目名称和绝对保存位置。";
+                error = UiText.Get("请输入有效项目名称和绝对保存位置。");
                 return false;
             }
             _ = Path.GetFullPath(path);

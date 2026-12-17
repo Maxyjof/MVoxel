@@ -47,10 +47,10 @@ public static class VoxMaterialExchange
                 asset.EmissiveScale ?? -1F));
             if (asset.EmissiveScale.HasValue || asset.AbsorptionStep.HasValue || asset.Ior.HasValue ||
                 asset.Metallic.HasValue || asset.Specular.HasValue || asset.Roughness.HasValue)
-                warnings.Add($"模型段{key.Part}槽{key.Slot}的表面参数映射到MATL，外观只能近似");
+                warnings.Add(UiText.Format($"模型段{key.Part}槽{key.Slot}的表面参数映射到MATL，外观只能近似"));
             if (asset.AbsorptionColor.HasValue || asset.Opacity.HasValue || asset.VolumeScattering.HasValue ||
                 asset.HazeDensity.HasValue || asset.ScatteringColor.HasValue)
-                warnings.Add($"模型段{key.Part}槽{key.Slot}的吸收色、不透明度或体积散射参数不能由当前VOX出口完整表示");
+                warnings.Add(UiText.Format($"模型段{key.Part}槽{key.Slot}的吸收色、不透明度或体积散射参数不能由当前VOX出口完整表示"));
             next++;
         }
 

@@ -68,9 +68,9 @@ public static class OneShotScriptRunner
         try
         {
             if (request.Source.Length > MaxSourceLength)
-                throw new InvalidDataException($"脚本超过 {MaxSourceLength / 1024} KiB 上限");
+                throw new InvalidDataException(UiText.Format($"脚本超过 {MaxSourceLength / 1024} KiB 上限"));
             if (request.Timeout <= TimeSpan.Zero || request.Timeout > TimeSpan.FromSeconds(60))
-                throw new ArgumentOutOfRangeException(nameof(request), "超时时间必须在 0 到 60 秒之间");
+                throw new ArgumentOutOfRangeException(nameof(request), UiText.Get("超时时间必须在 0 到 60 秒之间"));
 
             var language = string.Equals(request.Language, "lua", StringComparison.OrdinalIgnoreCase)
                 ? "Lua" : "JavaScript";

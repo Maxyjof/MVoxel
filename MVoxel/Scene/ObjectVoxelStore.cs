@@ -24,21 +24,21 @@ internal sealed class ObjectVoxelStore
     {
         ArgumentNullException.ThrowIfNull(merged);
         ArgumentNullException.ThrowIfNull(ownership);
-        if (primaryId == StableId.Empty) throw new ArgumentException("主模型标识不能为空", nameof(primaryId));
+        if (primaryId == StableId.Empty) throw new ArgumentException(UiText.Get("主模型标识不能为空"), nameof(primaryId));
         var version = merged.ContentVersion;
         var result = new ObjectVoxelStore();
         var assigned = new HashSet<VoxelCoord64>();
         foreach (var (objectId, coordinates) in ownership)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (objectId == primaryId) throw new InvalidDataException("主模型不能出现在分层归属表中");
+            if (objectId == primaryId) throw new InvalidDataException(UiText.Get("主模型不能出现在分层归属表中"));
             var writer = result.GetOrCreate(objectId).CreateBulkWriter();
             var processed = 0;
             foreach (var coordinate in coordinates)
             {
                 if ((processed++ & 4095) == 0) cancellation.ThrowIfCancellationRequested();
-                if (!assigned.Add(coordinate)) throw new InvalidDataException("合并世界存在重复的体素归属");
-                if (!merged.TryGet(coordinate, out var value)) throw new InvalidDataException("体素归属指向空坐标");
+                if (!assigned.Add(coordinate)) throw new InvalidDataException(UiText.Get("合并世界存在重复的体素归属"));
+                if (!merged.TryGet(coordinate, out var value)) throw new InvalidDataException(UiText.Get("体素归属指向空坐标"));
                 writer.Set(coordinate, value);
             }
         }
@@ -50,7 +50,7 @@ internal sealed class ObjectVoxelStore
             if (!assigned.Contains(coordinate)) primaryWriter.Set(coordinate, value);
         }
         if (merged.ContentVersion != version)
-            throw new InvalidOperationException("拆分期间体素世界发生变化，请重新尝试");
+            throw new InvalidOperationException(UiText.Get("拆分期间体素世界发生变化，请重新尝试"));
         return result;
     }
 
@@ -129,7 +129,7 @@ internal sealed class ObjectVoxelStore
         Action<bool>? onApplied = null)
     {
         if (delta == VoxelCoord64.Zero)
-            throw new ArgumentOutOfRangeException(nameof(delta), "平移量不能为零");
+            throw new ArgumentOutOfRangeException(nameof(delta), UiText.Get("平移量不能为零"));
         return new VoxelTranslationCommand(this, id, name, GetOrCreate(id), delta, onApplied);
     }
 
@@ -170,7 +170,7 @@ internal sealed class ObjectVoxelStore
         {
             var destination = transform(coordinate);
             if (!destinations.Add(destination))
-                throw new InvalidOperationException("对象变换产生重复体素坐标");
+                throw new InvalidOperationException(UiText.Get("对象变换产生重复体素坐标"));
             changes[destination] = value;
         }
         return new VoxelStrokeCommand(name, world,
@@ -271,7 +271,7 @@ internal sealed class ObjectVoxelStore
         foreach (var (id, source) in sources)
             if (!_objects.TryGetValue(id, out var current) || !ReferenceEquals(current, source.World) ||
                 current.ContentVersion != source.Version)
-                throw new InvalidOperationException("接收图层快照构建期间体素数据发生变化，请重新构建");
+                throw new InvalidOperationException(UiText.Get("接收图层快照构建期间体素数据发生变化，请重新构建"));
         return result;
     }
 

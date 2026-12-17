@@ -53,7 +53,7 @@ public static partial class SceneComponentTypes
     /// <param name="data">新的瓷砖参数</param>
     public static void WriteTileLayer(ComponentRecord component, TileLayerComponentData data)
     {
-        if (!IsTileLayer(component)) throw new ArgumentException("组件记录不是瓷砖铺设组件", nameof(component));
+        if (!IsTileLayer(component)) throw new ArgumentException(UiText.Get("组件记录不是瓷砖铺设组件"), nameof(component));
         TileLayerJson.Write(component, data);
     }
 
@@ -78,7 +78,7 @@ public static partial class SceneComponentTypes
     /// <param name="sortingOrder">排序顺序</param>
     public static void WriteTileSorting(ComponentRecord component, string sortingLayer, int sortingOrder)
     {
-        if (!IsTileLayer(component)) throw new ArgumentException("组件记录不是瓷砖铺设组件", nameof(component));
+        if (!IsTileLayer(component)) throw new ArgumentException(UiText.Get("组件记录不是瓷砖铺设组件"), nameof(component));
         var merged = component.Data.ValueKind == JsonValueKind.Object
             ? JsonNode.Parse(component.Data.GetRawText())!.AsObject() : new JsonObject();
         merged["sortingLayer"] = string.IsNullOrWhiteSpace(sortingLayer) ? "默认" : sortingLayer.Trim();
@@ -100,9 +100,9 @@ public static partial class SceneComponentTypes
         if (data.Source.Kind == VoxelSourceKind.Embedded)
             return TileSourcePayload.TryRead(component, out var embedded)
                 ? embedded
-                : new VoxelSource { Error = "未指定体素源" };
+                : new VoxelSource { Error = UiText.Get("未指定体素源") };
         if (context?.ResolveSource is null)
-            return new VoxelSource { Error = "无法读取体素源资产" };
+            return new VoxelSource { Error = UiText.Get("无法读取体素源资产") };
         return context.ResolveSource(data.Source);
     }
 

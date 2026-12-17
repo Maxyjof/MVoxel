@@ -280,7 +280,7 @@ internal sealed partial class ImGuiEditorWindow
                     else if (_objectVoxels.TryGetWorld(item.Id, out var actual) && actual.OccupiedVoxelCount != 0) continue;
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
-                { throw new InvalidOperationException($"无法检查预制体已删除对象“{item.Name}”", exception); }
+                { throw new InvalidOperationException(UiText.Format($"无法检查预制体已删除对象“{item.Name}”"), exception); }
                 scene.Objects.Remove(item); objectsById.Remove(item.Id); _objectVoxels.Remove(item.Id); root.Prefab.Links.Remove(idText);
                 if (_selectedSceneObjectId == item.Id) _selectedSceneObjectId = root.Id;
                 if (_voxelEditTargetId == item.Id) _voxelEditTargetId = null;
@@ -328,7 +328,7 @@ internal sealed partial class ImGuiEditorWindow
                 VoxelWorld? world = null;
                 try { if (model is not null) world = ReadPrefabVoxelComponent(model, clone); }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
-                { throw new InvalidOperationException($"无法加载预制体新增对象“{source.Name}”", exception); }
+                { throw new InvalidOperationException(UiText.Format($"无法加载预制体新增对象“{source.Name}”"), exception); }
                 scene.Objects.Add(clone);
                 objectsById[clone.Id] = clone;
                 if (world is not null) _objectVoxels.SetWorld(clone.Id, world);
@@ -376,7 +376,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
         {
-            throw new InvalidOperationException($"无法同步预制体实例“{instance.Name}”的体素", exception);
+            throw new InvalidOperationException(UiText.Format($"无法同步预制体实例“{instance.Name}”的体素"), exception);
         }
     }
 
@@ -386,10 +386,10 @@ internal sealed partial class ImGuiEditorWindow
         var model = data.Model;
         if (string.IsNullOrWhiteSpace(model))
             return EmbeddedVoxelData.HasData(component) ? EmbeddedVoxelData.Read(component) : new VoxelWorld();
-        if (_project is null) throw new InvalidOperationException("项目未打开");
+        if (_project is null) throw new InvalidOperationException(UiText.Get("项目未打开"));
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_project.AssetsPath)) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(_project.RootPath, model.Replace('/', Path.DirectorySeparatorChar)));
-        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("模型路径不在项目资产内");
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(UiText.Get("模型路径不在项目资产内"));
         return ResolveAssetWorld(new ModelLoadKey(path, GetSceneModelOrigin(instance), data.SourceSegment), null, default);
     }
 }

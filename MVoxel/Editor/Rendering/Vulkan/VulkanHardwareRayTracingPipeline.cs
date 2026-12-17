@@ -208,7 +208,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         var voxels = (int)Math.Min(limit, (ulong)MaxHardwareRayTracingVoxels);
         // 用户日志里要能直接看出这台机器为什么回退：写明上限由显存预算还是图元上限决定
         MVoxelLog.Info($"硬件加速容量：本机上限 {voxels:N0} 格（显存 {deviceLocalBytes / (1024UL * 1024UL)} MB，" +
-            $"预算 {budget / (1024UL * 1024UL)} MB，图元上限 {maxPrimitiveCount:N0}，绝对上限 {MaxHardwareRayTracingVoxels:N0}）");
+            UiText.Format($"预算 {budget / (1024UL * 1024UL)} MB，图元上限 {maxPrimitiveCount:N0}，绝对上限 {MaxHardwareRayTracingVoxels:N0}）"));
         return voxels;
     }
 
@@ -362,7 +362,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             if (geometryMs + blasMs >= 12.0)
             {
                 MVoxelLog.Info($"拖动实例几何重建：总计 {geometryMs + blasMs:0.0}ms" +
-                    $"（几何 {geometryMs:0.0}ms，BLAS {blasMs:0.0}ms），体素 {dragCells.Count:N0}");
+                    UiText.Format($"（几何 {geometryMs:0.0}ms，BLAS {blasMs:0.0}ms），体素 {dragCells.Count:N0}"));
             }
 
             return _tlas.Handle != 0;
@@ -448,7 +448,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             });
 
             void* mapped = null;
-            Check(_api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), "映射硬件 RT 导出暂存缓冲");
+            Check(_api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), UiText.Get("映射硬件 RT 导出暂存缓冲"));
             try
             {
                 Marshal.Copy((nint)mapped, pixels, 0, pixels.Length);
@@ -493,7 +493,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
 
         if (workset.Cells.Count > MaxAccelerationVoxels)
         {
-            _lastError = $"硬件 RT 体素数量 {workset.Cells.Count:N0} 超过本机显存预算上限 {MaxAccelerationVoxels:N0}，已回退 Vulkan Compute";
+            _lastError = UiText.Format($"硬件 RT 体素数量 {workset.Cells.Count:N0} 超过本机显存预算上限 {MaxAccelerationVoxels:N0}，已回退 Vulkan Compute");
             if (_oversizedWarningVersion != workset.SourceVersion)
             {
                 _oversizedWarningVersion = workset.SourceVersion;
@@ -556,7 +556,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
 
         if (!FitsAccelerationLimits(cells.Count + (dragCells?.Count ?? 0)))
         {
-            _lastError = $"场景 {cells.Count:N0} 格超过此设备的加速结构容量上限 {MaxAccelerationVoxels:N0}，已回退软件遍历";
+            _lastError = UiText.Format($"场景 {cells.Count:N0} 格超过此设备的加速结构容量上限 {MaxAccelerationVoxels:N0}，已回退软件遍历");
             return false;
         }
 
@@ -616,7 +616,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             // 半透明标记会错位，阴影就会错误地穿过水面或玻璃。
             // 这里同时保留一份与加速结构同序的体素快照：编辑期加速结构还没重建时，
             // 硬件阴影仍按快照读取半透明标记，不必退回整帧软件 BVH
-            Check(_api.DeviceWaitIdle(_device), "等待硬件阴影加速结构重建");
+            Check(_api.DeviceWaitIdle(_device), UiText.Get("等待硬件阴影加速结构重建"));
             _lastBuildIdleMs = phaseWatch.Elapsed.TotalMilliseconds;
             phaseWatch.Restart();
             DestroyAccelerationResources();
@@ -653,7 +653,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             if (_lastBuildMs >= SlowAccelerationBuildMs)
             {
                 MVoxelLog.Warn(
-                    $"硬件阴影加速结构重建偏慢：总计 {_lastBuildMs:0.0}ms（等待设备 {_lastBuildIdleMs:0.0}ms，几何 {_lastGeometryMs:0.0}ms，BLAS {_lastBlasMs:0.0}ms，TLAS {_lastTlasMs:0.0}ms），体素 {cells.Count:N0}，设备 {_context.DeviceName}");
+                    UiText.Format($"硬件阴影加速结构重建偏慢：总计 {_lastBuildMs:0.0}ms（等待设备 {_lastBuildIdleMs:0.0}ms，几何 {_lastGeometryMs:0.0}ms，BLAS {_lastBlasMs:0.0}ms，TLAS {_lastTlasMs:0.0}ms），体素 {cells.Count:N0}，设备 {_context.DeviceName}"));
             }
             return _tlas.Handle != 0;
         }
@@ -670,7 +670,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             if (idleResult == Result.ErrorDeviceLost)
             {
                 _context.MarkDeviceLost();
-                throw new InvalidOperationException("硬件阴影失败后等待设备：ErrorDeviceLost", exception);
+                throw new InvalidOperationException(UiText.Get("硬件阴影失败后等待设备：ErrorDeviceLost"), exception);
             }
             if (idleResult == Result.Success)
             {
@@ -690,7 +690,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
     {
         if (_sourceVersion == workset.SourceVersion && IsReady) return;
         if (!FitsAccelerationLimits(workset.Cells.Count))
-            throw new InvalidOperationException("场景超过此设备的加速结构容量");
+            throw new InvalidOperationException(UiText.Get("场景超过此设备的加速结构容量"));
         _api.DeviceWaitIdle(_device);
         DestroyAccelerationResources();
         CreateGeometryBuffers(workset.Cells, includeCellBuffer: true);
@@ -946,7 +946,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             Size = sizes.AccelerationStructureSize,
             Type = AccelerationStructureTypeKHR.BottomLevelKhr,
         };
-        Check(_accelerationApi.CreateAccelerationStructure(_device, in createInfo, null, out blas), "创建体素 BLAS");
+        Check(_accelerationApi.CreateAccelerationStructure(_device, in createInfo, null, out blas), UiText.Get("创建体素 BLAS"));
         EnsureScratch(sizes.BuildScratchSize);
         info.DstAccelerationStructure = blas;
         info.ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = _scratchAddress };
@@ -1021,7 +1021,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             Size = sizes.AccelerationStructureSize,
             Type = AccelerationStructureTypeKHR.TopLevelKhr,
         };
-        Check(_accelerationApi.CreateAccelerationStructure(_device, in createInfo, null, out _tlas), "创建体素 TLAS");
+        Check(_accelerationApi.CreateAccelerationStructure(_device, in createInfo, null, out _tlas), UiText.Get("创建体素 TLAS"));
         _tlasScratchSize = sizes.BuildScratchSize;
         RebuildTlas();
     }
@@ -1167,7 +1167,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
                 MaxPipelineRayRecursionDepth = 1,
                 Layout = _pipelineLayout,
             };
-            Check(_rayTracingApi.CreateRayTracingPipelines(_device, default, _context.PipelineCacheHandle, 1, in createInfo, null, out _pipeline), "创建 Vulkan 硬件 RT Pipeline");
+            Check(_rayTracingApi.CreateRayTracingPipelines(_device, default, _context.PipelineCacheHandle, 1, in createInfo, null, out _pipeline), UiText.Get("创建 Vulkan 硬件 RT Pipeline"));
         }
         finally
         {
@@ -1215,7 +1215,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         bindings[3] = new(3, DescriptorType.StorageBuffer, 1, stages);
         DescriptorSetLayoutCreateInfo createInfo = new() { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 4, PBindings = bindings };
         DescriptorSetLayout layout = default;
-        Check(_api.CreateDescriptorSetLayout(_device, in createInfo, null, out layout), "创建硬件 RT 描述符布局");
+        Check(_api.CreateDescriptorSetLayout(_device, in createInfo, null, out layout), UiText.Get("创建硬件 RT 描述符布局"));
         return layout;
     }
 
@@ -1231,7 +1231,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         sizes[2] = new(DescriptorType.StorageBuffer, 2);
         DescriptorPoolCreateInfo info = new() { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 3, PPoolSizes = sizes };
         DescriptorPool pool = default;
-        Check(_api.CreateDescriptorPool(_device, in info, null, out pool), "创建硬件 RT 描述符池");
+        Check(_api.CreateDescriptorPool(_device, in info, null, out pool), UiText.Get("创建硬件 RT 描述符池"));
         return pool;
     }
 
@@ -1244,7 +1244,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         var layout = _descriptorLayout;
         DescriptorSetAllocateInfo info = new() { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _descriptorPool, DescriptorSetCount = 1, PSetLayouts = &layout };
         DescriptorSet set = default;
-        Check(_api.AllocateDescriptorSets(_device, in info, out set), "分配硬件 RT 描述符集");
+        Check(_api.AllocateDescriptorSets(_device, in info, out set), UiText.Get("分配硬件 RT 描述符集"));
         return set;
     }
 
@@ -1257,7 +1257,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         var layout = _descriptorLayout;
         PipelineLayoutCreateInfo info = new() { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &layout };
         PipelineLayout result = default;
-        Check(_api.CreatePipelineLayout(_device, in info, null, out result), "创建硬件 RT 管线布局");
+        Check(_api.CreatePipelineLayout(_device, in info, null, out result), UiText.Get("创建硬件 RT 管线布局"));
         return result;
     }
 
@@ -1309,10 +1309,10 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit,
             InitialLayout = ImageLayout.Undefined,
         };
-        Check(_api.CreateImage(_device, in info, null, out _outputImage), "创建硬件 RT 输出图像");
+        Check(_api.CreateImage(_device, in info, null, out _outputImage), UiText.Get("创建硬件 RT 输出图像"));
         _api.GetImageMemoryRequirements(_device, _outputImage, out var requirements);
         _outputMemory = AllocateMemory(requirements, MemoryPropertyFlags.DeviceLocalBit);
-        Check(_api.BindImageMemory(_device, _outputImage, _outputMemory, 0), "绑定硬件 RT 输出图像");
+        Check(_api.BindImageMemory(_device, _outputImage, _outputMemory, 0), UiText.Get("绑定硬件 RT 输出图像"));
         _outputView = CreateImageView(_outputImage);
         _displayTextureId = _imguiRenderer.RegisterExternalTexture(_outputView);
         _outputWidth = width;
@@ -1332,7 +1332,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         var values = VoxelRenderParameters.Build(settings, frameState, frameState.FrameIndex);
         values[VoxelRenderParameters.VoxelCount] = workset.Cells.Count;
         void* mapped = null;
-        Check(_api.MapMemory(_device, _parameterMemory, 0, (ulong)(values.Length * sizeof(float)), 0, &mapped), "映射硬件 RT 参数缓冲");
+        Check(_api.MapMemory(_device, _parameterMemory, 0, (ulong)(values.Length * sizeof(float)), 0, &mapped), UiText.Get("映射硬件 RT 参数缓冲"));
         try
         {
             fixed (float* source = values) System.Buffer.MemoryCopy(source, mapped, values.Length * sizeof(float), values.Length * sizeof(float));
@@ -1463,13 +1463,13 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         usage |= BufferUsageFlags.ShaderDeviceAddressBit;
         BufferCreateInfo info = new() { SType = StructureType.BufferCreateInfo, Size = Math.Max(size, 1), Usage = usage, SharingMode = SharingMode.Exclusive };
         VkBuffer buffer = default;
-        Check(_api.CreateBuffer(_device, in info, null, out buffer), "创建硬件 RT 缓冲");
+        Check(_api.CreateBuffer(_device, in info, null, out buffer), UiText.Get("创建硬件 RT 缓冲"));
         memory = default;
         try
         {
             _api.GetBufferMemoryRequirements(_device, buffer, out var requirements);
             memory = AllocateMemory(requirements, hostVisible ? MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit : MemoryPropertyFlags.DeviceLocalBit, deviceAddress: true);
-            Check(_api.BindBufferMemory(_device, buffer, memory, 0), "绑定硬件 RT 缓冲");
+            Check(_api.BindBufferMemory(_device, buffer, memory, 0), UiText.Get("绑定硬件 RT 缓冲"));
             return buffer;
         }
         catch (Exception exception)
@@ -1536,7 +1536,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
     private void UploadMapped(DeviceMemory memory, ReadOnlySpan<byte> data)
     {
         void* mapped = null;
-        Check(_api.MapMemory(_device, memory, 0, (ulong)Math.Max(data.Length, 1), 0, &mapped), "映射硬件 RT 主机缓冲");
+        Check(_api.MapMemory(_device, memory, 0, (ulong)Math.Max(data.Length, 1), 0, &mapped), UiText.Get("映射硬件 RT 主机缓冲"));
         try
         {
             data.CopyTo(new Span<byte>(mapped, data.Length));
@@ -1557,7 +1557,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         if (selectionFlags.Length < count || outlineFlags.Length < count) return;
         var size = (ulong)count * CellStride;
         void* mapped = null;
-        Check(_api.MapMemory(_device, _cellMemory, 0, size, 0, &mapped), "映射加速结构体素快照标记");
+        Check(_api.MapMemory(_device, _cellMemory, 0, size, 0, &mapped), UiText.Get("映射加速结构体素快照标记"));
         try
         {
             var bytes = new Span<byte>(mapped, (int)size);
@@ -1616,7 +1616,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
                 (type.PropertyFlags & MemoryPropertyFlags.ProtectedBit) == 0 &&
                 (type.PropertyFlags & properties) == properties) break;
         }
-        if (index >= memoryProperties.MemoryTypeCount) throw new InvalidOperationException($"没有满足硬件 RT 内存属性的 Vulkan 内存类型：{properties}");
+        if (index >= memoryProperties.MemoryTypeCount) throw new InvalidOperationException(UiText.Format($"没有满足硬件 RT 内存属性的 Vulkan 内存类型：{properties}"));
         MemoryAllocateFlagsInfo addressFlags = new()
         {
             SType = StructureType.MemoryAllocateFlagsInfo,
@@ -1625,7 +1625,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         MemoryAllocateInfo info = new() { SType = StructureType.MemoryAllocateInfo, AllocationSize = requirements.Size, MemoryTypeIndex = index };
         if (deviceAddress) info.PNext = &addressFlags;
         DeviceMemory memory = default;
-        Check(_api.AllocateMemory(_device, in info, null, out memory), "分配硬件 RT 内存");
+        Check(_api.AllocateMemory(_device, in info, null, out memory), UiText.Get("分配硬件 RT 内存"));
         return memory;
     }
 
@@ -1645,7 +1645,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
             SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
         };
         ImageView view = default;
-        Check(_api.CreateImageView(_device, in info, null, out view), "创建硬件 RT 输出视图");
+        Check(_api.CreateImageView(_device, in info, null, out view), UiText.Get("创建硬件 RT 输出视图"));
         return view;
     }
 
@@ -1758,7 +1758,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         {
             ShaderModuleCreateInfo info = new() { SType = StructureType.ShaderModuleCreateInfo, CodeSize = (nuint)(words.Length * sizeof(uint)), PCode = code };
             ShaderModule module = default;
-            Check(_api.CreateShaderModule(_device, in info, null, out module), "创建硬件 RT ShaderModule");
+            Check(_api.CreateShaderModule(_device, in info, null, out module), UiText.Get("创建硬件 RT ShaderModule"));
             return module;
         }
     }
@@ -1770,7 +1770,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
     /// <param name="operation">操作名称</param>
     private static void Check(Result result, string operation)
     {
-        if (result != Result.Success) throw new InvalidOperationException($"{operation}失败：{result}");
+        if (result != Result.Success) throw new InvalidOperationException(UiText.Format($"{operation}失败：{result}"));
     }
 
     private readonly record struct ShaderBindingTable(

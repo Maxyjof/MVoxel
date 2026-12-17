@@ -53,21 +53,21 @@ public static partial class SceneComponentTypes
 
     public static readonly IReadOnlyList<SceneComponentDefinition> BuiltInDefinitions =
     [
-        new(Transform, "变换", "基础", true),
-        new(VoxelModel, "模型", "体素", true),
-        new(VoxelSelection, "体素框选", "体素", true),
-        new(CurveRenderer, "曲线渲染器", "体素", true),
-        new(TreeGenerator, "树生成器", "体素", true),
-        new(TileLayer, "瓷砖铺设", "体素", true),
-        new(Camera, "相机", "视图", true),
-        new(Light, "光照", "渲染", true),
-        new(ProbeVolume, "自动探针", "渲染", true),
-        new(PostProcessOverride, "局部后处理覆盖", "环境交互", true),
-        new(WindField, "局部风场", "环境交互", true),
-        new(WindReceiver, "风力接收器", "环境交互", true),
-        new(PuddleDecal, "积水投射", "环境交互", true),
-        new(SnowDecal, "积雪投射", "环境交互", true),
-        new(Animation, "动画", "动画", true),
+        new(Transform, UiText.Get("变换"), UiText.Get("基础"), true),
+        new(VoxelModel, UiText.Get("模型"), UiText.Get("体素"), true),
+        new(VoxelSelection, UiText.Get("体素框选"), UiText.Get("体素"), true),
+        new(CurveRenderer, UiText.Get("曲线渲染器"), UiText.Get("体素"), true),
+        new(TreeGenerator, UiText.Get("树生成器"), UiText.Get("体素"), true),
+        new(TileLayer, UiText.Get("瓷砖铺设"), UiText.Get("体素"), true),
+        new(Camera, UiText.Get("相机"), UiText.Get("视图"), true),
+        new(Light, UiText.Get("光照"), UiText.Get("渲染"), true),
+        new(ProbeVolume, UiText.Get("自动探针"), UiText.Get("渲染"), true),
+        new(PostProcessOverride, UiText.Get("局部后处理覆盖"), UiText.Get("环境交互"), true),
+        new(WindField, UiText.Get("局部风场"), UiText.Get("环境交互"), true),
+        new(WindReceiver, UiText.Get("风力接收器"), UiText.Get("环境交互"), true),
+        new(PuddleDecal, UiText.Get("积水投射"), UiText.Get("环境交互"), true),
+        new(SnowDecal, UiText.Get("积雪投射"), UiText.Get("环境交互"), true),
+        new(Animation, UiText.Get("动画"), UiText.Get("动画"), true),
     ];
 
     public static bool IsAnimation(ComponentRecord? component) => component is not null && string.Equals(component.TypeId, Animation, StringComparison.Ordinal);
@@ -75,7 +75,7 @@ public static partial class SceneComponentTypes
     public static AnimationComponentData ReadAnimation(ComponentRecord component) => IsAnimation(component) && component.Data.ValueKind == JsonValueKind.Object ? component.Data.Deserialize<AnimationComponentData>()?.Normalize() ?? new AnimationComponentData() : new AnimationComponentData();
     public static void WriteAnimation(ComponentRecord component, AnimationComponentData data)
     {
-        if (!IsAnimation(component)) throw new ArgumentException("组件记录不是动画组件", nameof(component));
+        if (!IsAnimation(component)) throw new ArgumentException(UiText.Get("组件记录不是动画组件"), nameof(component));
         component.Data = MergeComponentData(component.Data, JsonSerializer.SerializeToElement(data.Normalize(), JsonOptions));
     }
 
@@ -103,7 +103,7 @@ public static partial class SceneComponentTypes
 
     public static void WritePostProcessOverride(ComponentRecord component, PostProcessOverrideComponentData data)
     {
-        if (!IsPostProcessOverride(component)) throw new ArgumentException("组件记录不是局部后处理覆盖组件", nameof(component));
+        if (!IsPostProcessOverride(component)) throw new ArgumentException(UiText.Get("组件记录不是局部后处理覆盖组件"), nameof(component));
         component.Data = MergeComponentData(component.Data, JsonSerializer.SerializeToElement(data.Normalize(), FieldJsonOptions));
     }
 
@@ -127,7 +127,7 @@ public static partial class SceneComponentTypes
 
     public static SurfaceDepositComponentData ReadSurfaceDeposit(ComponentRecord component)
     {
-        if (!IsSurfaceDeposit(component)) throw new ArgumentException("组件记录不是积水或积雪投射组件", nameof(component));
+        if (!IsSurfaceDeposit(component)) throw new ArgumentException(UiText.Get("组件记录不是积水或积雪投射组件"), nameof(component));
         return component.Data.ValueKind == JsonValueKind.Object
             ? component.Data.Deserialize<SurfaceDepositComponentData>(FieldJsonOptions)?.Normalize() ?? DefaultSurfaceDeposit(component)
             : DefaultSurfaceDeposit(component);
@@ -135,7 +135,7 @@ public static partial class SceneComponentTypes
 
     public static void WriteSurfaceDeposit(ComponentRecord component, SurfaceDepositComponentData data)
     {
-        if (!IsSurfaceDeposit(component)) throw new ArgumentException("组件记录不是积水或积雪投射组件", nameof(component));
+        if (!IsSurfaceDeposit(component)) throw new ArgumentException(UiText.Get("组件记录不是积水或积雪投射组件"), nameof(component));
         component.Data = MergeComponentData(component.Data, JsonSerializer.SerializeToElement(data.Normalize(), FieldJsonOptions));
     }
 
@@ -154,7 +154,7 @@ public static partial class SceneComponentTypes
 
     public static void WriteWindField(ComponentRecord component, WindFieldComponentData data)
     {
-        if (!IsWindField(component)) throw new ArgumentException("组件记录不是局部风场组件", nameof(component));
+        if (!IsWindField(component)) throw new ArgumentException(UiText.Get("组件记录不是局部风场组件"), nameof(component));
         component.Data = MergeComponentData(component.Data, JsonSerializer.SerializeToElement(data.Normalize(), FieldJsonOptions));
     }
 
@@ -170,7 +170,7 @@ public static partial class SceneComponentTypes
 
     public static void WriteWindReceiver(ComponentRecord component, WindReceiverComponentData data)
     {
-        if (!IsWindReceiver(component)) throw new ArgumentException("组件记录不是风力接收器组件", nameof(component));
+        if (!IsWindReceiver(component)) throw new ArgumentException(UiText.Get("组件记录不是风力接收器组件"), nameof(component));
         component.Data = MergeComponentData(component.Data, JsonSerializer.SerializeToElement(data.Normalize(), FieldJsonOptions));
     }
 
@@ -204,7 +204,7 @@ public static partial class SceneComponentTypes
 
     public static void WriteVoxelSelection(ComponentRecord component, VoxelSelectionComponentData data)
     {
-        if (!IsVoxelSelection(component)) throw new ArgumentException("组件记录不是体素框选组件", nameof(component));
+        if (!IsVoxelSelection(component)) throw new ArgumentException(UiText.Get("组件记录不是体素框选组件"), nameof(component));
         component.SchemaVersion = VoxelSelectionSchemaVersion;
         component.Data = MergeComponentData(component.Data, JsonSerializer.SerializeToElement(data.Normalize(), FieldJsonOptions));
     }
@@ -226,7 +226,7 @@ public static partial class SceneComponentTypes
 
     public static void WriteProbeVolume(ComponentRecord component, ProbeVolumeComponentData data)
     {
-        if (!IsProbeVolume(component)) throw new ArgumentException("组件记录不是探针组件", nameof(component));
+        if (!IsProbeVolume(component)) throw new ArgumentException(UiText.Get("组件记录不是探针组件"), nameof(component));
         component.Data = MergeComponentData(component.Data, JsonSerializer.SerializeToElement(data.Normalize(), JsonOptions));
     }
 
@@ -260,7 +260,7 @@ public static partial class SceneComponentTypes
         var data = component.Data;
         return new VoxelModelComponentData(
             ReadString(data, "model"),
-            ReadString(data, "part", "模型"),
+            ReadString(data, "part", UiText.Get("模型")),
             data.TryGetProperty("voxelCount", out var count) && count.TryGetInt32(out var voxelCount)
                 ? Math.Max(0, voxelCount)
                 : 0,
@@ -310,11 +310,11 @@ public static partial class SceneComponentTypes
     /// </summary>
     public static void WriteVoxelModel(ComponentRecord component, VoxelModelComponentData data)
     {
-        if (!IsVoxelModel(component)) throw new ArgumentException("组件记录不是体素模型组件", nameof(component));
+        if (!IsVoxelModel(component)) throw new ArgumentException(UiText.Get("组件记录不是体素模型组件"), nameof(component));
         var updated = JsonSerializer.SerializeToNode(data with
         {
             Model = data.Model.Trim(),
-            Part = string.IsNullOrWhiteSpace(data.Part) ? "模型" : data.Part.Trim(),
+            Part = string.IsNullOrWhiteSpace(data.Part) ? UiText.Get("模型") : data.Part.Trim(),
             VoxelCount = Math.Max(0, data.VoxelCount),
             ScaleX = ClampModelScale(data.ScaleX),
             ScaleY = ClampModelScale(data.ScaleY),
@@ -402,7 +402,7 @@ public static partial class SceneComponentTypes
     /// </summary>
     public static void WriteLight(ComponentRecord component, LightComponentData data)
     {
-        if (!IsLight(component)) throw new ArgumentException("组件记录不是光照组件", nameof(component));
+        if (!IsLight(component)) throw new ArgumentException(UiText.Get("组件记录不是光照组件"), nameof(component));
         component.Data = MergeComponentData(component.Data, JsonSerializer.SerializeToElement(data.Normalize(), JsonOptions));
     }
 
@@ -519,7 +519,7 @@ public static partial class SceneComponentTypes
     {
         if (!IsCamera(component))
         {
-            throw new ArgumentException("组件记录不是相机组件", nameof(component));
+            throw new ArgumentException(UiText.Get("组件记录不是相机组件"), nameof(component));
         }
 
         component.Data = MergeComponentData(component.Data, SerializeCameraData(data), mergeCameraEffects: true);
@@ -603,7 +603,7 @@ public readonly record struct VoxelModelComponentData(
     float RotationX = 0F, float RotationY = 0F, float RotationZ = 0F,
     bool MirrorY = false, bool MirrorZ = false)
 {
-    public static VoxelModelComponentData Default => new(string.Empty, "模型", 0, string.Empty);
+    public static VoxelModelComponentData Default => new(string.Empty, UiText.Get("模型"), 0, string.Empty);
 }
 
 /// <summary>模型组件的本地体素材质槽到共享材质资产的映射。</summary>

@@ -52,7 +52,7 @@ public static class VoxelRescaler
         ArgumentNullException.ThrowIfNull(source);
         if (!float.IsFinite(factorX) || factorX <= 0f || !float.IsFinite(factorY) || factorY <= 0f || !float.IsFinite(factorZ) || factorZ <= 0f)
         {
-            throw new ArgumentOutOfRangeException(nameof(factorX), factorX, "缩放倍数必须是大于零的有限数值");
+            throw new ArgumentOutOfRangeException(nameof(factorX), factorX, UiText.Get("缩放倍数必须是大于零的有限数值"));
         }
 
         cancellation.ThrowIfCancellationRequested();
@@ -249,7 +249,7 @@ public static class VoxelRescaler
     {
         if (!double.IsFinite(value) || value < -MaximumBoundMagnitude || value > MaximumBoundMagnitude)
         {
-            throw new InvalidOperationException("缩放后的包围盒超出坐标表示范围，请减小缩放倍数");
+            throw new InvalidOperationException(UiText.Get("缩放后的包围盒超出坐标表示范围，请减小缩放倍数"));
         }
     }
 
@@ -268,7 +268,7 @@ public static class VoxelRescaler
         }
         catch (OverflowException error)
         {
-            throw new InvalidOperationException($"缩放后的包围盒在 {axis} 轴超出坐标表示范围", error);
+            throw new InvalidOperationException(UiText.Format($"缩放后的包围盒在 {axis} 轴超出坐标表示范围"), error);
         }
     }
 

@@ -25,10 +25,10 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>拒绝未登记的参数，避免拼错字段却静默生效</summary>
     private static void RequireAutomationArguments(JsonElement arguments, string subject, params string[] allowed)
     {
-        if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException("参数必须是对象");
+        if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException(UiText.Get("参数必须是对象"));
         foreach (var property in arguments.EnumerateObject())
             if (!allowed.Contains(property.Name, StringComparer.Ordinal))
-                throw new ArgumentException($"不支持的{subject}参数：{property.Name}");
+                throw new ArgumentException(UiText.Format($"不支持的{subject}参数：{property.Name}"));
     }
 
     private static TimelineAsset CloneTimeline(TimelineAsset source)
@@ -97,9 +97,9 @@ internal sealed partial class ImGuiEditorWindow
     {
         RequireTimelineArguments(arguments, "timeline", "path", "save", "overwrite");
         if (!arguments.TryGetProperty("timeline", out var node) || node.ValueKind != JsonValueKind.Object)
-            throw new ArgumentException("timeline 参数必须是时间轴对象");
+            throw new ArgumentException(UiText.Get("timeline 参数必须是时间轴对象"));
         var timeline = node.Deserialize<TimelineAsset>(TimelineAutomationJson)
-            ?? throw new ArgumentException("timeline 无法解析为时间轴");
+            ?? throw new ArgumentException(UiText.Get("timeline 无法解析为时间轴"));
         timeline.Normalize();
         var relativePath = ReadString(arguments, "path");
         var save = ReadBoolean(arguments, "save") ?? true;
@@ -111,7 +111,7 @@ internal sealed partial class ImGuiEditorWindow
         else if (save)
         {
             if (string.IsNullOrWhiteSpace(_timelineAssetPath))
-                throw new InvalidOperationException("当前是临时时间轴，请传 path 指定保存位置");
+                throw new InvalidOperationException(UiText.Get("当前是临时时间轴，请传 path 指定保存位置"));
             targetFull = ResolveTimelinePath(_timelineAssetPath);
         }
         var targetRelative = targetFull is null
@@ -122,7 +122,7 @@ internal sealed partial class ImGuiEditorWindow
             var current = string.IsNullOrWhiteSpace(_timelineAssetPath) ? null : ResolveTimelinePath(_timelineAssetPath);
             var sameAsCurrent = current is not null && string.Equals(current, targetFull, StringComparison.OrdinalIgnoreCase);
             if (File.Exists(targetFull) && !sameAsCurrent && !overwrite)
-                throw new InvalidOperationException("目标时间轴已存在，如需覆盖请传 overwrite=true");
+                throw new InvalidOperationException(UiText.Get("目标时间轴已存在，如需覆盖请传 overwrite=true"));
             targetRelative = WriteTimelineAsset(timeline, targetFull);
             saved = true;
         }
@@ -158,9 +158,9 @@ internal sealed partial class ImGuiEditorWindow
         if (TryReadObject<TimelineActivationRange>(arguments, "addActivation") is { } addedRange) timeline.ActivationRanges.Add(addedRange);
         if (TryReadObject<TimelineClipPlacement>(arguments, "addClip") is { } addedClip) timeline.Clips.Add(addedClip);
         if (TryReadObject<TimelineEventMarker>(arguments, "addEvent") is { } addedEvent) timeline.Events.Add(addedEvent);
-        RemoveTrackAt(timeline.ActivationRanges, ReadInteger(arguments, "removeActivation"), "对象启用轨道");
-        RemoveTrackAt(timeline.Clips, ReadInteger(arguments, "removeClip"), "动画片段轨道");
-        RemoveTrackAt(timeline.Events, ReadInteger(arguments, "removeEvent"), "条件事件");
+        RemoveTrackAt(timeline.ActivationRanges, ReadInteger(arguments, "removeActivation"), UiText.Get("对象启用轨道"));
+        RemoveTrackAt(timeline.Clips, ReadInteger(arguments, "removeClip"), UiText.Get("动画片段轨道"));
+        RemoveTrackAt(timeline.Events, ReadInteger(arguments, "removeEvent"), UiText.Get("条件事件"));
         timeline.Normalize();
         var save = ReadBoolean(arguments, "save") ?? false;
         var relativePath = ReadString(arguments, "path");
@@ -171,7 +171,7 @@ internal sealed partial class ImGuiEditorWindow
         else if (save)
         {
             if (string.IsNullOrWhiteSpace(_timelineAssetPath))
-                throw new InvalidOperationException("当前是临时时间轴，请传 path 指定保存位置");
+                throw new InvalidOperationException(UiText.Get("当前是临时时间轴，请传 path 指定保存位置"));
             targetFull = ResolveTimelinePath(_timelineAssetPath);
         }
         var targetRelative = targetFull is null
@@ -182,7 +182,7 @@ internal sealed partial class ImGuiEditorWindow
             var current = string.IsNullOrWhiteSpace(_timelineAssetPath) ? null : ResolveTimelinePath(_timelineAssetPath);
             var sameAsCurrent = current is not null && string.Equals(current, targetFull, StringComparison.OrdinalIgnoreCase);
             if (File.Exists(targetFull) && !sameAsCurrent && !(ReadBoolean(arguments, "overwrite") ?? false))
-                throw new InvalidOperationException("目标时间轴已存在，如需覆盖请传 overwrite=true");
+                throw new InvalidOperationException(UiText.Get("目标时间轴已存在，如需覆盖请传 overwrite=true"));
             targetRelative = WriteTimelineAsset(timeline, targetFull);
             saved = true;
         }
@@ -217,7 +217,7 @@ internal sealed partial class ImGuiEditorWindow
     private static void RemoveTrackAt<T>(List<T> tracks, int? index, string label)
     {
         if (index is not { } target) return;
-        if (target < 0 || target >= tracks.Count) throw new ArgumentException($"{label}索引超出范围：{target}");
+        if (target < 0 || target >= tracks.Count) throw new ArgumentException(UiText.Format($"{label}索引超出范围：{target}"));
         tracks.RemoveAt(target);
     }
 
@@ -227,7 +227,7 @@ internal sealed partial class ImGuiEditorWindow
         RequireTimelineArguments(arguments, "frame", "seconds");
         var frame = ReadInteger(arguments, "frame") ??
             (ReadNumber(arguments, "seconds") is { } seconds ? (int)Math.Round(seconds * _timelineAsset.FrameRate) : (int?)null);
-        if (frame is null) throw new ArgumentException("需要 frame 或 seconds");
+        if (frame is null) throw new ArgumentException(UiText.Get("需要 frame 或 seconds"));
         _timelineWeatherPlaying = false;
         _timelineFrame = Math.Clamp(frame.Value, 0, _timelineAsset.LengthFrames);
         _timelineWeatherFrame = _timelineFrame;
@@ -251,12 +251,12 @@ internal sealed partial class ImGuiEditorWindow
         TimelineAsset timeline;
         if (arguments.TryGetProperty("timeline", out var node) && node.ValueKind == JsonValueKind.Object)
             timeline = node.Deserialize<TimelineAsset>(TimelineAutomationJson)
-                ?? throw new ArgumentException("timeline 无法解析为时间轴");
+                ?? throw new ArgumentException(UiText.Get("timeline 无法解析为时间轴"));
         else if (ReadString(arguments, "path") is { } relativePath)
         {
             ResolveTimelinePath(relativePath);
             timeline = LoadTimelineRuntimeAsset(relativePath)
-                ?? throw new FileNotFoundException("时间轴资产无法读取", relativePath);
+                ?? throw new FileNotFoundException(UiText.Get("时间轴资产无法读取"), relativePath);
         }
         else timeline = CloneTimeline(_timelineAsset);
         timeline.Normalize();
@@ -266,9 +266,9 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>启动视频导出：省略 timelinePath 时使用窗口当前时间轴</summary>
     private object ExportVideoFromArguments(JsonElement arguments) => RunOnUi(() =>
     {
-        RequireAutomationArguments(arguments, "视频导出", "path", "timelinePath", "frameRate");
+        RequireAutomationArguments(arguments, UiText.Get("视频导出"), "path", "timelinePath", "frameRate");
         var outputPath = ReadString(arguments, "path");
-        if (string.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException("缺少输出视频路径 path");
+        if (string.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException(UiText.Get("缺少输出视频路径 path"));
         var timelinePath = ReadString(arguments, "timelinePath");
         TimelineAsset timeline;
         if (string.IsNullOrWhiteSpace(timelinePath)) timeline = CloneTimeline(_timelineAsset);
@@ -276,7 +276,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             ResolveTimelinePath(timelinePath);
             timeline = LoadTimelineRuntimeAsset(timelinePath)
-                ?? throw new FileNotFoundException("时间轴资产无法读取", timelinePath);
+                ?? throw new FileNotFoundException(UiText.Get("时间轴资产无法读取"), timelinePath);
             timelinePath = timelinePath.Replace('\\', '/');
         }
         var frameRate = ReadInteger(arguments, "frameRate") ?? _projectSettings?.ExportDialogVideoFrameRate ?? 30;
@@ -295,7 +295,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>按路径读取单个视频导出状态，或列出最近任务</summary>
     private object DescribeVideoExports(JsonElement arguments) => RunOnUi(() =>
     {
-        RequireAutomationArguments(arguments, "视频导出状态", "path");
+        RequireAutomationArguments(arguments, UiText.Get("视频导出状态"), "path");
         var path = ReadString(arguments, "path");
         if (string.IsNullOrWhiteSpace(path))
             return new
@@ -304,27 +304,27 @@ internal sealed partial class ImGuiEditorWindow
                 exports = _videoExportInfos.OrderByDescending(item => item.StartedAt).Select(DescribeVideoExport).ToArray(),
             };
         var fullPath = NormalizeVideoPath(path);
-        var info = FindVideoExportInfo(fullPath) ?? throw new InvalidOperationException("没有该视频导出的记录");
+        var info = FindVideoExportInfo(fullPath) ?? throw new InvalidOperationException(UiText.Get("没有该视频导出的记录"));
         return new { path = fullPath, export = DescribeVideoExport(info) };
     });
 
     /// <summary>取消指定视频导出：排队帧整批中止，编码中的任务取消进程</summary>
     private object CancelVideoExportFromArguments(JsonElement arguments) => RunOnUi(() =>
     {
-        RequireAutomationArguments(arguments, "视频取消", "path");
+        RequireAutomationArguments(arguments, UiText.Get("视频取消"), "path");
         var path = ReadString(arguments, "path");
-        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("缺少要取消的视频路径 path");
+        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException(UiText.Get("缺少要取消的视频路径 path"));
         var fullPath = NormalizeVideoPath(path);
         var batch = FindVideoBatch(fullPath);
-        if (batch is not null) AbortVideoExport(batch, "已通过自动化取消视频导出", failed: false);
+        if (batch is not null) AbortVideoExport(batch, UiText.Get("已通过自动化取消视频导出"), failed: false);
         else
         {
-            var info = FindVideoExportInfo(fullPath) ?? throw new InvalidOperationException("没有该视频导出的记录");
+            var info = FindVideoExportInfo(fullPath) ?? throw new InvalidOperationException(UiText.Get("没有该视频导出的记录"));
             if (info.Phase == "preparing")
             {
                 CancelProjectOperation();
                 info.Phase = "canceled";
-                info.Message = "已取消视频导出准备";
+                info.Message = UiText.Get("已取消视频导出准备");
                 info.UpdatedAt = NowMilliseconds();
             }
             else if (info.Phase is "completed" or "failed" or "canceled")

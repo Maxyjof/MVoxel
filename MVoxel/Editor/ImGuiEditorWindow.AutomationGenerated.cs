@@ -24,7 +24,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsCurveRenderer)
-                        ?? throw new InvalidOperationException("对象上没有曲线渲染器组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有曲线渲染器组件"));
         return BuildCurveResult(target, component);
     });
 
@@ -37,7 +37,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsCurveRenderer)
-                        ?? throw new InvalidOperationException("对象上没有曲线渲染器组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有曲线渲染器组件"));
         var data = SceneComponentTypes.ReadCurveRenderer(component);
         if (ReadEnum(arguments, "interpolation", data.Interpolation, out CurveInterpolation interpolation))
             data = data with { Interpolation = interpolation };
@@ -48,7 +48,7 @@ internal sealed partial class ImGuiEditorWindow
         if (ReadString(arguments, "sourceKind") is { Length: > 0 } sourceKindText)
         {
             if (!Enum.TryParse<VoxelSourceKind>(sourceKindText, ignoreCase: true, out var sourceKind))
-                throw new ArgumentException($"不支持的体素源种类：{sourceKindText}");
+                throw new ArgumentException(UiText.Format($"不支持的体素源种类：{sourceKindText}"));
             data = data with
             {
                 ScatterSource = new VoxelSourceRef(sourceKind,
@@ -117,7 +117,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsCurveRenderer)
-                        ?? throw new InvalidOperationException("对象上没有曲线渲染器组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有曲线渲染器组件"));
         RebuildGeneratedVoxels(target, component, string.Empty);
         return BuildCurveResult(target, component);
     });
@@ -131,7 +131,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTreeGenerator)
-                        ?? throw new InvalidOperationException("对象上没有树生成器组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有树生成器组件"));
         return BuildTreeResult(target, component);
     });
 
@@ -144,7 +144,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTreeGenerator)
-                        ?? throw new InvalidOperationException("对象上没有树生成器组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有树生成器组件"));
         var data = ApplyTreeFields(SceneComponentTypes.ReadTreeGenerator(component), arguments);
         SceneComponentTypes.WriteTreeGenerator(component, data);
         if (ReadBoolean(arguments, "generate") ?? true) RebuildGeneratedVoxels(target, component, string.Empty);
@@ -167,7 +167,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTreeGenerator)
-                        ?? throw new InvalidOperationException("对象上没有树生成器组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有树生成器组件"));
         RebuildGeneratedVoxels(target, component, string.Empty);
         return BuildTreeResult(target, component);
     });
@@ -181,12 +181,12 @@ internal sealed partial class ImGuiEditorWindow
     {
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTreeGenerator)
-                        ?? throw new InvalidOperationException("对象上没有树生成器组件");
+                        ?? throw new InvalidOperationException(UiText.Get("对象上没有树生成器组件"));
         if (target.Components.Any(SceneComponentTypes.IsVoxelModel))
-            throw new InvalidOperationException("对象已经有模型组件，无法再实例化");
-        InstantiateGeneratedVoxels(target, component, "体素模型");
+            throw new InvalidOperationException(UiText.Get("对象已经有模型组件，无法再实例化"));
+        InstantiateGeneratedVoxels(target, component, UiText.Get("体素模型"));
         var model = target.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel)
-                    ?? throw new InvalidOperationException("实例化失败：没有生成模型组件");
+                    ?? throw new InvalidOperationException(UiText.Get("实例化失败：没有生成模型组件"));
         var data = SceneComponentTypes.ReadVoxelModel(model);
         return new
         {
@@ -209,7 +209,7 @@ internal sealed partial class ImGuiEditorWindow
     private object CreateCurveObject(JsonElement arguments) => RunOnUi(() =>
     {
         var scene = RequireScene();
-        var item = CreateGeneratedObject(scene, arguments, "曲线渲染器");
+        var item = CreateGeneratedObject(scene, arguments, UiText.Get("曲线渲染器"));
         var component = SceneComponentTypes.CreateCurveRenderer(CurveRendererComponentData.CreateDefault());
         item.Components.Add(component);
         RebuildGeneratedVoxels(item, component, string.Empty);
@@ -225,7 +225,7 @@ internal sealed partial class ImGuiEditorWindow
     private object CreateTreeObject(JsonElement arguments) => RunOnUi(() =>
     {
         var scene = RequireScene();
-        var item = CreateGeneratedObject(scene, arguments, "树生成器");
+        var item = CreateGeneratedObject(scene, arguments, UiText.Get("树生成器"));
         var data = ApplyTreeFields(TreeGeneratorComponentData.Default, arguments);
         var component = SceneComponentTypes.CreateTreeGenerator(data);
         item.Components.Add(component);
@@ -280,7 +280,7 @@ internal sealed partial class ImGuiEditorWindow
         if (ReadString(arguments, "parentId") is { Length: > 0 } parentText)
         {
             var parent = scene.Objects.FirstOrDefault(item => string.Equals(item.Id.ToString(), parentText,
-                StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidOperationException($"父对象不存在：{parentText}");
+                StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidOperationException(UiText.Format($"父对象不存在：{parentText}"));
             parentId = parent.Id;
         }
 

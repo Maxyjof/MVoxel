@@ -83,7 +83,7 @@ internal static class VoxelBlockPayload
         using var decoder = new BrotliStream(stream, CompressionMode.Decompress, leaveOpen: false);
         using var reader = new BinaryReader(decoder, Encoding.ASCII, leaveOpen: false);
         if (reader.ReadUInt16() != Version)
-            throw new InvalidDataException("体素区块载荷版本不受支持");
+            throw new InvalidDataException(UiText.Get("体素区块载荷版本不受支持"));
         var paletteCount = reader.ReadUInt16();
         var palette = new VoxelValue[paletteCount];
         for (var index = 0; index < paletteCount; index++)
@@ -100,15 +100,15 @@ internal static class VoxelBlockPayload
             var localZ = reader.ReadUInt16();
             var paletteIndex = reader.ReadUInt16();
             if (localX >= blockSize || localY >= blockSize || localZ >= blockSize || paletteIndex >= paletteCount)
-                throw new InvalidDataException("体素区块载荷包含越界坐标或无效调色板索引");
+                throw new InvalidDataException(UiText.Get("体素区块载荷包含越界坐标或无效调色板索引"));
             var value = palette[paletteIndex];
-            if (value.IsEmpty) throw new InvalidDataException("体素区块载荷包含空体素");
+            if (value.IsEmpty) throw new InvalidDataException(UiText.Get("体素区块载荷包含空体素"));
             var target = new VoxelCoord64(
                 checked(coordinate.X * blockSize + localX),
                 checked(coordinate.Y * blockSize + localY),
                 checked(coordinate.Z * blockSize + localZ));
             if (world.TryGet(target, out _))
-                throw new InvalidDataException("体素区块载荷包含重复坐标");
+                throw new InvalidDataException(UiText.Get("体素区块载荷包含重复坐标"));
             writer.Set(target, value);
         }
     }

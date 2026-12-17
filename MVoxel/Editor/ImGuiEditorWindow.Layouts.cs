@@ -26,7 +26,7 @@ internal sealed partial class ImGuiEditorWindow
         var invalid = Path.GetInvalidFileNameChars();
         var builder = new System.Text.StringBuilder(name.Trim());
         foreach (var character in invalid) builder.Replace(character, '_');
-        return builder.Length == 0 ? "布局" : builder.ToString();
+        return builder.Length == 0 ? UiText.Get("布局") : builder.ToString();
     }
 
     /// <summary>从配置目录读取上次选中的自定义布局名；布局本身由自动保存的 ini 恢复</summary>
@@ -68,7 +68,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"布局选择无法保存：{exception.Message}");
+            SetStatus(UiText.Format($"布局选择无法保存：{exception.Message}"));
         }
     }
 
@@ -99,7 +99,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_pendingDockLayoutIni is not { } ini) return;
         _pendingDockLayoutIni = null;
         _resetDockLayoutRequested = false;
-        ImGui.LoadIniSettingsFromMemory(ini);
+        ImGui.LoadIniSettingsFromMemory(LocalizeLayout(ini));
         _applyPreset = _layoutPreset != LayoutPreset.Custom;
         _focusModelingTools = _layoutPreset == LayoutPreset.Modeling;
         if (_layoutPreset == LayoutPreset.Custom) return;
@@ -130,23 +130,39 @@ internal sealed partial class ImGuiEditorWindow
             layout += "\n[Window][生成器##生成器面板]\nDockId=0x6A3C3006,3\n";
         if (preset == LayoutPreset.Analysis)
             layout += "\n[Window][体素度量]\nDockId=0x6A3C3007,1\n[Window][性能分析器]\nDockId=0x6A3C3006,3\n";
-        return layout;
+        return LocalizeLayout(layout);
+    }
+
+    // Translate only known panel headers when opening a layout saved in the other language.
+    private static string LocalizeLayout(string ini)
+    {
+        string[] panels = ["层级##层级面板", "场景##场景窗口", "渲染##渲染窗口", "检查器##检查器窗口",
+            "调色盘##建模工具窗口", "渲染配置##渲染配置窗口", "项目资产##资源浏览器", "生成器##生成器面板",
+            "体素度量", "性能分析器"];
+        foreach (var panel in panels)
+        {
+            var english = UiText.Translate(panel);
+            var from = UiText.English ? panel : english;
+            var to = UiText.English ? english : panel;
+            ini = ini.Replace($"[Window][{from}]", $"[Window][{to}]", StringComparison.Ordinal);
+        }
+        return ini;
     }
 
     private void DrawLayoutMenu()
     {
-        if (!ImGui.BeginMenu("布局")) return;
-        if (ImGui.MenuItem("默认布局", null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Default))
+        if (!ImGui.BeginMenu(UiText.Get("布局"))) return;
+        if (ImGui.MenuItem(UiText.Get("默认布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Default))
             SelectLayout(LayoutPreset.Default);
-        if (ImGui.MenuItem("建模布局", null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Modeling))
+        if (ImGui.MenuItem(UiText.Get("建模布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Modeling))
             SelectLayout(LayoutPreset.Modeling);
-        if (ImGui.MenuItem("渲染布局", null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Rendering))
+        if (ImGui.MenuItem(UiText.Get("渲染布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Rendering))
             SelectLayout(LayoutPreset.Rendering);
-        if (ImGui.MenuItem("资产布局", null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Assets))
+        if (ImGui.MenuItem(UiText.Get("资产布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Assets))
             SelectLayout(LayoutPreset.Assets);
-        if (ImGui.MenuItem("生成器布局", null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Generator))
+        if (ImGui.MenuItem(UiText.Get("生成器布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Generator))
             SelectLayout(LayoutPreset.Generator);
-        if (ImGui.MenuItem("分析布局", null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Analysis))
+        if (ImGui.MenuItem(UiText.Get("分析布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Analysis))
             SelectLayout(LayoutPreset.Analysis);
 
         var layouts = GetCustomLayouts();
@@ -161,16 +177,16 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.Separator();
-        if (ImGui.MenuItem("保存当前布局为…"))
+        if (ImGui.MenuItem(UiText.Get("保存当前布局为…")))
         {
-            _layoutNameInput = $"自定义布局 {layouts.Count + 1}";
+            _layoutNameInput = UiText.Format($"自定义布局 {layouts.Count + 1}");
             _layoutNameDialogOpen = true;
         }
 
         if (!string.IsNullOrEmpty(_activeLayoutFile))
         {
-            if (ImGui.MenuItem("覆盖当前布局")) SaveCurrentLayoutTo(_activeLayoutFile);
-            if (ImGui.MenuItem("删除当前布局"))
+            if (ImGui.MenuItem(UiText.Get("覆盖当前布局"))) SaveCurrentLayoutTo(_activeLayoutFile);
+            if (ImGui.MenuItem(UiText.Get("删除当前布局")))
             {
                 DeleteActiveLayout();
                 ImGui.EndMenu();
@@ -178,14 +194,14 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
 
-        if (ImGui.MenuItem("导入布局…")) ImportLayout();
-        if (ImGui.MenuItem("导出当前布局…")) ExportLayout();
-        if (ImGui.MenuItem("重置当前布局")) ResetCurrentLayout();
+        if (ImGui.MenuItem(UiText.Get("导入布局…"))) ImportLayout();
+        if (ImGui.MenuItem(UiText.Get("导出当前布局…"))) ExportLayout();
+        if (ImGui.MenuItem(UiText.Get("重置当前布局"))) ResetCurrentLayout();
         ImGui.Separator();
-        if (ImGui.MenuItem(_editPanelLayout ? "完成面板布局编辑" : "编辑面板布局"))
+        if (ImGui.MenuItem(_editPanelLayout ? UiText.Get("完成面板布局编辑") : UiText.Get("编辑面板布局")))
         {
             _editPanelLayout = !_editPanelLayout;
-            SetStatus(_editPanelLayout ? "面板布局编辑已开启：可拖拽标题栏进行停靠" : "面板布局编辑已完成");
+            SetStatus(_editPanelLayout ? UiText.Get("面板布局编辑已开启：可拖拽标题栏进行停靠") : UiText.Get("面板布局编辑已完成"));
         }
 
         ImGui.EndMenu();
@@ -198,18 +214,18 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.SetNextWindowPos(display / 2F, ImGuiCond.Appearing, new Vector2(0.5F, 0.5F));
         ImGui.SetNextWindowSize(new Vector2(380F, 0F), ImGuiCond.Appearing);
         var open = true;
-        if (ImGui.Begin("保存布局", ref open, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize))
+        if (ImGui.Begin(UiText.Get("保存布局"), ref open, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize))
         {
-            ImGui.TextWrapped("把当前窗口停靠、位置和尺寸保存为自定义布局。");
+            ImGui.TextWrapped(UiText.Get("把当前窗口停靠、位置和尺寸保存为自定义布局。"));
             ImGui.SetNextItemWidth(-1F);
-            ImGui.InputTextWithHint("##布局名称", "布局名称", ref _layoutNameInput, 64, ImGuiInputTextFlags.AutoSelectAll);
-            if (ImGui.Button("保存", UiScale.Size(120F, 0F)))
+            ImGui.InputTextWithHint("##布局名称", UiText.Get("布局名称"), ref _layoutNameInput, 64, ImGuiInputTextFlags.AutoSelectAll);
+            if (UiScale.Button(UiText.Get("保存"), 120F, 0F))
             {
                 var name = SanitizeLayoutName(_layoutNameInput);
                 var path = LayoutFileName(name);
                 if (File.Exists(path))
                 {
-                    SetStatus($"布局“{name}”已存在，请换一个名称或使用覆盖");
+                    SetStatus(UiText.Format($"布局“{name}”已存在，请换一个名称或使用覆盖"));
                 }
                 else
                 {
@@ -219,7 +235,7 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             ImGui.SameLine();
-            if (ImGui.Button("取消", UiScale.Size(100F, 0F))) _layoutNameDialogOpen = false;
+            if (UiScale.Button(UiText.Get("取消"), 100F, 0F)) _layoutNameDialogOpen = false;
         }
 
         ImGui.End();
@@ -236,11 +252,11 @@ internal sealed partial class ImGuiEditorWindow
             _activeLayoutName = name ?? Path.GetFileName(path)[..^".layout.ini".Length];
             _layoutPreset = LayoutPreset.Custom;
             SaveLayoutSelection(_activeLayoutName);
-            SetStatus($"布局已保存：{_activeLayoutName}");
+            SetStatus(UiText.Format($"布局已保存：{_activeLayoutName}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"布局保存失败：{exception.Message}");
+            SetStatus(UiText.Format($"布局保存失败：{exception.Message}"));
         }
     }
 
@@ -257,11 +273,11 @@ internal sealed partial class ImGuiEditorWindow
             _activeLayoutFile = path;
             _activeLayoutName = name;
             SaveLayoutSelection(name);
-            SetStatus($"已应用布局：{name}");
+            SetStatus(UiText.Format($"已应用布局：{name}"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            SetStatus($"布局读取失败：{exception.Message}");
+            SetStatus(UiText.Format($"布局读取失败：{exception.Message}"));
         }
     }
 
@@ -318,7 +334,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (contents.Length > 4_000_000 || !contents.Contains("[Docking][Data]", StringComparison.Ordinal) ||
             !contents.Contains("DockSpace ID=0x6A3C3001", StringComparison.Ordinal))
-            throw new InvalidDataException("布局文件无效或不属于 MVoxel");
+            throw new InvalidDataException(UiText.Get("布局文件无效或不属于 MVoxel"));
     }
 
     private void DeleteActiveLayout()
@@ -332,17 +348,17 @@ internal sealed partial class ImGuiEditorWindow
             _activeLayoutName = string.Empty;
             SaveLayoutSelection(null);
             SelectLayout(LayoutPreset.Default);
-            SetStatus($"已删除布局：{name}");
+            SetStatus(UiText.Format($"已删除布局：{name}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"布局删除失败：{exception.Message}");
+            SetStatus(UiText.Format($"布局删除失败：{exception.Message}"));
         }
     }
 
     private void ImportLayout()
     {
-        var source = NativeDialogs.PickFile("导入 MVoxel 布局", "布局文件\0*.ini;*.layout.ini\0全部文件\0*.*\0");
+        var source = NativeDialogs.PickFile(UiText.Get("导入 MVoxel 布局"), UiText.Get("布局文件\0*.ini;*.layout.ini\0全部文件\0*.*\0"));
         if (string.IsNullOrWhiteSpace(source)) return;
         try
         {
@@ -366,24 +382,24 @@ internal sealed partial class ImGuiEditorWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            SetStatus($"布局导入失败：{exception.Message}");
+            SetStatus(UiText.Format($"布局导入失败：{exception.Message}"));
         }
     }
 
     private void ExportLayout()
     {
-        var suggested = string.IsNullOrWhiteSpace(_activeLayoutName) ? "MVoxel 布局" : _activeLayoutName;
-        var target = NativeDialogs.SaveFile("导出 MVoxel 布局", "布局文件\0*.ini\0全部文件\0*.*\0",
+        var suggested = string.IsNullOrWhiteSpace(_activeLayoutName) ? UiText.Get("MVoxel 布局") : _activeLayoutName;
+        var target = NativeDialogs.SaveFile(UiText.Get("导出 MVoxel 布局"), UiText.Get("布局文件\0*.ini\0全部文件\0*.*\0"),
             "ini", suggested + ".ini");
         if (string.IsNullOrWhiteSpace(target)) return;
         try
         {
             AtomicFile.WriteText(target, CaptureLayout());
-            SetStatus($"布局已导出：{target}");
+            SetStatus(UiText.Format($"布局已导出：{target}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"布局导出失败：{exception.Message}");
+            SetStatus(UiText.Format($"布局导出失败：{exception.Message}"));
         }
     }
 

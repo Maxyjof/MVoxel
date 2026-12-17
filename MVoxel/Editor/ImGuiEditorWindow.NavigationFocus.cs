@@ -151,7 +151,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (cameraObject.Locked)
         {
-            SetStatus($"相机对象“{cameraObject.Name}”已锁定，无法移动");
+            SetStatus(UiText.Format($"相机对象“{cameraObject.Name}”已锁定，无法移动"));
             return;
         }
 

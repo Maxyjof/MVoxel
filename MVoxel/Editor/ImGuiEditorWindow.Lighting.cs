@@ -21,14 +21,14 @@ internal sealed partial class ImGuiEditorWindow
         var data = SceneComponentTypes.ReadLight(component);
         var changed = false;
         var shape = (int)data.Shape;
-        BeginInspectorField("类型", "点光向四周发光，聚光按角度范围照射，方向光按对象朝向平行照射，面积灯按对象朝向展开一块矩形发光面。");
-        if (ImGui.Combo("##LightShape", ref shape, "点光\0聚光\0方向光\0面积灯\0", 4))
+        BeginInspectorField(UiText.Get("类型"), UiText.Get("点光向四周发光，聚光按角度范围照射，方向光按对象朝向平行照射，面积灯按对象朝向展开一块矩形发光面。"));
+        if (ImGui.Combo("##LightShape", ref shape, UiText.Get("点光\0聚光\0方向光\0面积灯\0"), 4))
         {
             data = data with { Shape = (LightShape)Math.Clamp(shape, 0, 3) };
             changed = true;
         }
 
-        BeginInspectorField("颜色", "灯光颜色。");
+        BeginInspectorField(UiText.Get("颜色"), UiText.Get("灯光颜色。"));
         var color = new NumVector3(data.ColorR, data.ColorG, data.ColorB);
         if (ImGui.ColorEdit3("##LightColor", ref color, ImGuiColorEditFlags.Float))
         {
@@ -37,7 +37,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var intensity = data.Intensity;
-        if (InspectorDragFloatField("强度", "灯光强度。点光与聚光按距离平方衰减；面积灯按发光面辐亮度计，尺寸固定时数值越大越亮。", ref intensity, 0.05F, 0F, 1000F, "%.2f"))
+        if (InspectorDragFloatField(UiText.Get("强度"), UiText.Get("灯光强度。点光与聚光按距离平方衰减；面积灯按发光面辐亮度计，尺寸固定时数值越大越亮。"), ref intensity, 0.05F, 0F, 1000F, "%.2f"))
         {
             data = data with { Intensity = intensity };
             changed = true;
@@ -46,7 +46,7 @@ internal sealed partial class ImGuiEditorWindow
         if (data.Shape is LightShape.Point or LightShape.Spot)
         {
             var range = data.Range;
-            if (InspectorDragFloatField("范围", "光照影响的最大距离，超出范围后衰减到零。", ref range, 0.25F, 0.01F, 100000F, "%.2f"))
+            if (InspectorDragFloatField(UiText.Get("范围"), UiText.Get("光照影响的最大距离，超出范围后衰减到零。"), ref range, 0.25F, 0.01F, 100000F, "%.2f"))
             {
                 data = data with { Range = range };
                 changed = true;
@@ -56,14 +56,14 @@ internal sealed partial class ImGuiEditorWindow
         if (data.Shape == LightShape.Area)
         {
             var areaWidth = data.AreaWidth;
-            if (InspectorDragFloatField("宽度", "面积灯矩形面的宽度；对象朝向决定发光面方向，尺寸越大阴影越柔。", ref areaWidth, 0.25F, 0.1F, 4096F, "%.2f"))
+            if (InspectorDragFloatField(UiText.Get("宽度"), UiText.Get("面积灯矩形面的宽度；对象朝向决定发光面方向，尺寸越大阴影越柔。"), ref areaWidth, 0.25F, 0.1F, 4096F, "%.2f"))
             {
                 data = data with { AreaWidth = areaWidth };
                 changed = true;
             }
 
             var areaHeight = data.AreaHeight;
-            if (InspectorDragFloatField("高度", "面积灯矩形面的高度。", ref areaHeight, 0.25F, 0.1F, 4096F, "%.2f"))
+            if (InspectorDragFloatField(UiText.Get("高度"), UiText.Get("面积灯矩形面的高度。"), ref areaHeight, 0.25F, 0.1F, 4096F, "%.2f"))
             {
                 data = data with { AreaHeight = areaHeight };
                 changed = true;
@@ -73,14 +73,14 @@ internal sealed partial class ImGuiEditorWindow
         if (data.Shape == LightShape.Spot)
         {
             var outer = data.SpotAngleDegrees;
-            if (InspectorSliderFloatField("外角", "聚光锥的外角，边缘衰减到零。", ref outer, 0.1F, 179F, "%.1f°"))
+            if (InspectorSliderFloatField(UiText.Get("外角"), UiText.Get("聚光锥的外角，边缘衰减到零。"), ref outer, 0.1F, 179F, "%.1f°"))
             {
                 data = data with { SpotAngleDegrees = outer };
                 changed = true;
             }
 
             var inner = data.InnerSpotAngleDegrees;
-            if (InspectorSliderFloatField("内角", "聚光锥的完整亮度范围，从内角到外角逐渐衰减。", ref inner, 0F,
+            if (InspectorSliderFloatField(UiText.Get("内角"), UiText.Get("聚光锥的完整亮度范围，从内角到外角逐渐衰减。"), ref inner, 0F,
                     data.SpotAngleDegrees, "%.1f°"))
             {
                 data = data with { InnerSpotAngleDegrees = inner };
@@ -90,13 +90,13 @@ internal sealed partial class ImGuiEditorWindow
 
         if (data.Shape == LightShape.Area)
         {
-            ImGui.TextDisabled("面积灯始终投射遮挡射线");
+            ImGui.TextDisabled(UiText.Get("面积灯始终投射遮挡射线"));
         }
         else
         {
-            BeginInspectorField("阴影", "让点光、聚光、方向光或面积灯在体素上投射阴影；面积灯的半影由多次采样累积形成，会增加渲染开销。");
+            BeginInspectorField(UiText.Get("阴影"), UiText.Get("让点光、聚光、方向光或面积灯在体素上投射阴影；面积灯的半影由多次采样累积形成，会增加渲染开销。"));
             var shadows = data.CastShadows;
-            if (ImGui.Checkbox("投射阴影##LightShadows", ref shadows))
+            if (ImGui.Checkbox(UiText.Get("投射阴影##LightShadows"), ref shadows))
             {
                 data = data with { CastShadows = shadows };
                 changed = true;
@@ -105,9 +105,9 @@ internal sealed partial class ImGuiEditorWindow
 
         if (data.Shape != LightShape.Directional && data.Shape != LightShape.Area)
         {
-            BeginInspectorField("配光曲线", "围绕灯光朝向的亮度分布：窄束、宽束和蝴蝶结用于模拟常见 IES 轮廓。");
+            BeginInspectorField(UiText.Get("配光曲线"), UiText.Get("围绕灯光朝向的亮度分布：窄束、宽束和蝴蝶结用于模拟常见 IES 轮廓。"));
             var profile = (int)data.Profile;
-            if (ImGui.Combo("##LightProfile", ref profile, "默认\0窄束\0宽束\0蝴蝶结\0", 4))
+            if (ImGui.Combo("##LightProfile", ref profile, UiText.Get("默认\0窄束\0宽束\0蝴蝶结\0"), 4))
             {
                 data = data with { Profile = (LightProfile)Math.Clamp(profile, 0, 3) };
                 changed = true;
@@ -130,10 +130,10 @@ internal sealed partial class ImGuiEditorWindow
         _sceneDocument ??= new SceneDocument { Name = "主场景" };
         var name = shape switch
         {
-            LightShape.Spot => "聚光灯",
-            LightShape.Directional => "方向光",
-            LightShape.Area => "面积灯",
-            _ => "点光源",
+            LightShape.Spot => UiText.Get("聚光灯"),
+            LightShape.Directional => UiText.Get("方向光"),
+            LightShape.Area => UiText.Get("面积灯"),
+            _ => UiText.Get("点光源"),
         };
         var baseName = name;
         for (var suffix = 2; _sceneDocument.Objects.Any(item => item.Name == name); suffix++)
@@ -150,7 +150,7 @@ internal sealed partial class ImGuiEditorWindow
         MarkSceneDocumentDirty();
         _pipeline?.ResetAccumulation();
         _accumulationSignature = string.Empty;
-        SetStatus($"已创建{name}：选中后可在检查器或场景中调整范围和角度");
+        SetStatus(UiText.Format($"已创建{name}：选中后可在检查器或场景中调整范围和角度"));
     }
 
     /// <summary>光照对象的世界位置；格变换对象取整数格原点</summary>

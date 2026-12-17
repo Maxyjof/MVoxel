@@ -25,6 +25,14 @@ internal static class UiScale
     /// <returns>缩放后的值</returns>
     internal static float Px(float value) => value * Current;
 
+    internal static bool Button(string label, float width, float height)
+    {
+        var size = Size(width, height);
+        var text = ImGuiNET.ImGui.CalcTextSize(label, true);
+        size.X = Math.Max(size.X, text.X + ImGuiNET.ImGui.GetStyle().FramePadding.X * 2F);
+        return ImGuiNET.ImGui.Button(label, size);
+    }
+
     /// <summary>按当前缩放构造尺寸，高至少为一个控件行高，避免文字被裁切</summary>
     /// <param name="width">设计宽度</param>
     /// <param name="minimumHeight">设计最小高度</param>

@@ -211,9 +211,9 @@ internal sealed partial class ImGuiEditorWindow
     {
         var position = camera.Position;
         var forward = camera.Forward;
-        return $"位置 {position.X:0.00},{position.Y:0.00},{position.Z:0.00} " +
-            $"朝向 {forward.X:0.000},{forward.Y:0.000},{forward.Z:0.000} " +
-            $"视场 {camera.FieldOfViewDegrees:0.0}° 近远 {camera.NearClip:0.###}/{camera.FarClip:0}";
+        return UiText.Format($"位置 {position.X:0.00},{position.Y:0.00},{position.Z:0.00} ") +
+            UiText.Format($"朝向 {forward.X:0.000},{forward.Y:0.000},{forward.Z:0.000} ") +
+            UiText.Format($"视场 {camera.FieldOfViewDegrees:0.0}° 近远 {camera.NearClip:0.###}/{camera.FarClip:0}");
     }
 
     /// <summary>
@@ -496,7 +496,7 @@ internal sealed partial class ImGuiEditorWindow
         var unit = ImGui.GetFontSize();
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize * .5F, ImGuiCond.FirstUseEver, new Vector2(.5F, .5F));
         ImGui.SetNextWindowSize(new Vector2(unit * 35F, unit * 18F), ImGuiCond.FirstUseEver);
-        if (BeginToolWindow("体素度量", ImGuiWindowFlags.None, () => _showVoxelMeasurements = false))
+        if (BeginToolWindow(UiText.Get("体素度量"), ImGuiWindowFlags.None, () => _showVoxelMeasurements = false))
         {
             DrawExtraMeasurements();
         }
@@ -509,7 +509,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_applyPreset && _layoutPreset == LayoutPreset.Analysis) ImGui.SetNextWindowFocus();
         ImGui.SetNextWindowPos(ImGui.GetIO().DisplaySize * .5F, ImGuiCond.FirstUseEver, new Vector2(.5F, .5F));
         ImGui.SetNextWindowSize(new Vector2(unit * 50F, unit * 40F), ImGuiCond.FirstUseEver);
-        if (BeginToolWindow("性能分析器", ImGuiWindowFlags.None, () => _showPerformanceAnalyzer = false))
+        if (BeginToolWindow(UiText.Get("性能分析器"), ImGuiWindowFlags.None, () => _showPerformanceAnalyzer = false))
         {
             DrawExtraPerformance();
         }
@@ -518,7 +518,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private void DrawExtraMeasurements()
     {
-        if (_project is null) ImGui.TextDisabled("打开项目后显示当前工作世界的统计");
+        if (_project is null) ImGui.TextDisabled(UiText.Get("打开项目后显示当前工作世界的统计"));
         else
         {
             _measurementRefreshSeconds += ImGui.GetIO().DeltaTime;
@@ -530,12 +530,12 @@ internal sealed partial class ImGuiEditorWindow
                 _measurementRefreshSeconds = 0;
             }
 
-            ImGui.SeparatorText("当前加载的工作世界");
-            ImGui.Text($"占用体素  {_measuredVoxels:N0}");
-            ImGui.Text($"非空区块  {_measuredChunks:N0}");
-            ImGui.Text($"场景视口工作集  {_scenePipeline?.SyncTotalCells ?? 0:N0}");
-            ImGui.Text($"渲染视口工作集  {_pipeline?.SyncTotalCells ?? 0:N0}");
-            ImGui.TextWrapped("体素数统计当前加载并合并的工作世界，包含隐藏内容；重叠位置按一个格子计算。它不是项目目录下所有资产的体素总和。工作集是渲染数据，可能经过合并或过滤，不能等同于体素数。");
+            ImGui.SeparatorText(UiText.Get("当前加载的工作世界"));
+            ImGui.Text(UiText.Format($"占用体素  {_measuredVoxels:N0}"));
+            ImGui.Text(UiText.Format($"非空区块  {_measuredChunks:N0}"));
+            ImGui.Text(UiText.Format($"场景视口工作集  {_scenePipeline?.SyncTotalCells ?? 0:N0}"));
+            ImGui.Text(UiText.Format($"渲染视口工作集  {_pipeline?.SyncTotalCells ?? 0:N0}"));
+            ImGui.TextWrapped(UiText.Get("体素数统计当前加载并合并的工作世界，包含隐藏内容；重叠位置按一个格子计算。它不是项目目录下所有资产的体素总和。工作集是渲染数据，可能经过合并或过滤，不能等同于体素数。"));
         }
     }
 
@@ -545,23 +545,23 @@ internal sealed partial class ImGuiEditorWindow
 
         var recording = !_analysisPaused;
         if (recording) ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.72F, 0.18F, 0.18F, 1F));
-        if (ImGui.Button(recording ? "录制中" : "已暂停")) SetAnalysisPaused(recording);
+        if (ImGui.Button(recording ? UiText.Get("录制中") : UiText.Get("已暂停"))) SetAnalysisPaused(recording);
         if (recording) ImGui.PopStyleColor();
 
         ImGui.SameLine();
-        if (ImGui.Button("清空")) ResetAnalysisFrames();
+        if (ImGui.Button(UiText.Get("清空"))) ResetAnalysisFrames();
 
         ImGui.SameLine();
-        if (ImGui.Button("最新帧")) SelectLatestAnalysisFrame();
+        if (ImGui.Button(UiText.Get("最新帧"))) SelectLatestAnalysisFrame();
 
         ImGui.SameLine();
         ImGui.TextDisabled(recording
-            ? $"录制中 {_analysisFrameCount}/{AnalysisFrameCapacity}"
-            : $"已暂停 {_analysisFrameCount}/{AnalysisFrameCapacity}");
+            ? UiText.Format($"录制中 {_analysisFrameCount}/{AnalysisFrameCapacity}")
+            : UiText.Format($"已暂停 {_analysisFrameCount}/{AnalysisFrameCapacity}"));
         if (!_analysisFollowLatest && _analysisFrameCount > 0)
         {
             ImGui.SameLine();
-            ImGui.TextDisabled($"· 已选第 {_analysisSelectedSerial} 帧");
+            ImGui.TextDisabled(UiText.Format($"· 已选第 {_analysisSelectedSerial} 帧"));
         }
 
         if (_analysisFrameCount > 0)
@@ -572,19 +572,19 @@ internal sealed partial class ImGuiEditorWindow
         }
         else
         {
-            ImGui.SeparatorText("帧记录");
-            ImGui.TextDisabled("打开项目并保持本窗口可见即开始采样；暂停只停止记录，不会清空已有帧。");
+            ImGui.SeparatorText(UiText.Get("帧记录"));
+            ImGui.TextDisabled(UiText.Get("打开项目并保持本窗口可见即开始采样；暂停只停止记录，不会清空已有帧。"));
         }
 
-        ImGui.SeparatorText("进程内存与垃圾回收");
-        ImGui.Text($"工作集  {ToMiB(_analysisWorkingSet):0.0} MiB   私有内存  {ToMiB(_analysisPrivateBytes):0.0} MiB");
-        ImGui.Text($"托管堆  {ToMiB(_analysisManagedBytes):0.0} MiB   托管分配  {ToMiB(_analysisAllocatedPerSecond):0.00} MiB/s");
-        ImGui.Text($"GC 次数  0代 {_analysisGen0:N0}  ·  1代 {_analysisGen1:N0}  ·  2代 {_analysisGen2:N0}");
+        ImGui.SeparatorText(UiText.Get("进程内存与垃圾回收"));
+        ImGui.Text(UiText.Format($"工作集  {ToMiB(_analysisWorkingSet):0.0} MiB   私有内存  {ToMiB(_analysisPrivateBytes):0.0} MiB"));
+        ImGui.Text(UiText.Format($"托管堆  {ToMiB(_analysisManagedBytes):0.0} MiB   托管分配  {ToMiB(_analysisAllocatedPerSecond):0.00} MiB/s"));
+        ImGui.Text(UiText.Format($"GC 次数  0代 {_analysisGen0:N0}  ·  1代 {_analysisGen1:N0}  ·  2代 {_analysisGen2:N0}"));
 
-        ImGui.SeparatorText("视口最近一次资源更新（CPU）");
-        DrawAnalysisPipeline("场景", _scenePipeline);
-        DrawAnalysisPipeline("渲染", _pipeline);
-        ImGui.TextDisabled("显存数字为体素和 BVH 缓冲容量，不代表总显存；时间戳只覆盖 Compute 提交，不包含呈现等待。");
+        ImGui.SeparatorText(UiText.Get("视口最近一次资源更新（CPU）"));
+        DrawAnalysisPipeline(UiText.Get("场景"), _scenePipeline);
+        DrawAnalysisPipeline(UiText.Get("渲染"), _pipeline);
+        ImGui.TextDisabled(UiText.Get("显存数字为体素和 BVH 缓冲容量，不代表总显存；时间戳只覆盖 Compute 提交，不包含呈现等待。"));
     }
 
     /// <summary>
@@ -677,26 +677,26 @@ internal sealed partial class ImGuiEditorWindow
         var total = Math.Max(sample.CallbackMs, 0.0001F);
         var recentGpu = _pipeline?.LastGpuFrameMs ?? 0D;
         var recentGpuAge = _pipeline?.LastGpuSampleAgeMs ?? 0D;
-        ImGui.SeparatorText($"第 {sample.Serial} 帧");
-        ImGui.TextDisabled($"帧间隔 {sample.IntervalMs:0.00} ms  ·  " +
-            $"界面回调 {sample.CallbackMs:0.00} ms  ·  " +
+        ImGui.SeparatorText(UiText.Format($"第 {sample.Serial} 帧"));
+        ImGui.TextDisabled(UiText.Format($"帧间隔 {sample.IntervalMs:0.00} ms  ·  ") +
+            UiText.Format($"界面回调 {sample.CallbackMs:0.00} ms  ·  ") +
             (sample.GpuValid
-                ? $"GPU 计算 {sample.GpuMs:0.00} ms"
+                ? UiText.Format($"GPU 计算 {sample.GpuMs:0.00} ms")
                 : recentGpu > 0D
-                    ? $"GPU 最近样本 {recentGpu:0.00} ms（年龄 {recentGpuAge:0} ms，本帧等待回读）"
-                    : "GPU 计算 等待回读或不可用"));
+                    ? UiText.Format($"GPU 最近样本 {recentGpu:0.00} ms（年龄 {recentGpuAge:0} ms，本帧等待回读）")
+                    : UiText.Get("GPU 计算 等待回读或不可用")));
         if (!string.IsNullOrEmpty(sample.ProjectName) || !string.IsNullOrEmpty(sample.CameraText))
         {
-            ImGui.TextDisabled($"工程 {sample.ProjectName}  ·  相机 {sample.CameraText}");
+            ImGui.TextDisabled(UiText.Format($"工程 {sample.ProjectName}  ·  相机 {sample.CameraText}"));
         }
 
         const ImGuiTableFlags flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV |
                                       ImGuiTableFlags.SizingStretchProp;
         if (!ImGui.BeginTable("##分析阶段", 4, flags)) return;
-        ImGui.TableSetupColumn("阶段", ImGuiTableColumnFlags.WidthStretch, 2.2F);
-        ImGui.TableSetupColumn("毫秒", ImGuiTableColumnFlags.WidthStretch, 0.7F);
-        ImGui.TableSetupColumn("占回调", ImGuiTableColumnFlags.WidthStretch, 0.7F);
-        ImGui.TableSetupColumn("说明", ImGuiTableColumnFlags.WidthStretch, 2.2F);
+        ImGui.TableSetupColumn(UiText.Get("阶段"), ImGuiTableColumnFlags.WidthStretch, 2.2F);
+        ImGui.TableSetupColumn(UiText.Get("毫秒"), ImGuiTableColumnFlags.WidthStretch, 0.7F);
+        ImGui.TableSetupColumn(UiText.Get("占回调"), ImGuiTableColumnFlags.WidthStretch, 0.7F);
+        ImGui.TableSetupColumn(UiText.Get("说明"), ImGuiTableColumnFlags.WidthStretch, 2.2F);
         ImGui.TableHeadersRow();
 
         void Row(string name, float milliseconds, string note, bool showPercent = true)
@@ -712,69 +712,69 @@ internal sealed partial class ImGuiEditorWindow
             if (note.Length > 0) ImGui.TextDisabled(note);
         }
 
-        Row("帧间隔", sample.IntervalMs, "墙钟，含垂直同步与调度等待", showPercent: false);
-        Row("编辑器帧回调", sample.CallbackMs, "本次采样覆盖的完整编辑器帧");
-        Row("  更新与输入", sample.UpdateMs, "控制器更新");
-        Row("  界面绘制", sample.UiMs, "所有 ImGui 窗口与视口提交");
-        Row("    菜单与停靠", sample.MenuDockMs, string.Empty);
-        Row("    层级", sample.HierarchyMs, string.Empty);
-        Row("    中央视口", sample.CenterMs, sample.ViewportRendered
-            ? $"{sample.ViewportWidth}×{sample.ViewportHeight}，{(sample.PathTracing ? "路径追踪" : "实时")}"
-            : "本帧未提交 GPU 视口");
-        Row("      GPU 队列提交", sample.ViewportRendered ? sample.ViewportCpuMs : -1F,
+        Row(UiText.Get("帧间隔"), sample.IntervalMs, UiText.Get("墙钟，含垂直同步与调度等待"), showPercent: false);
+        Row(UiText.Get("编辑器帧回调"), sample.CallbackMs, UiText.Get("本次采样覆盖的完整编辑器帧"));
+        Row(UiText.Get("  更新与输入"), sample.UpdateMs, UiText.Get("控制器更新"));
+        Row(UiText.Get("  界面绘制"), sample.UiMs, UiText.Get("所有 ImGui 窗口与视口提交"));
+        Row(UiText.Get("    菜单与停靠"), sample.MenuDockMs, string.Empty);
+        Row(UiText.Get("    层级"), sample.HierarchyMs, string.Empty);
+        Row(UiText.Get("    中央视口"), sample.CenterMs, sample.ViewportRendered
+            ? $"{sample.ViewportWidth}×{sample.ViewportHeight}，{(sample.PathTracing ? UiText.Get("路径追踪") : UiText.Get("实时"))}"
+            : UiText.Get("本帧未提交 GPU 视口"));
+        Row(UiText.Get("      GPU 队列提交"), sample.ViewportRendered ? sample.ViewportCpuMs : -1F,
             sample.ViewportRendered
-                ? $"{sample.ViewportSubmits} 次提交，{sample.ViewportDispatches} 次派发，栅栏等待 {sample.ViewportFenceWaitMs:0.00} ms"
-                : "CPU 录制与提交，不包含 GPU 执行");
-        Row("      其余视口界面", sample.ViewportRendered ? Math.Max(0F, sample.CenterMs - sample.ViewportCpuMs) : sample.CenterMs,
-            "相机输入、叠加层与图像绘制");
-        Row("    检查器与渲染配置", sample.InspectorMs, string.Empty);
-        Row("    其他面板", sample.OtherPanelsMs, "资产、生成器、插件、环境、动画等");
-        Row("    弹窗与对话框", sample.DialogsMs, "设置、指南、欢迎页与确认框");
-        Row("  ImGui 合成", sample.ImGuiRenderMs, "顶点缓冲上传与绘制命令录制");
-        Row("  Vulkan 呈现", sample.PresentMs, "交换链图像获取、录制、提交与呈现");
-        Row("    获取交换链图像", sample.PresentAcquireMs, "可能等待垂直同步");
-        Row("    帧栅栏等待", sample.PresentFenceWaitMs, "等待上一帧命令完成");
-        Row("    命令录制", sample.PresentRecordMs, "含 ImGui 绘制列表");
-        Row("    队列提交", sample.PresentSubmitMs, string.Empty);
-        Row("    呈现", sample.PresentQueueMs, "不等待下一帧垂直同步");
-        Row("  未归类", Math.Max(0F, sample.CallbackMs - sample.UpdateMs - sample.UiMs -
-            sample.ImGuiRenderMs - sample.PresentMs), "回调内的其他固定开销");
-        Row("GPU 场景计算", sample.GpuValid ? sample.GpuMs : -1F,
+                ? UiText.Format($"{sample.ViewportSubmits} 次提交，{sample.ViewportDispatches} 次派发，栅栏等待 {sample.ViewportFenceWaitMs:0.00} ms")
+                : UiText.Get("CPU 录制与提交，不包含 GPU 执行"));
+        Row(UiText.Get("      其余视口界面"), sample.ViewportRendered ? Math.Max(0F, sample.CenterMs - sample.ViewportCpuMs) : sample.CenterMs,
+            UiText.Get("相机输入、叠加层与图像绘制"));
+        Row(UiText.Get("    检查器与渲染配置"), sample.InspectorMs, string.Empty);
+        Row(UiText.Get("    其他面板"), sample.OtherPanelsMs, UiText.Get("资产、生成器、插件、环境、动画等"));
+        Row(UiText.Get("    弹窗与对话框"), sample.DialogsMs, UiText.Get("设置、指南、欢迎页与确认框"));
+        Row(UiText.Get("  ImGui 合成"), sample.ImGuiRenderMs, UiText.Get("顶点缓冲上传与绘制命令录制"));
+        Row(UiText.Get("  Vulkan 呈现"), sample.PresentMs, UiText.Get("交换链图像获取、录制、提交与呈现"));
+        Row(UiText.Get("    获取交换链图像"), sample.PresentAcquireMs, UiText.Get("可能等待垂直同步"));
+        Row(UiText.Get("    帧栅栏等待"), sample.PresentFenceWaitMs, UiText.Get("等待上一帧命令完成"));
+        Row(UiText.Get("    命令录制"), sample.PresentRecordMs, UiText.Get("含 ImGui 绘制列表"));
+        Row(UiText.Get("    队列提交"), sample.PresentSubmitMs, string.Empty);
+        Row(UiText.Get("    呈现"), sample.PresentQueueMs, UiText.Get("不等待下一帧垂直同步"));
+        Row(UiText.Get("  未归类"), Math.Max(0F, sample.CallbackMs - sample.UpdateMs - sample.UiMs -
+            sample.ImGuiRenderMs - sample.PresentMs), UiText.Get("回调内的其他固定开销"));
+        Row(UiText.Get("GPU 场景计算"), sample.GpuValid ? sample.GpuMs : -1F,
             sample.GpuValid
-                ? $"Vulkan 时间戳，样本#{sample.GpuSampleSequence}，异步回读"
+                ? UiText.Format($"Vulkan 时间戳，样本#{sample.GpuSampleSequence}，异步回读")
                 : recentGpu > 0D
-                    ? $"本帧尚未回读，最近样本 {recentGpu:0.00} ms（年龄 {recentGpuAge:0} ms）"
-                    : "不可用或尚未回读");
-        Row("  路径采样", sample.GpuValid ? sample.GpuSamplingMs : -1F,
-            sample.GpuValid ? "求交、弹射与直接光，不含收尾" : "不可用或尚未回读");
-        Row("  收尾通道", sample.GpuValid ? sample.GpuFinishMs : -1F,
-            sample.GpuValid ? "降噪、Bloom、描边与 FXAA" : "不可用或尚未回读");
+                    ? UiText.Format($"本帧尚未回读，最近样本 {recentGpu:0.00} ms（年龄 {recentGpuAge:0} ms）")
+                    : UiText.Get("不可用或尚未回读"));
+        Row(UiText.Get("  路径采样"), sample.GpuValid ? sample.GpuSamplingMs : -1F,
+            sample.GpuValid ? UiText.Get("求交、弹射与直接光，不含收尾") : UiText.Get("不可用或尚未回读"));
+        Row(UiText.Get("  收尾通道"), sample.GpuValid ? sample.GpuFinishMs : -1F,
+            sample.GpuValid ? UiText.Get("降噪、Bloom、描边与 FXAA") : UiText.Get("不可用或尚未回读"));
 
         ImGui.EndTable();
 
-        ImGui.TextDisabled($"窗口逻辑帧 #{sample.PresentWindowFrame}（记录时滞后 {Math.Max(0, sample.PresentWindowAgeFrames)} 帧）" +
+        ImGui.TextDisabled(UiText.Format($"窗口逻辑帧 #{sample.PresentWindowFrame}（记录时滞后 {Math.Max(0, sample.PresentWindowAgeFrames)} 帧）") +
             (sample.ViewportRendered
-                ? $"  ·  视口派发 {sample.ViewportDispatches} 次，工作组 {sample.ViewportWorkgroups:N0}，条带 {sample.PathRoundNextStrip}/{sample.PathRoundTotalStrips}（高度 {sample.PathRoundStripHeight}，每像素样本 {sample.PathRoundSamplesPerPixel}）"
+                ? UiText.Format($"  ·  视口派发 {sample.ViewportDispatches} 次，工作组 {sample.ViewportWorkgroups:N0}，条带 {sample.PathRoundNextStrip}/{sample.PathRoundTotalStrips}（高度 {sample.PathRoundStripHeight}，每像素样本 {sample.PathRoundSamplesPerPixel}）")
                 : string.Empty));
         if (sample.ViewportRendered)
         {
-            ImGui.TextDisabled($"同步原因 {sample.ViewportSyncReason}（版本 {sample.ViewportSyncSourceVersion}，格数变化 {sample.ViewportSyncCellDelta}，{sample.ViewportSyncBranch}）" +
-                $"  ·  历史清图 {sample.HistoryClearCount} 交换 {sample.HistorySwapCount}  ·  保存 {sample.SaveMs:0.00} ms");
+            ImGui.TextDisabled(UiText.Format($"同步原因 {sample.ViewportSyncReason}（版本 {sample.ViewportSyncSourceVersion}，格数变化 {sample.ViewportSyncCellDelta}，{sample.ViewportSyncBranch}）") +
+                UiText.Format($"  ·  历史清图 {sample.HistoryClearCount} 交换 {sample.HistorySwapCount}  ·  保存 {sample.SaveMs:0.00} ms"));
         }
 
         var scene = _scenePipeline;
         var render = _pipeline;
         if (scene is not null || render is not null)
         {
-            ImGui.TextDisabled("最近一次工作集同步（不一定是本帧）：");
+            ImGui.TextDisabled(UiText.Get("最近一次工作集同步（不一定是本帧）："));
             if (scene is not null)
-                ImGui.Text($"场景  构建 {scene.SyncWorksetBuildMs:0.00}  BVH {scene.SyncBvhBuildMs:0.00}  " +
-                    $"打包 {scene.SyncPackMs:0.00}  上传 {scene.SyncUploadMs:0.00} ms  " +
-                    $"原因 {scene.LastSyncReason}（版本 {scene.LastSyncSourceVersion}，格数变化 {scene.LastSyncCellDelta}，{scene.LastSyncBranch}）");
+                ImGui.Text(UiText.Format($"场景  构建 {scene.SyncWorksetBuildMs:0.00}  BVH {scene.SyncBvhBuildMs:0.00}  ") +
+                    UiText.Format($"打包 {scene.SyncPackMs:0.00}  上传 {scene.SyncUploadMs:0.00} ms  ") +
+                    UiText.Format($"原因 {scene.LastSyncReason}（版本 {scene.LastSyncSourceVersion}，格数变化 {scene.LastSyncCellDelta}，{scene.LastSyncBranch}）"));
             if (render is not null)
-                ImGui.Text($"渲染  构建 {render.SyncWorksetBuildMs:0.00}  BVH {render.SyncBvhBuildMs:0.00}  " +
-                    $"打包 {render.SyncPackMs:0.00}  上传 {render.SyncUploadMs:0.00} ms  " +
-                    $"原因 {render.LastSyncReason}（版本 {render.LastSyncSourceVersion}，格数变化 {render.LastSyncCellDelta}，{render.LastSyncBranch}）");
+                ImGui.Text(UiText.Format($"渲染  构建 {render.SyncWorksetBuildMs:0.00}  BVH {render.SyncBvhBuildMs:0.00}  ") +
+                    UiText.Format($"打包 {render.SyncPackMs:0.00}  上传 {render.SyncUploadMs:0.00} ms  ") +
+                    UiText.Format($"原因 {render.LastSyncReason}（版本 {render.LastSyncSourceVersion}，格数变化 {render.LastSyncCellDelta}，{render.LastSyncBranch}）"));
         }
     }
 
@@ -823,19 +823,19 @@ internal sealed partial class ImGuiEditorWindow
         var p95Index = Math.Clamp((int)MathF.Ceiling(count * 0.95F) - 1, 0, count - 1);
         var averageInterval = intervalSum / count;
         var latest = LatestAnalysisFrame;
-        ImGui.SeparatorText("统计");
-        ImGui.Text($"样本 {count} 帧  ·  覆盖 {intervalSum / 1000F:0.0} s  ·  平均 {(averageInterval > 0F ? 1000F / averageInterval : 0F):0.0} FPS");
-        ImGui.Text($"界面回调  平均 {callbackSum / count:0.00} ms  ·  P95 {buffer[p95Index]:0.00} ms  ·  峰值 {callbackMax:0.00} ms");
+        ImGui.SeparatorText(UiText.Get("统计"));
+        ImGui.Text(UiText.Format($"样本 {count} 帧  ·  覆盖 {intervalSum / 1000F:0.0} s  ·  平均 {(averageInterval > 0F ? 1000F / averageInterval : 0F):0.0} FPS"));
+        ImGui.Text(UiText.Format($"界面回调  平均 {callbackSum / count:0.00} ms  ·  P95 {buffer[p95Index]:0.00} ms  ·  峰值 {callbackMax:0.00} ms"));
         ImGui.Text(gpuCount > 0
-            ? $"GPU 计算  平均 {gpuSum / gpuCount:0.00} ms  ·  峰值 {gpuMax:0.00} ms  ·  {gpuCount}/{count} 帧有效"
-            : "GPU 计算  暂无有效时间戳");
+            ? UiText.Format($"GPU 计算  平均 {gpuSum / gpuCount:0.00} ms  ·  峰值 {gpuMax:0.00} ms  ·  {gpuCount}/{count} 帧有效")
+            : UiText.Get("GPU 计算  暂无有效时间戳"));
         if (gpuCount > 0)
-            ImGui.Text($"  ├ 采样  平均 {gpuSamplingSum / gpuCount:0.00} ms  ·  收尾  平均 {gpuFinishSum / gpuCount:0.00} ms");
+            ImGui.Text(UiText.Format($"  ├ 采样  平均 {gpuSamplingSum / gpuCount:0.00} ms  ·  收尾  平均 {gpuFinishSum / gpuCount:0.00} ms"));
         var sampleAge = _pipeline?.LastGpuSampleAgeMs ?? _scenePipeline?.LastGpuSampleAgeMs ?? 0D;
         if (sampleAge > 0D)
-            ImGui.TextDisabled($"最近GPU样本年龄 {sampleAge:0} ms（静止帧不产生新样本时会持续增长）");
+            ImGui.TextDisabled(UiText.Format($"最近GPU样本年龄 {sampleAge:0} ms（静止帧不产生新样本时会持续增长）"));
 
-        ImGui.TextDisabled($"超过 33.3 ms 的帧 {slowFrames} 帧  ·  超过 50 ms {slow50Frames} 帧  ·  超过 100 ms {slow100Frames} 帧  ·  最近一帧 {latest.CallbackMs:0.00} ms");
+        ImGui.TextDisabled(UiText.Format($"超过 33.3 ms 的帧 {slowFrames} 帧  ·  超过 50 ms {slow50Frames} 帧  ·  超过 100 ms {slow100Frames} 帧  ·  最近一帧 {latest.CallbackMs:0.00} ms"));
     }
 
     private static double ToMiB(double bytes) => bytes / (1024D * 1024D);
@@ -844,34 +844,34 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (pipeline is null)
         {
-            ImGui.TextDisabled($"{name}：尚无管线数据");
+            ImGui.TextDisabled(UiText.Format($"{name}：尚无管线数据"));
             return;
         }
         var capacity = pipeline.GpuBufferCapacity;
-        ImGui.Text($"{name}：工作集 {pipeline.SyncTotalCells:N0}  派发 {pipeline.LastDispatchCount:N0}  " +
-            $"提交 {pipeline.SubmitCount:N0}  栅栏等待 {pipeline.FenceWaitTotalMs:0.00} ms");
-        ImGui.Text($"构建 {pipeline.SyncWorksetBuildMs:0.00}  BVH {pipeline.SyncBvhBuildMs:0.00}  " +
-            $"打包 {pipeline.SyncPackMs:0.00}  上传 {pipeline.SyncUploadMs:0.00} ms");
+        ImGui.Text(UiText.Format($"{name}：工作集 {pipeline.SyncTotalCells:N0}  派发 {pipeline.LastDispatchCount:N0}  ") +
+            UiText.Format($"提交 {pipeline.SubmitCount:N0}  栅栏等待 {pipeline.FenceWaitTotalMs:0.00} ms"));
+        ImGui.Text(UiText.Format($"构建 {pipeline.SyncWorksetBuildMs:0.00}  BVH {pipeline.SyncBvhBuildMs:0.00}  ") +
+            UiText.Format($"打包 {pipeline.SyncPackMs:0.00}  上传 {pipeline.SyncUploadMs:0.00} ms"));
         var timing = pipeline.WorksetBuildTiming;
         if (timing.TotalMs > 0D)
         {
-            ImGui.TextDisabled($"  构建分解 快照 {timing.SnapshotMs:0.00} 收集 {timing.CollectMs:0.00} " +
-                $"排序 {timing.SortMs:0.00} 剔除 {timing.CullMs:0.00} 构盒 {timing.MergeMs:0.00} 汇总 {timing.GatherMs:0.00} ms");
+            ImGui.TextDisabled(UiText.Format($"  构建分解 快照 {timing.SnapshotMs:0.00} 收集 {timing.CollectMs:0.00} ") +
+                UiText.Format($"排序 {timing.SortMs:0.00} 剔除 {timing.CullMs:0.00} 构盒 {timing.MergeMs:0.00} 汇总 {timing.GatherMs:0.00} ms"));
         }
-        ImGui.Text($"发光面 {pipeline.EmissiveFaceCount:N0}  光源树节点 {pipeline.EmissiveTreeNodeCount:N0}  " +
-            $"索引同步 {pipeline.EmissiveSyncMilliseconds:0.00} ms");
-        ImGui.Text($"GPU 时间戳  {(pipeline.GpuTimingSupported ? "可用" : "不可用")}  " +
-            $"最近样本 #{pipeline.LastGpuSampleSequence} 年龄 {pipeline.LastGpuSampleAgeMs:0} ms，" +
-            $"耗时 {pipeline.LastGpuFrameMs:0.00} ms（采样 {pipeline.LastGpuSamplingMs:0.00} + 收尾 {pipeline.LastGpuFinishMs:0.00}）");
-        ImGui.Text($"同步 原因 {pipeline.LastSyncReason}  版本 {pipeline.LastSyncSourceVersion}  " +
-            $"格数变化 {pipeline.LastSyncCellDelta}  分支 {pipeline.LastSyncBranch}  等待计算空闲 {pipeline.WaitForComputeIdleTotalMs:0.0} ms/{pipeline.WaitForComputeIdleCount} 次");
-        ImGui.Text($"硬件加速结构 最新 {pipeline.HardwareAccelerationBuildMs:0.00} ms" +
-            $"（等待 {pipeline.HardwareAccelerationBuildIdleMs:0.00}，几何 {pipeline.HardwareAccelerationBuildGeometryMs:0.00}，" +
-            $"BLAS {pipeline.HardwareAccelerationBuildBlasMs:0.00}，TLAS {pipeline.HardwareAccelerationBuildTlasMs:0.00}，格数 {pipeline.HardwareAccelerationBuildCells:N0}）");
-        ImGui.Text($"路径条带 {pipeline.PathRoundNextStrip}/{pipeline.PathRoundTotalStrips}（高 {pipeline.PathRoundStripHeight}，每像素样本 {pipeline.PathRoundSamplesPerPixel}）" +
-            $"  完成轮 {pipeline.PathRoundCompletedCount}  提交横条 {pipeline.PathStripSubmittedCount}");
-        ImGui.Text($"实时历史 清图 {pipeline.RealtimeHistoryClearCount}  交换 {pipeline.RealtimeHistorySwapCount}  交换等待 {pipeline.RealtimeHistorySwapWaitCount}" +
-            $"  保存 {pipeline.LastSaveKind} 最近 {pipeline.LastSaveMs:0.00} ms（回读 {pipeline.LastSaveReadbackMs:0.00} ms）");
-        ImGui.Text($"体素/BVH 缓冲容量 {ToMiB(capacity.VoxelBytes + (double)capacity.BvhBytes):0.0} MiB");
+        ImGui.Text(UiText.Format($"发光面 {pipeline.EmissiveFaceCount:N0}  光源树节点 {pipeline.EmissiveTreeNodeCount:N0}  ") +
+            UiText.Format($"索引同步 {pipeline.EmissiveSyncMilliseconds:0.00} ms"));
+        ImGui.Text(UiText.Format($"GPU 时间戳  {(pipeline.GpuTimingSupported ? UiText.Get("可用") : UiText.Get("不可用"))}  ") +
+            UiText.Format($"最近样本 #{pipeline.LastGpuSampleSequence} 年龄 {pipeline.LastGpuSampleAgeMs:0} ms，") +
+            UiText.Format($"耗时 {pipeline.LastGpuFrameMs:0.00} ms（采样 {pipeline.LastGpuSamplingMs:0.00} + 收尾 {pipeline.LastGpuFinishMs:0.00}）"));
+        ImGui.Text(UiText.Format($"同步 原因 {pipeline.LastSyncReason}  版本 {pipeline.LastSyncSourceVersion}  ") +
+            UiText.Format($"格数变化 {pipeline.LastSyncCellDelta}  分支 {pipeline.LastSyncBranch}  等待计算空闲 {pipeline.WaitForComputeIdleTotalMs:0.0} ms/{pipeline.WaitForComputeIdleCount} 次"));
+        ImGui.Text(UiText.Format($"硬件加速结构 最新 {pipeline.HardwareAccelerationBuildMs:0.00} ms") +
+            UiText.Format($"（等待 {pipeline.HardwareAccelerationBuildIdleMs:0.00}，几何 {pipeline.HardwareAccelerationBuildGeometryMs:0.00}，") +
+            UiText.Format($"BLAS {pipeline.HardwareAccelerationBuildBlasMs:0.00}，TLAS {pipeline.HardwareAccelerationBuildTlasMs:0.00}，格数 {pipeline.HardwareAccelerationBuildCells:N0}）"));
+        ImGui.Text(UiText.Format($"路径条带 {pipeline.PathRoundNextStrip}/{pipeline.PathRoundTotalStrips}（高 {pipeline.PathRoundStripHeight}，每像素样本 {pipeline.PathRoundSamplesPerPixel}）") +
+            UiText.Format($"  完成轮 {pipeline.PathRoundCompletedCount}  提交横条 {pipeline.PathStripSubmittedCount}"));
+        ImGui.Text(UiText.Format($"实时历史 清图 {pipeline.RealtimeHistoryClearCount}  交换 {pipeline.RealtimeHistorySwapCount}  交换等待 {pipeline.RealtimeHistorySwapWaitCount}") +
+            UiText.Format($"  保存 {pipeline.LastSaveKind} 最近 {pipeline.LastSaveMs:0.00} ms（回读 {pipeline.LastSaveReadbackMs:0.00} ms）"));
+        ImGui.Text(UiText.Format($"体素/BVH 缓冲容量 {ToMiB(capacity.VoxelBytes + (double)capacity.BvhBytes):0.0} MiB"));
     }
 }

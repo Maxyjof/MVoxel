@@ -16,7 +16,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>资产条目列表</returns>
     private object ListProjectAssets(JsonElement payload)
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
         var folder = ProjectAssetOperations.NormalizeFolder(ReadString(payload, "folder"));
         var kindText = ReadString(payload, "kind");
         ProjectAssetKind? kind = null;
@@ -25,7 +25,7 @@ internal sealed partial class ImGuiEditorWindow
             // 既接受 ProjectAssetKind 枚举名，也接受 asset.create 用的类型简写
             if (Enum.TryParse<ProjectAssetKind>(kindText, ignoreCase: true, out var parsed)) kind = parsed;
             else if (KindAlias(kindText) is { } alias) kind = alias;
-            else throw new ArgumentException($"未知的资产类型：{kindText}");
+            else throw new ArgumentException(UiText.Format($"未知的资产类型：{kindText}"));
         }
 
         var recursive = ReadBoolean(payload, "recursive") ?? false;
@@ -78,8 +78,8 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>是否创建成功与资产路径</returns>
     private object CreateProjectAsset(JsonElement payload) => RunOnUi(() =>
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var kind = ReadString(payload, "kind") ?? throw new ArgumentException("缺少 kind");
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var kind = ReadString(payload, "kind") ?? throw new ArgumentException(UiText.Get("缺少 kind"));
         var folder = ReadString(payload, "folder") ?? string.Empty;
         var result = ProjectAssetOperations.Create(project, kind, folder, ReadString(payload, "name"));
         if (!result.Success) throw new InvalidOperationException(result.Message);
@@ -109,9 +109,9 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>是否创建成功与文件夹路径</returns>
     private object CreateProjectFolder(JsonElement payload) => RunOnUi(() =>
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
         var folder = ReadString(payload, "folder") ?? string.Empty;
-        var name = ReadString(payload, "name") ?? throw new ArgumentException("缺少 name");
+        var name = ReadString(payload, "name") ?? throw new ArgumentException(UiText.Get("缺少 name"));
         var result = ProjectAssetOperations.CreateFolder(project, folder, name);
         if (!result.Success) throw new InvalidOperationException(result.Message);
         return new { created = true, path = result.RelativePath, status = result.Message };
@@ -122,9 +122,9 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>新路径与引用跟随结果</returns>
     private object RenameProjectAsset(JsonElement payload) => RunOnUi(() =>
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var path = ReadString(payload, "path") ?? throw new ArgumentException("缺少 path");
-        var name = ReadString(payload, "name") ?? throw new ArgumentException("缺少 name");
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var path = ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path"));
+        var name = ReadString(payload, "name") ?? throw new ArgumentException(UiText.Get("缺少 name"));
         var result = ProjectAssetOperations.Rename(project, path, name);
         if (!result.Success) throw new InvalidOperationException(result.Message);
         HandleAssetChanged(new ProjectAssetChange(path, result.RelativePath));
@@ -137,9 +137,9 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>新路径与引用跟随结果</returns>
     private object MoveProjectAsset(JsonElement payload) => RunOnUi(() =>
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var path = ReadString(payload, "path") ?? throw new ArgumentException("缺少 path");
-        var folder = ReadString(payload, "folder") ?? throw new ArgumentException("缺少 folder");
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var path = ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path"));
+        var folder = ReadString(payload, "folder") ?? throw new ArgumentException(UiText.Get("缺少 folder"));
         var result = ProjectAssetOperations.Move(project, path, folder);
         if (!result.Success) throw new InvalidOperationException(result.Message);
         HandleAssetChanged(new ProjectAssetChange(path, result.RelativePath));
@@ -152,8 +152,8 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>副本路径</returns>
     private object DuplicateProjectAsset(JsonElement payload) => RunOnUi(() =>
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var path = ReadString(payload, "path") ?? throw new ArgumentException("缺少 path");
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var path = ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path"));
         var result = ProjectAssetOperations.Duplicate(project, path, ReadString(payload, "folder"));
         if (!result.Success) throw new InvalidOperationException(result.Message);
         HandleAssetChanged(new ProjectAssetChange(result.RelativePath, result.RelativePath));
@@ -166,11 +166,11 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>是否删除成功</returns>
     private object DeleteProjectAsset(JsonElement payload) => RunOnUi(() =>
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var path = ReadString(payload, "path") ?? throw new ArgumentException("缺少 path");
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var path = ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path"));
         var editingPath = _voxelStage?.RelativePath ?? _prefabStage?.RelativePath;
         if (string.Equals(editingPath, path.Replace('\\', '/').Trim('/'), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("该资产正在编辑空间中打开；请先返回场景，或先另存副本再删除");
+            throw new InvalidOperationException(UiText.Get("该资产正在编辑空间中打开；请先返回场景，或先另存副本再删除"));
         var result = ProjectAssetOperations.Delete(project, path);
         if (!result.Success) throw new InvalidOperationException(result.Message);
         HandleAssetChanged(new ProjectAssetChange(path, null));
@@ -182,17 +182,17 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>对象引用名、项目文件引用与是否正在编辑</returns>
     private object DescribeAssetReferences(JsonElement payload)
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var path = (ReadString(payload, "path") ?? throw new ArgumentException("缺少 path"))
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var path = (ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path")))
             .Replace('\\', '/').Trim('/');
         var names = new List<string>();
         if (_sceneDocument is not null)
             names.AddRange(AssetReferences.FindReferencingObjects(_sceneDocument, path)
-                .Select(item => IsAssetStage ? $"编辑空间：{item.Name}" : item.Name));
+                .Select(item => IsAssetStage ? UiText.Format($"编辑空间：{item.Name}") : item.Name));
         var suspended = _voxelStage?.Scene ?? _prefabStage?.Scene;
         if (suspended is not null)
             names.AddRange(AssetReferences.FindReferencingObjects(suspended, path)
-                .Select(item => $"原场景：{item.Name}"));
+                .Select(item => UiText.Format($"原场景：{item.Name}")));
         var loaded = ProjectAssetDatabase.Load(project.AssetsPath,
             ProjectAssetDatabase.DefaultCachePath(project.RootPath));
         var files = AssetDependencies.ReferencingFiles(loaded.ReferencedBy, path);
@@ -214,12 +214,12 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>资产信息</returns>
     private object DescribeAssetInfo(JsonElement payload)
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var path = (ReadString(payload, "path") ?? throw new ArgumentException("缺少 path"))
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var path = (ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path")))
             .Replace('\\', '/').Trim('/');
         var absolute = ProjectAssetOperations.Resolve(project, path)
-            ?? throw new ArgumentException("资产路径无效");
-        if (File.Exists(absolute) is false) throw new FileNotFoundException("资产不存在", absolute);
+            ?? throw new ArgumentException(UiText.Get("资产路径无效"));
+        if (File.Exists(absolute) is false) throw new FileNotFoundException(UiText.Get("资产不存在"), absolute);
         var file = new FileInfo(absolute);
         var kind = ProjectAssetCatalog.Classify(path, false);
         var info = new Dictionary<string, object?>
@@ -273,14 +273,14 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>项目目录与模板 Id</returns>
     private object CreateProjectFromTemplate(JsonElement payload)
     {
-        var folder = ReadString(payload, "folder") ?? throw new ArgumentException("缺少 folder");
-        var templateText = ReadString(payload, "template") ?? throw new ArgumentException("缺少 template");
+        var folder = ReadString(payload, "folder") ?? throw new ArgumentException(UiText.Get("缺少 folder"));
+        var templateText = ReadString(payload, "template") ?? throw new ArgumentException(UiText.Get("缺少 template"));
         if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
-            throw new InvalidOperationException("目标项目目录必须为空");
+            throw new InvalidOperationException(UiText.Get("目标项目目录必须为空"));
         var template = MVoxel.Editor.Templates.ProjectTemplateCatalog.All
             .FirstOrDefault(item => string.Equals(item.Id.ToString(), templateText, StringComparison.OrdinalIgnoreCase) ||
                                     string.Equals(item.Name, templateText, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"未知模板：{templateText}");
+            ?? throw new ArgumentException(UiText.Format($"未知模板：{templateText}"));
         var project = ProjectLayout.Create(Path.GetFullPath(folder), new DirectoryInfo(folder).Name);
         MVoxel.Editor.Templates.ProjectTemplateCatalog.Populate(project, template.Id);
         return new { project = project.RootPath, template = template.Id.ToString() };
@@ -293,11 +293,11 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>项目目录与导入体素数</returns>
     private object CreateProjectFromVox(JsonElement payload)
     {
-        var folder = ReadString(payload, "folder") ?? throw new ArgumentException("缺少 folder");
-        var vox = ReadString(payload, "vox") ?? throw new ArgumentException("缺少 vox");
-        if (!File.Exists(vox)) throw new FileNotFoundException("vox 文件不存在", vox);
+        var folder = ReadString(payload, "folder") ?? throw new ArgumentException(UiText.Get("缺少 folder"));
+        var vox = ReadString(payload, "vox") ?? throw new ArgumentException(UiText.Get("缺少 vox"));
+        if (!File.Exists(vox)) throw new FileNotFoundException(UiText.Get("vox 文件不存在"), vox);
         if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
-            throw new InvalidOperationException("目标项目目录必须为空");
+            throw new InvalidOperationException(UiText.Get("目标项目目录必须为空"));
         var project = ProjectLayout.Create(Path.GetFullPath(folder), new DirectoryInfo(folder).Name);
         var voxels = MVoxel.Editor.Templates.ProjectTemplateCatalog.PopulateFromVox(project, Path.GetFullPath(vox));
         return new { project = project.RootPath, voxels };
@@ -308,12 +308,12 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>材质定义与绑定列表</returns>
     private object DescribeAssetMaterials(JsonElement payload)
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var path = (ReadString(payload, "path") ?? throw new ArgumentException("缺少 path"))
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var path = (ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path")))
             .Replace('\\', '/').Trim('/');
         var absolute = ProjectAssetOperations.Resolve(project, path)
-            ?? throw new ArgumentException("资产路径无效");
-        if (File.Exists(absolute) is false) throw new FileNotFoundException("资产不存在", absolute);
+            ?? throw new ArgumentException(UiText.Get("资产路径无效"));
+        if (File.Exists(absolute) is false) throw new FileNotFoundException(UiText.Get("资产不存在"), absolute);
         var metadata = LargeWorldFormat.ReadMaterials(absolute);
         var definitions = metadata.Definitions.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new Dictionary<string, object?>
@@ -337,8 +337,8 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>导出状态与 Exports 下的相对路径</returns>
     private object ExportAssetVox(JsonElement payload) => RunOnUi(() =>
     {
-        var project = _project ?? throw new InvalidOperationException("请先打开项目");
-        var path = (ReadString(payload, "path") ?? throw new ArgumentException("缺少 path"))
+        var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var path = (ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path")))
             .Replace('\\', '/').Trim('/');
         var exportDirectory = Path.Combine(project.AssetsPath, "Exports");
         ExportVoxAsset(path);
@@ -360,7 +360,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>原路径、新路径与状态</returns>
     private object SaveAssetStageCopyFromAutomation() => RunOnUi(() =>
     {
-        if (!IsAssetStage) throw new InvalidOperationException("当前不在资产编辑空间");
+        if (!IsAssetStage) throw new InvalidOperationException(UiText.Get("当前不在资产编辑空间"));
         var before = _voxelStage?.RelativePath ?? _prefabStage?.RelativePath ?? string.Empty;
         SaveAssetStageCopy();
         var after = _voxelStage?.RelativePath ?? _prefabStage?.RelativePath ?? string.Empty;
@@ -390,7 +390,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>是否保存成功与剩余脏标记</returns>
     private object SaveAssetStageFromAutomation() => RunOnUi(() =>
     {
-        if (!IsAssetStage) throw new InvalidOperationException("当前不在资产编辑空间");
+        if (!IsAssetStage) throw new InvalidOperationException(UiText.Get("当前不在资产编辑空间"));
         var saved = SaveAssetStage();
         return new { saved, dirty = _sceneDocumentDirty, status = _statusText };
     });

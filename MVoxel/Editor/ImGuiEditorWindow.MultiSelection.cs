@@ -46,7 +46,7 @@ internal sealed partial class ImGuiEditorWindow
             _multiMixedText.Clear();
         }
 
-        ImGui.TextDisabled($"已选择 {objects.Length} 个对象");
+        ImGui.TextDisabled(UiText.Format($"已选择 {objects.Length} 个对象"));
         // 整个选择集合都处于选中态，主对象用圆点和强调色标出；点击列表项可换主对象
         foreach (var item in objects)
         {
@@ -64,7 +64,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.Separator();
-        if (ImGui.CollapsingHeader("变换（多选）##MultiTransform", ImGuiTreeNodeFlags.DefaultOpen))
+        if (ImGui.CollapsingHeader(UiText.Get("变换（多选）##MultiTransform"), ImGuiTreeNodeFlags.DefaultOpen))
             DrawMultiTransformRows(objects);
         DrawSharedComponents(objects);
         CommitMultiRotation(objects);
@@ -79,36 +79,36 @@ internal sealed partial class ImGuiEditorWindow
         if (allGrid || allFree)
         {
             // 全部同一模式时直接批量；数值统一后写入各自模式
-            DrawMultiRow("位置 X", objects, static item => ReadMultiPosition(item, 0),
+            DrawMultiRow(UiText.Get("位置 X"), objects, static item => ReadMultiPosition(item, 0),
                 (item, value) => WriteMultiPosition(item, 0, value));
-            DrawMultiRow("位置 Y", objects, static item => ReadMultiPosition(item, 1),
+            DrawMultiRow(UiText.Get("位置 Y"), objects, static item => ReadMultiPosition(item, 1),
                 (item, value) => WriteMultiPosition(item, 1, value));
-            DrawMultiRow("位置 Z", objects, static item => ReadMultiPosition(item, 2),
+            DrawMultiRow(UiText.Get("位置 Z"), objects, static item => ReadMultiPosition(item, 2),
                 (item, value) => WriteMultiPosition(item, 2, value));
         }
         else
         {
             // 混选时仍可批量：网格对象取整（去小数）、自由对象保留浮点
-            DrawMultiRow("位置 X（混选）", objects, static item => ReadMultiPosition(item, 0),
+            DrawMultiRow(UiText.Get("位置 X（混选）"), objects, static item => ReadMultiPosition(item, 0),
                 (item, value) => WriteMultiPosition(item, 0, value));
-            DrawMultiRow("位置 Y（混选）", objects, static item => ReadMultiPosition(item, 1),
+            DrawMultiRow(UiText.Get("位置 Y（混选）"), objects, static item => ReadMultiPosition(item, 1),
                 (item, value) => WriteMultiPosition(item, 1, value));
-            DrawMultiRow("位置 Z（混选）", objects, static item => ReadMultiPosition(item, 2),
+            DrawMultiRow(UiText.Get("位置 Z（混选）"), objects, static item => ReadMultiPosition(item, 2),
                 (item, value) => WriteMultiPosition(item, 2, value));
         }
 
-        DrawMultiRow("旋转 X", objects, static item => ReadMultiRotationDegrees(item).X,
+        DrawMultiRow(UiText.Get("旋转 X"), objects, static item => ReadMultiRotationDegrees(item).X,
             (item, value) => WriteMultiRotation(item, 0, value));
-        DrawMultiRow("旋转 Y", objects, static item => ReadMultiRotationDegrees(item).Y,
+        DrawMultiRow(UiText.Get("旋转 Y"), objects, static item => ReadMultiRotationDegrees(item).Y,
             (item, value) => WriteMultiRotation(item, 1, value));
-        DrawMultiRow("旋转 Z", objects, static item => ReadMultiRotationDegrees(item).Z,
+        DrawMultiRow(UiText.Get("旋转 Z"), objects, static item => ReadMultiRotationDegrees(item).Z,
             (item, value) => WriteMultiRotation(item, 2, value));
 
-        DrawMultiRow("缩放 X", objects, static item => ReadMultiScale(item).X,
+        DrawMultiRow(UiText.Get("缩放 X"), objects, static item => ReadMultiScale(item).X,
             (item, value) => WriteMultiScale(item, 0, value));
-        DrawMultiRow("缩放 Y", objects, static item => ReadMultiScale(item).Y,
+        DrawMultiRow(UiText.Get("缩放 Y"), objects, static item => ReadMultiScale(item).Y,
             (item, value) => WriteMultiScale(item, 1, value));
-        DrawMultiRow("缩放 Z", objects, static item => ReadMultiScale(item).Z,
+        DrawMultiRow(UiText.Get("缩放 Z"), objects, static item => ReadMultiScale(item).Z,
             (item, value) => WriteMultiScale(item, 2, value));
     }
 
@@ -295,14 +295,14 @@ internal sealed partial class ImGuiEditorWindow
         // Unity 的多选 Inspector 只显示共有组件，并把被隐藏的组件数量告诉用户
         var hiddenComponents = allTypes.Length - sharedTypes.Length;
         if (hiddenComponents > 0)
-            ImGui.TextDisabled($"已隐藏 {hiddenComponents} 个组件：只有全部对象共有的组件可多选编辑");
+            ImGui.TextDisabled(UiText.Format($"已隐藏 {hiddenComponents} 个组件：只有全部对象共有的组件可多选编辑"));
         var objectNames = objects.Select(item => item.Name).ToArray();
         foreach (var typeId in sharedTypes)
         {
             var components = objects
                 .Select(item => item.Components.First(component => component.TypeId == typeId)).ToArray();
             var display = SceneComponentTypes.GetDisplayName(components[0]);
-            if (!ImGui.CollapsingHeader($"{display}（多选）##Multi_{typeId}", ImGuiTreeNodeFlags.DefaultOpen))
+            if (!ImGui.CollapsingHeader(UiText.Format($"{display}（多选）##Multi_{typeId}"), ImGuiTreeNodeFlags.DefaultOpen))
                 continue;
             var names = new List<string>();
             foreach (var component in components)
@@ -324,7 +324,7 @@ internal sealed partial class ImGuiEditorWindow
             foreach (var group in colorGroups)
                 DrawSharedColorField(components, group);
             // Unity 把无法批量编辑的属性灰显并说明原因，不悄悄丢掉
-            if (locked > 0) DrawLockedRow("内部字段", $"{locked} 个内部数据字段不支持多选批量编辑");
+            if (locked > 0) DrawLockedRow(UiText.Get("内部字段"), UiText.Format($"{locked} 个内部数据字段不支持多选批量编辑"));
         }
     }
 
@@ -367,7 +367,7 @@ internal sealed partial class ImGuiEditorWindow
         var value = new System.Numerics.Vector3((float)colors[0].R / 255F, (float)colors[0].G / 255F,
             (float)colors[0].B / 255F);
         // 颜色不一致时仍可批量覆盖：显示首个对象的颜色作为起点，改动即写入全部
-        if (!same && ImGui.IsItemHovered()) ImGui.SetTooltip("颜色不一致，改动会覆盖全部选中对象");
+        if (!same && ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("颜色不一致，改动会覆盖全部选中对象"));
 
         if (!ImGui.ColorEdit3("##MultiColor_" + prefix, ref value)) return;
         foreach (var component in components)
@@ -419,7 +419,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 DrawMixedInput(key, value => ApplyBooleans(components, name, value > .5D),
                     flags.Select((flag, index) =>
-                        (objectNames[index], flag ? 1D : 0D, flag ? "开" : "关")).ToArray());
+                        (objectNames[index], flag ? 1D : 0D, flag ? UiText.Get("开") : UiText.Get("关"))).ToArray());
                 return;
             }
 
@@ -453,7 +453,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         // 嵌套对象、数组等无法合并：暗色锁定
-        DrawLockedRow(name, "该字段是嵌套结构或内部数据，不支持多选批量编辑");
+        DrawLockedRow(name, UiText.Get("该字段是嵌套结构或内部数据，不支持多选批量编辑"));
     }
 
     private void ApplyNumbers(ComponentRecord[] components, string name, double value)
@@ -490,7 +490,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.SameLine();
             if (ImGui.Button($"▼##MixedPick_{key}", new System.Numerics.Vector2(buttonWidth, 0F)))
                 ImGui.OpenPopup($"##MixedPickPopup_{key}");
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("从选中对象取值");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("从选中对象取值"));
             if (ImGui.BeginPopup($"##MixedPickPopup_{key}"))
             {
                 foreach (var (name, value, display) in candidates!)
@@ -552,7 +552,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var current = (float)first;
-        if (ImGui.DragFloat("##Multi_" + label, ref current, label.StartsWith("位置") ? 1F : .05F))
+        if (ImGui.DragFloat("##Multi_" + label, ref current, label.StartsWith(UiText.Get("位置")) ? 1F : .05F))
         {
             foreach (var item in objects) write(item, current);
             MarkSceneDocumentDirty();

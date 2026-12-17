@@ -54,7 +54,7 @@ internal sealed partial class ImGuiEditorWindow
                 else
                 {
                     var world = keys.TryGetValue(item.Id, out var key) ? ResolveAssetWorld(key, null, default)
-                        : throw new InvalidDataException($"模型资产不存在：{data.Model}");
+                        : throw new InvalidDataException(UiText.Format($"模型资产不存在：{data.Model}"));
                     _objectVoxels.SetWorld(item.Id, world);
                 }
             }
@@ -116,7 +116,7 @@ internal sealed partial class ImGuiEditorWindow
         var document = references.Any(item => item.Key.SourceSegment.Length != 0)
             ? LargeWorldFormat.ReadObjects(target) : null;
         if (document is not null && document.Objects.Select(item => item.ObjectId).Distinct(StringComparer.Ordinal).Count() != document.Objects.Count)
-            throw new InvalidDataException("体素资产包含重复的对象标识");
+            throw new InvalidDataException(UiText.Get("体素资产包含重复的对象标识"));
         var segments = document?.Objects.ToDictionary(item => item.ObjectId, StringComparer.Ordinal);
         var sceneObjects = _sceneDocument?.Objects.ToDictionary(item => item.Id);
         foreach (var (objectId, key) in references)
@@ -184,9 +184,9 @@ internal sealed partial class ImGuiEditorWindow
         if (missing.Count > 0 || unsupported.Count > 0)
         {
             _worldLoadFailed = true;
-            var detail = missing.Count > 0 ? $"{missing.Count} 个来源片段已删除" :
-                $"{unsupported.Count} 个对象的旋转、缩放或镜像导致位置未同步";
-            throw new InvalidDataException($"已刷新 {loaded.Count} 个引用；{detail}，已阻止覆盖保存场景，请处理后重新打开");
+            var detail = missing.Count > 0 ? UiText.Format($"{missing.Count} 个来源片段已删除") :
+                UiText.Format($"{unsupported.Count} 个对象的旋转、缩放或镜像导致位置未同步");
+            throw new InvalidDataException(UiText.Format($"已刷新 {loaded.Count} 个引用；{detail}，已阻止覆盖保存场景，请处理后重新打开"));
         }
         return loaded.Count;
     }
@@ -380,7 +380,7 @@ internal sealed partial class ImGuiEditorWindow
         if (estimated < SceneSizeWarningThresholdBytes) return false;
         _sceneSizeWarningEstimatedBytes = estimated;
         _sceneSizeWarningPending = true;
-        SetStatus("场景内嵌体素体积较大，已暂停保存；请确认提示，或先剥离部分模型组件");
+        SetStatus(UiText.Get("场景内嵌体素体积较大，已暂停保存；请确认提示，或先剥离部分模型组件"));
         return true;
     }
 
@@ -394,17 +394,17 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawSceneSizeWarning()
     {
         if (!_sceneSizeWarningPending) return;
-        const string popupName = "场景内嵌体素体积提醒";
+        var popupName = UiText.Get("场景内嵌体素体积提醒");
         if (!ImGui.IsPopupOpen(popupName)) ImGui.OpenPopup(popupName);
         ImGui.SetNextWindowSize(new System.Numerics.Vector2(560F, 0F));
         if (CenteredModal.Begin(popupName, ImGuiWindowFlags.AlwaysAutoResize))
         {
-            ImGui.TextWrapped("当前场景的内嵌体素写为 JSON 后体积较大，保存与打开会明显变慢，崩溃恢复也会占用较多磁盘。");
-            ImGui.Text($"预计场景体积约 {FormatSceneBytes(_sceneSizeWarningEstimatedBytes)}（小模型逐格、大模型按压缩区块估算）");
-            ImGui.TextWrapped("建议先在模型组件中点击“剥离为独立资产…”，把大模型写成外部 .mvmodel 资产后再保存。");
-            ImGui.TextWrapped("本提示不会自动剥离，也不会阻止保存；确认后将继续保存当前场景。");
+            ImGui.TextWrapped(UiText.Get("当前场景的内嵌体素写为 JSON 后体积较大，保存与打开会明显变慢，崩溃恢复也会占用较多磁盘。"));
+            ImGui.Text(UiText.Format($"预计场景体积约 {FormatSceneBytes(_sceneSizeWarningEstimatedBytes)}（小模型逐格、大模型按压缩区块估算）"));
+            ImGui.TextWrapped(UiText.Get("建议先在模型组件中点击“剥离为独立资产…”，把大模型写成外部 .mvmodel 资产后再保存。"));
+            ImGui.TextWrapped(UiText.Get("本提示不会自动剥离，也不会阻止保存；确认后将继续保存当前场景。"));
             ImGui.Separator();
-            if (ImGui.Button("确认并继续保存"))
+            if (ImGui.Button(UiText.Get("确认并继续保存")))
             {
                 _sceneSizeWarningPending = false;
                 _sceneSizeWarningConfirmed = true;

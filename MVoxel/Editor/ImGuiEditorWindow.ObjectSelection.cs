@@ -116,8 +116,8 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         SetSceneSelection(selection);
-        SetStatus(selection.Count > 1 ? $"已框选 {selection.Count} 个对象" :
-            selection.Count == 1 ? "已选中 1 个对象" : "框选范围内没有对象");
+        SetStatus(selection.Count > 1 ? UiText.Format($"已框选 {selection.Count} 个对象") :
+            selection.Count == 1 ? UiText.Get("已选中 1 个对象") : UiText.Get("框选范围内没有对象"));
         return true;
     }
 

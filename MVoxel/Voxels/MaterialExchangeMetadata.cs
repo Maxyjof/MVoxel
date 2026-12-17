@@ -30,23 +30,23 @@ public sealed class MaterialExchangeMetadata
     public void Validate()
     {
         if (Bindings is null || ObjectBindings is null || Definitions is null || BakedLod is null)
-            throw new InvalidDataException("材质元数据缺少映射或定义");
+            throw new InvalidDataException(UiText.Get("材质元数据缺少映射或定义"));
         ValidateBindings(Bindings);
         foreach (var (objectId, bindings) in ObjectBindings)
         {
             if (string.IsNullOrWhiteSpace(objectId) || bindings is null)
-                throw new InvalidDataException("对象材质映射标识或内容为空");
+                throw new InvalidDataException(UiText.Get("对象材质映射标识或内容为空"));
             ValidateBindings(bindings);
         }
         foreach (var (id, material) in Definitions)
         {
             if (string.IsNullOrWhiteSpace(id) || material is null)
-                throw new InvalidDataException("材质定义标识或内容为空");
+                throw new InvalidDataException(UiText.Get("材质定义标识或内容为空"));
         }
         foreach (var (objectId, encoded) in BakedLod)
         {
             if (objectId is null || string.IsNullOrWhiteSpace(encoded))
-                throw new InvalidDataException("预烘焙 LOD 数据标识或内容为空");
+                throw new InvalidDataException(UiText.Get("预烘焙 LOD 数据标识或内容为空"));
         }
     }
 
@@ -55,7 +55,7 @@ public sealed class MaterialExchangeMetadata
         foreach (var (slot, id) in bindings)
         {
             if (slot == 0 || string.IsNullOrWhiteSpace(id) || !Definitions.ContainsKey(id))
-                throw new InvalidDataException($"材质槽{slot}引用无效，槽0不能绑定资产");
+                throw new InvalidDataException(UiText.Format($"材质槽{slot}引用无效，槽0不能绑定资产"));
         }
     }
 }
@@ -79,7 +79,7 @@ internal static class MaterialExchangeCodec
     {
         metadata.Validate();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(metadata, Options);
-        if (bytes.Length > MaximumBytes) throw new InvalidDataException("材质元数据超过64MiB上限");
+        if (bytes.Length > MaximumBytes) throw new InvalidDataException(UiText.Get("材质元数据超过64MiB上限"));
         return bytes;
     }
 
@@ -88,13 +88,13 @@ internal static class MaterialExchangeCodec
         try
         {
             var metadata = JsonSerializer.Deserialize<MaterialExchangeMetadata>(bytes, Options)
-                ?? throw new InvalidDataException("材质元数据为空");
+                ?? throw new InvalidDataException(UiText.Get("材质元数据为空"));
             metadata.Validate();
             return metadata;
         }
         catch (JsonException exception)
         {
-            throw new InvalidDataException("材质元数据损坏", exception);
+            throw new InvalidDataException(UiText.Get("材质元数据损坏"), exception);
         }
     }
 }

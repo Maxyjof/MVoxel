@@ -70,7 +70,7 @@ export function runCommand(id, payload) {
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            ReportPluginManager($"读取插件列表失败：{exception.Message}", true);
+            ReportPluginManager(UiText.Format($"读取插件列表失败：{exception.Message}"), true);
         }
     }
 
@@ -95,7 +95,7 @@ export function runCommand(id, payload) {
         var display = ImGui.GetIO().DisplaySize;
         ImGui.SetNextWindowPos(display * .5F, ImGuiCond.FirstUseEver, new Vector2(.5F, .5F));
         ImGui.SetNextWindowSize(new Vector2(unit * 62F, unit * 40F), ImGuiCond.FirstUseEver);
-        if (!BeginToolWindow("插件管理##PluginManagerWindow", PanelWindowFlags, ClosePluginManagerWindow))
+        if (!BeginToolWindow(UiText.Get("插件管理##PluginManagerWindow"), PanelWindowFlags, ClosePluginManagerWindow))
         {
             ImGui.End();
             return;
@@ -128,38 +128,38 @@ export function runCommand(id, payload) {
 
     private void DrawPluginManagerToolbar()
     {
-        if (ImGui.Button("刷新")) RefreshPluginManager();
+        if (ImGui.Button(UiText.Get("刷新"))) RefreshPluginManager();
         ImGui.SameLine();
-        if (ImGui.Button("安装插件包…")) _pendingActions.Enqueue(() => InstallPluginForManager(packageFile: true));
+        if (ImGui.Button(UiText.Get("安装插件包…"))) _pendingActions.Enqueue(() => InstallPluginForManager(packageFile: true));
         ImGui.SameLine();
-        if (ImGui.Button("安装插件目录…")) _pendingActions.Enqueue(() => InstallPluginForManager(packageFile: false));
+        if (ImGui.Button(UiText.Get("安装插件目录…"))) _pendingActions.Enqueue(() => InstallPluginForManager(packageFile: false));
         ImGui.SameLine();
-        if (ImGui.Button("重载全部")) _pendingActions.Enqueue(ReloadPluginsForManager);
+        if (ImGui.Button(UiText.Get("重载全部"))) _pendingActions.Enqueue(ReloadPluginsForManager);
         ImGui.SameLine();
-        if (ImGui.Button("创建插件模板…")) _pendingActions.Enqueue(CreatePluginTemplateForManager);
+        if (ImGui.Button(UiText.Get("创建插件模板…"))) _pendingActions.Enqueue(CreatePluginTemplateForManager);
 
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 16F);
-        ImGui.InputTextWithHint("##PluginManagerFilter", "搜索名称或 ID", ref _pluginManagerFilter, 128);
+        ImGui.InputTextWithHint("##PluginManagerFilter", UiText.Get("搜索名称或 ID"), ref _pluginManagerFilter, 128);
         ImGui.SameLine();
-        ImGui.TextDisabled($"共 {_pluginManagerPackages.Count} 个插件 · {_pluginManagerEnabled.Count} 个已启用");
+        ImGui.TextDisabled(UiText.Format($"共 {_pluginManagerPackages.Count} 个插件 · {_pluginManagerEnabled.Count} 个已启用"));
         ImGui.SameLine();
-        if (ImGui.SmallButton("打开插件目录")) OpenPluginDirectoryInExplorer();
+        if (ImGui.SmallButton(UiText.Get("打开插件目录"))) OpenPluginDirectoryInExplorer();
         ImGui.SameLine();
-        if (ImGui.SmallButton("复制目录路径"))
+        if (ImGui.SmallButton(UiText.Get("复制目录路径")))
         {
             ImGui.SetClipboardText(AppPaths.PluginDirectory);
-            ReportPluginManager("已复制插件目录路径");
+            ReportPluginManager(UiText.Get("已复制插件目录路径"));
         }
     }
 
     private void DrawPluginManagerList()
     {
-        ImGui.TextDisabled("已安装插件");
+        ImGui.TextDisabled(UiText.Get("已安装插件"));
         ImGui.Separator();
         var filter = _pluginManagerFilter.Trim();
         foreach (var package in _pluginManagerPackages)
         {
-            var displayName = string.IsNullOrWhiteSpace(package.Name) ? package.Id : package.Name;
+            var displayName = string.IsNullOrWhiteSpace(package.Name) ? package.Id : package.Source == "builtin" ? UiText.Get(package.Name) : package.Name;
             if (filter.Length > 0 &&
                 !displayName.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
                 !package.Id.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
@@ -178,12 +178,12 @@ export function runCommand(id, payload) {
         var missing = _pluginManagerDiagnostics.Where(item => !item.Installed).ToArray();
         if (missing.Length == 0) return;
         ImGui.Separator();
-        ImGui.TextColored(new Vector4(1F, .65F, .25F, 1F), $"项目引用了 {missing.Length} 个缺失插件");
+        ImGui.TextColored(new Vector4(1F, .65F, .25F, 1F), UiText.Format($"项目引用了 {missing.Length} 个缺失插件"));
         foreach (var item in missing)
         {
             ImGui.BulletText(item.PluginId);
             ImGui.SameLine();
-            if (ImGui.SmallButton($"从项目移除##pmmissing_{item.PluginId}"))
+            if (ImGui.SmallButton(UiText.Format($"从项目移除##pmmissing_{item.PluginId}")))
                 _pendingActions.Enqueue(() => SetPluginEnabledForManager(item.PluginId, false));
         }
     }
@@ -194,77 +194,77 @@ export function runCommand(id, payload) {
             string.Equals(item.Id, _selectedPluginId, StringComparison.Ordinal));
         if (package is null)
         {
-            ImGui.TextDisabled("从左侧选择一个插件查看详情");
+            ImGui.TextDisabled(UiText.Get("从左侧选择一个插件查看详情"));
             ImGui.PushTextWrapPos();
-            ImGui.TextUnformatted("插件随程序内置或安装到编辑器插件目录；是否启用按当前项目单独记录。安装后需要重载才会执行新的入口脚本。");
+            ImGui.TextUnformatted(UiText.Get("插件随程序内置或安装到编辑器插件目录；是否启用按当前项目单独记录。安装后需要重载才会执行新的入口脚本。"));
             ImGui.PopTextWrapPos();
             return;
         }
 
-        var displayName = string.IsNullOrWhiteSpace(package.Name) ? package.Id : package.Name;
+        var displayName = string.IsNullOrWhiteSpace(package.Name) ? package.Id : package.Source == "builtin" ? UiText.Get(package.Name) : package.Name;
         ImGui.TextUnformatted(displayName);
         var enabled = _pluginManagerEnabled.Contains(package.Id, StringComparer.Ordinal);
         var toggle = enabled;
         ImGui.SameLine();
         ImGui.BeginDisabled(_project is null);
-        if (ImGui.Checkbox("在当前项目启用##pm_enable", ref toggle))
+        if (ImGui.Checkbox(UiText.Get("在当前项目启用##pm_enable"), ref toggle))
             _pendingActions.Enqueue(() => SetPluginEnabledForManager(package.Id, toggle));
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(_project is null ? "打开项目后才能管理启用状态" : "写入项目 Plugins/manifest.json 并重载插件");
+            ImGui.SetTooltip(_project is null ? UiText.Get("打开项目后才能管理启用状态") : UiText.Get("写入项目 Plugins/manifest.json 并重载插件"));
 
         ImGui.Separator();
         DrawPluginManagerField("ID", package.Id);
-        DrawPluginManagerField("版本", package.Version);
-        DrawPluginManagerField("来源", string.Equals(package.Source, "builtin", StringComparison.Ordinal) ? "程序内置" : "用户安装");
-        DrawPluginManagerField("入口", package.Entry);
-        DrawPluginManagerField("目录", package.RootDirectory);
-        DrawPluginManagerField("权限", package.Permissions.Count == 0 ? "无" : string.Join("、", package.Permissions));
-        DrawPluginManagerField("依赖", package.Dependencies.Count == 0
-            ? "无"
+        DrawPluginManagerField(UiText.Get("版本"), package.Version);
+        DrawPluginManagerField(UiText.Get("来源"), string.Equals(package.Source, "builtin", StringComparison.Ordinal) ? UiText.Get("程序内置") : UiText.Get("用户安装"));
+        DrawPluginManagerField(UiText.Get("入口"), package.Entry);
+        DrawPluginManagerField(UiText.Get("目录"), package.RootDirectory);
+        DrawPluginManagerField(UiText.Get("权限"), package.Permissions.Count == 0 ? UiText.Get("无") : string.Join("、", package.Permissions));
+        DrawPluginManagerField(UiText.Get("依赖"), package.Dependencies.Count == 0
+            ? UiText.Get("无")
             : string.Join("、", package.Dependencies.Select(item => $"{item.Key} {item.Value}")));
 
         var diagnostic = _pluginManagerDiagnostics.FirstOrDefault(item =>
             string.Equals(item.PluginId, package.Id, StringComparison.Ordinal));
-        DrawPluginManagerField("项目诊断", enabled ? diagnostic?.Status ?? "正常" : "未启用");
-        var activation = "未激活";
+        DrawPluginManagerField(UiText.Get("项目诊断"), enabled ? diagnostic?.Status ?? UiText.Get("正常") : UiText.Get("未启用"));
+        var activation = UiText.Get("未激活");
         if (_pluginRuntime is { } runtime && runtime.ActivationStatus.TryGetValue(package.Id, out var status))
             activation = status;
-        DrawPluginManagerField("启动状态", activation);
+        DrawPluginManagerField(UiText.Get("启动状态"), activation);
         var commands = _pluginRuntime?.Commands.Count(item => item.PluginId == package.Id) ?? 0;
         var panels = _pluginRuntime?.Panels.Count(item => item.PluginId == package.Id) ?? 0;
         var components = _pluginRuntime?.Components.Count(item => item.PluginId == package.Id) ?? 0;
         var automations = _pluginRuntime?.Automations.Count(item => item.PluginId == package.Id) ?? 0;
-        DrawPluginManagerField("注册项", $"命令 {commands} · 面板 {panels} · 组件 {components} · 自动化 {automations}");
+        DrawPluginManagerField(UiText.Get("注册项"), UiText.Format($"命令 {commands} · 面板 {panels} · 组件 {components} · 自动化 {automations}"));
 
         ImGui.Separator();
-        if (ImGui.Button("打开所在目录")) OpenPathInExplorer(package.RootDirectory);
+        if (ImGui.Button(UiText.Get("打开所在目录"))) OpenPathInExplorer(package.RootDirectory);
         ImGui.SameLine();
-        if (ImGui.Button("复制路径"))
+        if (ImGui.Button(UiText.Get("复制路径")))
         {
             ImGui.SetClipboardText(package.RootDirectory);
-            ReportPluginManager("已复制插件目录路径");
+            ReportPluginManager(UiText.Get("已复制插件目录路径"));
         }
         ImGui.SameLine();
-        if (ImGui.Button("打包分发…")) _pendingActions.Enqueue(() => PackPluginForManager(package));
+        if (ImGui.Button(UiText.Get("打包分发…"))) _pendingActions.Enqueue(() => PackPluginForManager(package));
         ImGui.SameLine();
         var builtin = string.Equals(package.Source, "builtin", StringComparison.Ordinal);
         ImGui.BeginDisabled(builtin);
-        if (ImGui.Button("删除插件")) _pluginUninstallTarget = package.Id;
+        if (ImGui.Button(UiText.Get("删除插件"))) _pluginUninstallTarget = package.Id;
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(builtin ? "内置插件只能停用，不能删除" : "从编辑器插件目录彻底删除，并移出当前项目清单");
+            ImGui.SetTooltip(builtin ? UiText.Get("内置插件只能停用，不能删除") : UiText.Get("从编辑器插件目录彻底删除，并移出当前项目清单"));
 
         if (_pluginUninstallTarget is { } target && string.Equals(target, package.Id, StringComparison.Ordinal))
         {
             ImGui.Separator();
-            ImGui.TextColored(new Vector4(1F, .65F, .25F, 1F), $"确定删除「{displayName}」？");
+            ImGui.TextColored(new Vector4(1F, .65F, .25F, 1F), UiText.Format($"确定删除「{displayName}」？"));
             ImGui.PushTextWrapPos();
-            ImGui.TextUnformatted("插件目录会被直接删除，当前项目的启用记录一并移除；此操作不可撤销。");
+            ImGui.TextUnformatted(UiText.Get("插件目录会被直接删除，当前项目的启用记录一并移除；此操作不可撤销。"));
             ImGui.PopTextWrapPos();
-            if (ImGui.Button("确认删除##pm_confirm")) _pendingActions.Enqueue(() => UninstallPluginForManager(target));
+            if (ImGui.Button(UiText.Get("确认删除##pm_confirm"))) _pendingActions.Enqueue(() => UninstallPluginForManager(target));
             ImGui.SameLine();
-            if (ImGui.Button("取消##pm_cancel")) _pluginUninstallTarget = null;
+            if (ImGui.Button(UiText.Get("取消##pm_cancel"))) _pluginUninstallTarget = null;
         }
 
         ImGui.Separator();
@@ -273,7 +273,7 @@ export function runCommand(id, payload) {
 
     private void DrawPluginManagerDocuments(EditorPluginPackage package)
     {
-        ImGui.TextDisabled("随附文档");
+        ImGui.TextDisabled(UiText.Get("随附文档"));
         foreach (var name in PluginDocumentNames)
         {
             var path = Path.Combine(package.RootDirectory, name);
@@ -284,11 +284,11 @@ export function runCommand(id, payload) {
                 try
                 {
                     var text = File.ReadAllText(path);
-                    _pluginDocumentText = text.Length > 65_536 ? text[..65_536] + "\n…（已截断）" : text;
+                    _pluginDocumentText = text.Length > 65_536 ? text[..65_536] + UiText.Get("\n…（已截断）") : text;
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    _pluginDocumentText = $"读取失败：{exception.Message}";
+                    _pluginDocumentText = UiText.Format($"读取失败：{exception.Message}");
                 }
             }
             ImGui.SameLine();
@@ -322,13 +322,13 @@ export function runCommand(id, payload) {
             EditorPluginPackage package;
             if (packageFile)
             {
-                var path = NativeDialogs.PickFile("选择插件分发包", "MVoxel 插件包\0*.mvplugin\0全部文件\0*.*\0");
+                var path = NativeDialogs.PickFile(UiText.Get("选择插件分发包"), UiText.Get("MVoxel 插件包\0*.mvplugin\0全部文件\0*.*\0"));
                 if (string.IsNullOrWhiteSpace(path)) return;
                 package = PluginManager.InstallFromPackage(path);
             }
             else
             {
-                var source = NativeDialogs.PickFolder("选择包含 package.json 的插件目录");
+                var source = NativeDialogs.PickFolder(UiText.Get("选择包含 package.json 的插件目录"));
                 if (string.IsNullOrWhiteSpace(source)) return;
                 package = PluginManager.InstallFromDirectory(source);
             }
@@ -336,18 +336,18 @@ export function runCommand(id, payload) {
             if (_project is not null) ReloadPlugins();
             RefreshPluginManager();
             _selectedPluginId = package.Id;
-            ReportPluginManager($"已安装插件：{package.Name}（{package.Version}）");
+            ReportPluginManager(UiText.Format($"已安装插件：{package.Name}（{package.Version}）"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
             MVoxelLog.Error("安装插件失败", exception);
-            ReportPluginManager($"安装插件失败：{exception.Message}", true);
+            ReportPluginManager(UiText.Format($"安装插件失败：{exception.Message}"), true);
         }
     }
 
     private void CreatePluginTemplateForManager()
     {
-        var folder = NativeDialogs.PickFolder("选择用于存放新插件模板的空目录");
+        var folder = NativeDialogs.PickFolder(UiText.Get("选择用于存放新插件模板的空目录"));
         if (string.IsNullOrWhiteSpace(folder)) return;
         try
         {
@@ -356,7 +356,7 @@ export function runCommand(id, payload) {
             var entry = Path.Combine(folder, "index.js");
             if (File.Exists(manifest) || File.Exists(entry))
             {
-                ReportPluginManager("目标目录已包含 package.json 或 index.js，请另选一个空目录", true);
+                ReportPluginManager(UiText.Get("目标目录已包含 package.json 或 index.js，请另选一个空目录"), true);
                 return;
             }
 
@@ -364,13 +364,13 @@ export function runCommand(id, payload) {
             File.WriteAllText(entry, PluginTemplateEntry);
             var readme = Path.Combine(folder, "README.md");
             File.WriteAllText(readme,
-                "# 我的插件\n\n由 MVoxel 插件模板生成。安装前请先把 package.json 的 id 改成唯一值，然后用插件管理窗口的「安装插件目录…」安装，再在项目中启用。\n");
-            ReportPluginManager($"已创建插件模板：{folder}；安装后可在当前项目启用");
+                UiText.Get("# 我的插件\n\n由 MVoxel 插件模板生成。安装前请先把 package.json 的 id 改成唯一值，然后用插件管理窗口的「安装插件目录…」安装，再在项目中启用。\n"));
+            ReportPluginManager(UiText.Format($"已创建插件模板：{folder}；安装后可在当前项目启用"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             MVoxelLog.Error("创建插件模板失败", exception);
-            ReportPluginManager($"创建插件模板失败：{exception.Message}", true);
+            ReportPluginManager(UiText.Format($"创建插件模板失败：{exception.Message}"), true);
         }
     }
 
@@ -378,7 +378,7 @@ export function runCommand(id, payload) {
     {
         if (_project is null)
         {
-            ReportPluginManager("请先打开项目再管理插件启用状态", true);
+            ReportPluginManager(UiText.Get("请先打开项目再管理插件启用状态"), true);
             return;
         }
 
@@ -388,12 +388,12 @@ export function runCommand(id, payload) {
             else PluginManager.Disable(_project, pluginId);
             ReloadPlugins();
             RefreshPluginManager();
-            ReportPluginManager($"插件已{(enabled ? "启用" : "停用")}：{pluginId}");
+            ReportPluginManager(UiText.Format($"插件已{(enabled ? UiText.Get("启用") : UiText.Get("停用"))}：{pluginId}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
         {
             MVoxelLog.Warn($"修改插件状态失败：{pluginId}，原因：{exception.Message}");
-            ReportPluginManager($"修改插件状态失败：{exception.Message}", true);
+            ReportPluginManager(UiText.Format($"修改插件状态失败：{exception.Message}"), true);
         }
     }
 
@@ -401,29 +401,29 @@ export function runCommand(id, payload) {
     {
         if (_project is null)
         {
-            ReportPluginManager("当前没有打开项目，无需重载插件", true);
+            ReportPluginManager(UiText.Get("当前没有打开项目，无需重载插件"), true);
             return;
         }
 
         ReloadPlugins();
         RefreshPluginManager();
-        ReportPluginManager("插件已重新加载");
+        ReportPluginManager(UiText.Get("插件已重新加载"));
     }
 
     private void PackPluginForManager(EditorPluginPackage package)
     {
         try
         {
-            var target = NativeDialogs.SaveFile("保存插件分发包", "MVoxel 插件包\0*.mvplugin\0", "mvplugin",
+            var target = NativeDialogs.SaveFile(UiText.Get("保存插件分发包"), UiText.Get("MVoxel 插件包\0*.mvplugin\0"), "mvplugin",
                 package.Id + ".mvplugin");
             if (string.IsNullOrWhiteSpace(target)) return;
             PluginManager.PackPlugin(package.RootDirectory, target);
-            ReportPluginManager($"已创建插件包：{target}");
+            ReportPluginManager(UiText.Format($"已创建插件包：{target}"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             MVoxelLog.Error("打包插件失败", exception);
-            ReportPluginManager($"打包插件失败：{exception.Message}", true);
+            ReportPluginManager(UiText.Format($"打包插件失败：{exception.Message}"), true);
         }
     }
 
@@ -437,12 +437,12 @@ export function runCommand(id, payload) {
             _pluginUninstallTarget = null;
             if (string.Equals(_selectedPluginId, pluginId, StringComparison.Ordinal)) _selectedPluginId = null;
             _pluginDocumentPath = string.Empty;
-            ReportPluginManager($"已删除插件：{pluginId}（{directory}）");
+            ReportPluginManager(UiText.Format($"已删除插件：{pluginId}（{directory}）"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
         {
             MVoxelLog.Error("删除插件失败", exception);
-            ReportPluginManager($"删除插件失败：{exception.Message}", true);
+            ReportPluginManager(UiText.Format($"删除插件失败：{exception.Message}"), true);
         }
     }
 
