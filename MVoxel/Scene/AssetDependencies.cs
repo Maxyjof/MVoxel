@@ -13,7 +13,7 @@ public static partial class AssetDependencies
     /// <summary>
     /// 匹配 JSON 字符串里以受管资产扩展名结尾的路径（不含引号本身）
     /// </summary>
-    [GeneratedRegex("\"([^\"]+\\.(?:mvmodel|mvworld|prefab|material|palette))\"",
+    [GeneratedRegex("\"([^\"]+\\.(?:mvmodel|mvworld|vox|prefab|material|palette))\"",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ReferencePattern();
 

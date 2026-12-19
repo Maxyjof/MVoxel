@@ -1,42 +1,41 @@
 ﻿param(
     [switch]$PlanOnly,
-    [int]$KeepArchives = 0
+    [ValidateRange(1, 3)][int]$KeepArchives = 3
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'MVoxel\MVoxel.csproj'
-$tempRoot = [IO.Path]::GetTempPath()
-# 固定暂存目录：自包含发布会生成约 130MB 运行时文件，放在仓库里会混进待打包内容和版本控制；
-# 使用固定目录后，运行被中断留下的半成品会在下次运行时被整体清空，不再每次新增一个 GUID 目录
-$stage = Join-Path $tempRoot 'MVoxel-portable-stage'
+$build = Join-Path $repo '构建'
+$latest = Join-Path $build '最新版'
+$archiveDir = Join-Path $build '绿色版'
+$stage = Join-Path $build '.stage'
 $package = Join-Path $stage 'MVoxel'
-$archiveDir = Join-Path $repo 'artifacts\portable'
 $archive = Join-Path $archiveDir ('MVoxel-portable-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip')
 $archiveTemporary = Join-Path $stage 'MVoxel-portable.zip'
 
 if ($PlanOnly) {
     Write-Host "计划执行："
     Write-Host "  发布：dotnet publish $project -c Release -r win-x64 --self-contained true -o $package"
-    Write-Host "  暂存目录：$stage（运行前清空，结束后删除）"
-    Write-Host "  输出：$archive"
-    $keepText = if ($KeepArchives -gt 0) { "最近 $KeepArchives 个" } else { '全部保留' }
-    Write-Host "  旧包保留：$keepText"
+    Write-Host "  启动：$latest\MVoxel.exe"
+    Write-Host "  压缩包：$archive（保留最近 $KeepArchives 个）"
     return
 }
 
-# 清理旧脚本遗留的 GUID 暂存目录（每次新建一个，被中断就永久留下一份发布输出）
-Get-ChildItem -LiteralPath $tempRoot -Directory -Filter 'MVoxel-portable-*' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '^MVoxel-portable-(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
-    ForEach-Object {
-        Write-Host "清理旧打包暂存目录：$($_.FullName)"
-        Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+# 只关闭本仓库的 Release 编辑器，不影响其他位置的绿色版。
+$release = Join-Path $repo 'MVoxel\bin\Release'
+foreach ($process in Get-Process -Name MVoxel -ErrorAction SilentlyContinue) {
+    if ($process.Path -eq "$latest\MVoxel.exe" -or $process.Path -like "$release\*\MVoxel.exe") {
+        Stop-Process -InputObject $process -Force
+        $process.WaitForExit()
     }
+}
 
 New-Item -ItemType Directory -Path $archiveDir -Force | Out-Null
 if (Test-Path -LiteralPath $archive) { throw "Package already exists: $archive" }
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 try {
     # 自包含发布：包内自带 .NET 运行时，用户解压后不用另装 .NET
+    New-Item -ItemType Directory -Path $stage | Out-Null
     & dotnet publish $project --configuration Release --runtime win-x64 --self-contained true `
         -p:NuGetAudit=false -p:NoWarn=NU1900 `
         -p:DebugType=None -p:DebugSymbols=false --output $package
@@ -95,25 +94,22 @@ MVoxel Windows x64 绿色版
         [Text.UTF8Encoding]::new($false))
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory($package, $archiveTemporary, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    # 只从干净的发布目录压缩，避免把用户的便携数据带入 ZIP。更新时保留用户额外文件。
+    New-Item -ItemType Directory -Path $latest -Force | Out-Null
+    Get-ChildItem -LiteralPath $package -Force | Copy-Item -Destination $latest -Recurse -Force
+    Write-Host "直接启动：$latest\MVoxel.exe"
     Move-Item -LiteralPath $archiveTemporary -Destination $archive -ErrorAction Stop
     $packageMb = (Get-ChildItem -LiteralPath $package -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
     Write-Host ("发布输出 {0:N1} MB，已打包为：{1}" -f $packageMb, $archive)
-} catch {
-    if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
-    throw
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
 
-# 打包成功后汇总仓库里的便携包；给了 KeepArchives 就只保留最近的若干个
-$archives = @(Get-ChildItem -LiteralPath $archiveDir -File -Filter 'MVoxel-portable-*.zip' |
-    Sort-Object LastWriteTime -Descending)
-if ($KeepArchives -gt 0 -and $archives.Count -gt $KeepArchives) {
-    $archives | Select-Object -Skip $KeepArchives | ForEach-Object {
-        Write-Host "删除较旧的便携包：$($_.Name)"
-        Remove-Item -LiteralPath $_.FullName -Force
-    }
-    $archives = @(Get-ChildItem -LiteralPath $archiveDir -File -Filter 'MVoxel-portable-*.zip')
+# 只轮换由本脚本命名的成品，按文件名中的构建时间排序。
+$archives = @(Get-ChildItem -LiteralPath $archiveDir -File |
+    Where-Object { $_.Name -match '^MVoxel-portable-[0-9]{8}-[0-9]{6}\.zip$' } |
+    Sort-Object Name -Descending)
+$archives | Select-Object -Skip $KeepArchives | ForEach-Object {
+    Write-Host "删除较旧的便携包：$($_.Name)"
+    Remove-Item -LiteralPath $_.FullName -Force
 }
-$totalMb = ($archives | Measure-Object Length -Sum).Sum / 1MB
-Write-Host ("artifacts/portable 现有便携包 {0} 个，共 {1:N1} MB；构建中间产物仍在 MVoxel\obj 与 MVoxel\bin 下，需要时可用 dotnet clean 或手动删除清理" -f $archives.Count, $totalMb)

@@ -499,9 +499,28 @@ internal sealed partial class ImGuiEditorWindow
                 key.Origin.Z - entry.Minimum.Z);
         }
 
-        if (key.SourceSegment.Length == 0) return LargeWorldFormat.Read(key.Path, key.Origin, cancellation);
+        if (key.SourceSegment.Length == 0) return ReadReferencedModel(key.Path, key.Origin, cancellation);
         cancellation.ThrowIfCancellationRequested();
         return ResolveAssetSegment(key, LargeWorldFormat.ReadObjects(key.Path));
+    }
+
+    private static bool IsVoxReference(string path) => path.EndsWith(".vox", StringComparison.OrdinalIgnoreCase);
+
+    private static MaterialExchangeMetadata ReadReferencedMaterials(string path) =>
+        IsVoxReference(path)
+            ? VoxMaterialExchange.BuildImportMetadata(VoxFormat.ReadDocument(path), Path.GetFileNameWithoutExtension(path))
+            : LargeWorldFormat.ReadMaterials(path);
+
+    private static VoxelWorld ReadReferencedModel(string path, VoxelCoord64 origin, CancellationToken cancellation = default)
+    {
+        if (!IsVoxReference(path)) return LargeWorldFormat.Read(path, origin, cancellation);
+
+        // 一个组件对应一个模型。合并 VOX 实例，保留相对布局，去掉源场景的整体偏移。
+        cancellation.ThrowIfCancellationRequested();
+        var world = VoxFormat.Read(path);
+        cancellation.ThrowIfCancellationRequested();
+        if (!world.TryGetBounds(out var min, out _) || min == origin) return world;
+        return world.CloneShifted(checked(origin.X - min.X), checked(origin.Y - min.Y), checked(origin.Z - min.Z));
     }
 
     private static VoxelWorld ResolveAssetSegment(ModelLoadKey key, LargeWorldFormat.NativeObjectDocument document)

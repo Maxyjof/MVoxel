@@ -2,6 +2,7 @@
 
 ## Select Import Entry
 
+- Place a .vox file in Assets and select it in the model component’s voxel data field, drag it onto the field, or add a reference from the asset context menu. Instances merge into one model with the minimum corner of its bounds at the object origin. Editing the instance embeds its voxels and leaves the source file unchanged.
 - Welcome Screen "Create New from .vox": Converts models and instances in the file to project scene objects, and converts supported MATL materials to shared material assets; material appearances may need adjustment.
 - When a project is open, select files under "Project → Import Compatible (.vox / .qb / .schem)". This entry reads voxels and generates native model assets for continued editing; it does not perform the material conversion process described above.
 

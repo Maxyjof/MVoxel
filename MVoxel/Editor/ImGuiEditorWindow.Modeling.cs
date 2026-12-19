@@ -74,7 +74,7 @@ internal sealed partial class ImGuiEditorWindow
                         cached.Length != file.Length || cached.WriteTicks != file.LastWriteTimeUtc.Ticks)
                     {
                         cached = (file.Length, file.LastWriteTimeUtc.Ticks, key.SourceSegment.Length == 0
-                            ? LargeWorldFormat.ReadMaterials(key.Path) : LargeWorldFormat.ReadObjects(key.Path).Materials);
+                            ? ReadReferencedMaterials(key.Path) : LargeWorldFormat.ReadObjects(key.Path).Materials);
                         _nativeMaterialCache[key.Path] = cached;
                     }
                     var sourceBindings = key.SourceSegment.Length != 0 &&

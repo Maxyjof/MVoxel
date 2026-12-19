@@ -17,10 +17,9 @@ internal sealed partial class ImGuiEditorWindow
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_project.AssetsPath)) + Path.DirectorySeparatorChar;
             var path = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
             if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ||
-                !(path.EndsWith(".mvmodel", StringComparison.OrdinalIgnoreCase) ||
-                  path.EndsWith(".mvworld", StringComparison.OrdinalIgnoreCase)))
+                !ProjectAssetCatalog.CanReferenceModel(path))
                 throw new InvalidDataException(UiText.Get("体素数据路径无效"));
-            if (LargeWorldFormat.IsObjectDocument(path))
+            if (!IsVoxReference(path) && LargeWorldFormat.IsObjectDocument(path))
             {
                 var document = LargeWorldFormat.ReadObjects(path);
                 if (document.Objects.Select(segment => segment.ObjectId).Distinct(StringComparer.Ordinal).Count() != document.Objects.Count)
@@ -43,7 +42,7 @@ internal sealed partial class ImGuiEditorWindow
                 return;
             }
             // 在修改场景前完成读取，损坏或缺失的资产不会留下空对象。
-            var world = LargeWorldFormat.Read(path);
+            var world = ReadReferencedModel(path, VoxelCoord64.Zero);
             var item = CreateHierarchyObject(Path.GetFileNameWithoutExtension(path), null, true);
             var component = item.Components.First(SceneComponentTypes.IsVoxelModel);
             var data = SceneComponentTypes.ReadVoxelModel(component);
@@ -53,7 +52,7 @@ internal sealed partial class ImGuiEditorWindow
             RebuildObjectVoxelWorld();
             SetStatus(UiText.Format($"已添加体素资产引用：{item.Name}"));
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or
             InvalidOperationException or ArgumentException or OverflowException)
         { SetStatus(UiText.Format($"添加体素资产引用失败：{exception.Message}")); }
     }
@@ -77,10 +76,9 @@ internal sealed partial class ImGuiEditorWindow
                 var path = Path.GetFullPath(Path.Combine(_project.RootPath,
                     reference.Replace('/', Path.DirectorySeparatorChar)));
                 if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
-                    !(path.EndsWith(".mvmodel", StringComparison.OrdinalIgnoreCase) ||
-                      path.EndsWith(".mvworld", StringComparison.OrdinalIgnoreCase)))
+                    !ProjectAssetCatalog.CanReferenceModel(path))
                     throw new InvalidDataException(UiText.Get("体素数据路径无效"));
-                loaded = LargeWorldFormat.Read(path, GetSceneModelOrigin(sceneObject));
+                loaded = ReadReferencedModel(path, GetSceneModelOrigin(sceneObject));
             }
             var world = _objectVoxels.GetOrCreate(sceneObject.Id);
             var before = component.Data.Clone();
@@ -110,7 +108,7 @@ internal sealed partial class ImGuiEditorWindow
             MarkSceneDocumentDirty();
             SetStatus(UiText.Get("已更新模型的体素数据引用"));
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or
             InvalidOperationException or ArgumentException or OverflowException)
         {
             SetStatus(UiText.Format($"加载体素数据失败：{exception.Message}"));

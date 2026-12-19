@@ -59,6 +59,9 @@ internal sealed record ProjectAssetChange(string OldRelativePath, string? NewRel
 /// </summary>
 internal static class ProjectAssetCatalog
 {
+    internal static bool CanReferenceModel(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".mvmodel" or ".mvworld" or ".vox";
+
     /// <summary>
     /// 筛选下拉框列出的全部类型
     /// </summary>

@@ -84,7 +84,7 @@ internal sealed partial class ImGuiEditorWindow
             if (string.IsNullOrWhiteSpace(data.Model)) continue;
             var path = Path.GetFullPath(Path.Combine(project.RootPath,
                 data.Model.Replace('/', Path.DirectorySeparatorChar)));
-            if (!File.Exists(path)) continue;
+            if (IsVoxReference(path) || !File.Exists(path)) continue;
             try
             {
                 if (!materialsByPath.TryGetValue(path, out var materials))

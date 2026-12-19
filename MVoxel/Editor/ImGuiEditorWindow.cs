@@ -5417,7 +5417,7 @@ DockId=0x6A3C3007,0
         var display = string.IsNullOrWhiteSpace(current)
             ? hasEmbeddedData ? UiText.Get("内嵌数据") : UiText.Get("无引用（选择体素资产）")
             : known
-                ? Path.GetFileNameWithoutExtension(current)
+                ? Path.GetFileName(current)
                 : UiText.Format($"丢失引用 · {Path.GetFileName(current)}");
         var availableTextWidth = Math.Max(28F, ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight() * 1.7F);
         if (ImGui.CalcTextSize(display).X > availableTextWidth)
@@ -5448,7 +5448,7 @@ DockId=0x6A3C3007,0
             {
                 ImGui.PushID(reference);
                 var isSelected = string.Equals(reference, current, StringComparison.OrdinalIgnoreCase);
-                var name = Path.GetFileNameWithoutExtension(reference);
+                var name = Path.GetFileName(reference);
                 if (ImGui.Selectable(name, isSelected))
                 {
                     selected = reference;
@@ -5487,9 +5487,8 @@ DockId=0x6A3C3007,0
         _voxelModelReferenceCacheRoot = root;
         try
         {
-            var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mvmodel", ".mvworld" };
             _voxelModelReferenceCache = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                .Where(path => extensions.Contains(Path.GetExtension(path)))
+                .Where(ProjectAssetCatalog.CanReferenceModel)
                 .Select(path => "Assets/" + Path.GetRelativePath(root, path).Replace('\\', '/'))
                 .OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();

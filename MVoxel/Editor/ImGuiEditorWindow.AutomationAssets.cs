@@ -243,6 +243,17 @@ internal sealed partial class ImGuiEditorWindow
     {
         try
         {
+            if (IsVoxReference(absolutePath))
+            {
+                var vox = VoxFormat.ReadDocument(absolutePath);
+                var world = VoxFormat.Compose(vox);
+                info["objects"] = vox.Instances.Count;
+                info["voxels"] = world.OccupiedVoxelCount;
+                info["materials"] = vox.Materials.Count;
+                if (world.TryGetBounds(out var min, out var max))
+                    info["bounds"] = new { min = new[] { min.X, min.Y, min.Z }, max = new[] { max.X, max.Y, max.Z } };
+                return;
+            }
             if (LargeWorldFormat.IsObjectDocument(absolutePath))
             {
                 var document = LargeWorldFormat.ReadObjects(absolutePath);
@@ -314,7 +325,7 @@ internal sealed partial class ImGuiEditorWindow
         var absolute = ProjectAssetOperations.Resolve(project, path)
             ?? throw new ArgumentException(UiText.Get("资产路径无效"));
         if (File.Exists(absolute) is false) throw new FileNotFoundException(UiText.Get("资产不存在"), absolute);
-        var metadata = LargeWorldFormat.ReadMaterials(absolute);
+        var metadata = ReadReferencedMaterials(absolute);
         var definitions = metadata.Definitions.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new Dictionary<string, object?>
             {

@@ -60,8 +60,7 @@ internal sealed partial class ImGuiEditorWindow
             var data = SceneComponentTypes.ReadVoxelModel(component);
             var relativePath = data.Model;
             if (string.IsNullOrWhiteSpace(relativePath) ||
-                !(relativePath.EndsWith(".mvworld", StringComparison.OrdinalIgnoreCase) ||
-                  relativePath.EndsWith(".mvmodel", StringComparison.OrdinalIgnoreCase))) continue;
+                !ProjectAssetCatalog.CanReferenceModel(relativePath)) continue;
             var path = Path.GetFullPath(Path.Combine(project.RootPath,
                 relativePath.Replace('/', Path.DirectorySeparatorChar)));
             if (path.StartsWith(assetsRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(path))

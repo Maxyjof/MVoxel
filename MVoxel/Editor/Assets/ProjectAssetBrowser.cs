@@ -301,8 +301,7 @@ internal sealed class ProjectAssetBrowser
             }
 
             if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
-                (entry.RelativePath.EndsWith(".mvmodel", StringComparison.OrdinalIgnoreCase) ||
-                 entry.RelativePath.EndsWith(".mvworld", StringComparison.OrdinalIgnoreCase)) &&
+                ProjectAssetCatalog.CanReferenceModel(entry.RelativePath) &&
                 ImGui.BeginDragDropSource())
             {
                 DraggingVoxelAssetPath = entry.RelativePath;
@@ -333,8 +332,7 @@ internal sealed class ProjectAssetBrowser
                 }
 
                 if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
-                    (entry.RelativePath.EndsWith(".mvmodel", StringComparison.OrdinalIgnoreCase) ||
-                     entry.RelativePath.EndsWith(".mvworld", StringComparison.OrdinalIgnoreCase)) &&
+                    ProjectAssetCatalog.CanReferenceModel(entry.RelativePath) &&
                     ImGui.MenuItem(UiText.Get("添加引用到场景")))
                 {
                     instantiateVoxelRequest?.Invoke(entry.RelativePath);
