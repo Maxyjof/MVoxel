@@ -2013,6 +2013,7 @@ internal sealed partial class ImGuiEditorWindow
             .Append(',').Append(settings.BloomThreshold).Append(',').Append(settings.BloomRadius)
             .Append(',').Append(settings.WeatherWindStrength).Append(',').Append(settings.WeatherWindDirection)
             .Append(',').Append(settings.WeatherRainIntensity).Append(',').Append(settings.WeatherSnowIntensity)
+            .Append(',').Append(settings.SnowShapes).Append(',').Append(settings.SnowPattern).Append(',').Append(settings.SnowSize)
             .Append(',').Append(settings.WeatherStormIntensity).Append(',').Append(settings.WeatherHeatHaze)
             .Append(',').Append(settings.WeatherLightningFrequency)
             .Append(',').Append(settings.WeatherSeed)

@@ -185,6 +185,7 @@ public sealed class VoxelRenderParameters
     /// 每笔只需上传区域内的几十到几百格，不必重传整份体素缓冲与 BVH
     /// </summary>
     public const int EditRegionCellCount = 252;
+    public const int SnowShapes = 253, SnowPattern = 254, SnowSize = 255;
     public const int SlotCount = 256;
 
     /// <summary>
@@ -290,6 +291,7 @@ public sealed class VoxelRenderParameters
             ("P_DISPLAY_PASS", DisplayPass),
             ("P_WEATHER_WIND_STRENGTH", WeatherWindStrength), ("P_WEATHER_WIND_DIRECTION", WeatherWindDirection),
             ("P_WEATHER_RAIN", WeatherRain), ("P_WEATHER_SNOW", WeatherSnow),
+            ("P_SNOW_SHAPES", SnowShapes), ("P_SNOW_PATTERN", SnowPattern), ("P_SNOW_SIZE", SnowSize),
             ("P_WEATHER_STORM", WeatherStorm), ("P_WEATHER_HEAT_HAZE", WeatherHeatHaze), ("P_WEATHER_LIGHTNING", WeatherLightning),
             ("P_HW_RT_CURRENT", HardwareShadowCurrent), ("P_HW_RT_CELL_COUNT", HardwareShadowCellCount),
             ("P_EDIT_REGION_ACTIVE", EditRegionActive),
@@ -597,6 +599,9 @@ public sealed class VoxelRenderParameters
         parameters[WeatherWindDirection] = settings.WeatherWindDirection;
         parameters[WeatherRain] = settings.WeatherRainIntensity;
         parameters[WeatherSnow] = settings.WeatherSnowIntensity;
+        parameters[SnowShapes] = settings.SnowShapes;
+        parameters[SnowPattern] = settings.SnowPattern;
+        parameters[SnowSize] = settings.SnowSize;
         parameters[WeatherStorm] = settings.WeatherStormIntensity;
         parameters[WeatherHeatHaze] = settings.WeatherHeatHaze;
         parameters[WeatherLightning] = settings.WeatherLightningFrequency;

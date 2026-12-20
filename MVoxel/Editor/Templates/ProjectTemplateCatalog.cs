@@ -121,6 +121,7 @@ public enum ProjectTemplateId
     /// 展示不开路径追踪时的实时体素间接光：只有洞口进光的洞穴
     /// </summary>
     ProbeGiCave,
+    SnowInn,
 }
 
 /// <summary>
@@ -144,6 +145,7 @@ public static class ProjectTemplateCatalog
     /// </summary>
     private static readonly ProjectTemplateDefinition[] Definitions =    [
         new(ProjectTemplateId.Empty, "空", "创建没有场景对象的空项目。", "从零开始", "起步", "自行创建场景对象"),
+        new(ProjectTemplateId.SnowInn, "雪松旅店", "蓝调暮色下的山间旅店。", "灯光 · 雪景 · 景深", "中型", "调整暖窗、林间雾和焦平面"),
         new(ProjectTemplateId.DefaultRoom, "默认模板", "带桌椅、可乐纸杯、饼干、壁画和落地电风扇的室内场景。", "室内 · 材质 · 家具", "起步", "选择并编辑独立物件"),
         new(ProjectTemplateId.CornellBox, "康奈尔盒光照", "红绿墙、顶灯、漫反射方块与镜面球构成经典间接光实验。", "间接光 · 颜色溢出 · 软阴影", "小型", "观察彩色墙面对中性物体的间接照明"),
         new(ProjectTemplateId.SphereOptics, "玻璃球与棋盘", "玻璃球、金属球和棋盘背景展示透射、折射与反射。", "玻璃 · 金属 · 反射 · 折射", "小型", "比较玻璃球与金属球的光线响应"),
@@ -277,6 +279,20 @@ public static class ProjectTemplateCatalog
             if (id == ProjectTemplateId.XianxiaContinent)
             {
                 Xianxia.XianxiaWorld.Populate(project, materialSlots, report);
+            }
+            else if (id == ProjectTemplateId.SnowInn)
+            {
+                var parts = new List<SceneModelPart>();
+                var layers = SnowInn.Build();
+                foreach (var (name, world) in layers)
+                {
+                    string file = name + ".mvmodel";
+                    WriteWorldFile(Path.Combine(project.AssetsPath, "Worlds", file), world, handoff);
+                    parts.Add(new SceneModelPart(name, name, "Assets/Worlds/" + file,
+                        world.OccupiedVoxelCount, GetWorldOrigin(world)));
+                }
+                WriteScene(project, Get(id), parts.Sum(p => p.VoxelCount), parts[0].ModelAssetPath,
+                    modelParts: parts, framingWorld: layers[0].World, materialSlots: materialSlots);
             }
             else if (id == ProjectTemplateId.MinecraftValley)
             {
@@ -586,6 +602,7 @@ public static class ProjectTemplateCatalog
             ProjectTemplateId.WeatherStorm => TemplateScenes.BuildEnvironmentIsland(2),
             ProjectTemplateId.WeatherHeatHaze => TemplateScenes.BuildEnvironmentIsland(0),
             ProjectTemplateId.DefaultRoom => TemplateScenes.BuildDefaultRoom(),
+            ProjectTemplateId.SnowInn => SnowInn.Preview(),
             ProjectTemplateId.GlassStudy => TemplateScenes.BuildGlassStudy(),
             ProjectTemplateId.GlassShowcase => TemplateScenes.BuildGlassShowcase(),
             ProjectTemplateId.CornellBox => TemplateScenes.BuildCornellBox(),
@@ -973,6 +990,14 @@ public static class ProjectTemplateCatalog
             case ProjectTemplateId.LodPlayground:
                 settings.DefaultRenderPreset = "LOD 练习";
                 break;
+            case ProjectTemplateId.SnowInn:
+                settings.DefaultRenderPreset = Get(id).Name;
+                settings.RenderAspectPresets.Add(new() { Id = "portrait34", Name = "3:4", Width = 3, Height = 4 });
+                settings.RenderAspectPresetId = "portrait34";
+                settings.RenderResolutionPresets.Add(new() { Id = "snow", Name = "1200 × 1600", Width = 1200, Height = 1600 });
+                settings.RenderResolutionPresetId = "snow";
+                SnowInn.Light(settings.RenderSettings);
+                break;
             case ProjectTemplateId.Showcase:
                 settings.DefaultRenderPreset = "基础展示";
                 settings.RenderSettings.SunElevationDegrees = 38F;
@@ -1320,6 +1345,11 @@ public static class ProjectTemplateCatalog
             positions[0] = new Double3(center.X - 2D, 11D, 32D);
             target = new Vector3((float)center.X, 9F, (float)(center.Z + 24D));
         }
+        if (template.Id == ProjectTemplateId.SnowInn)
+        {
+            positions[0] = new Double3(119, 104, 181);
+            target = new Vector3(0, 26, 6);
+        }
         if (template.Id == ProjectTemplateId.GlassShowcase)
         {
             // 展台是横向长厅，默认斜俯视会把两侧展品挤出画面，改为正面略高机位一次看完
@@ -1345,7 +1375,9 @@ public static class ProjectTemplateCatalog
                     FieldOfViewDegrees = 62F,
                     PostProcess = CreateProbeGiPostProcess(),
                 })
-                : SceneComponentTypes.CreateCamera());
+                : template.Id == ProjectTemplateId.SnowInn
+                    ? SceneComponentTypes.CreateCamera(CameraComponentData.Default with { FieldOfViewDegrees = 40F })
+                    : SceneComponentTypes.CreateCamera());
         }
         if (template.Id is ProjectTemplateId.ProbeGiAtrium or ProjectTemplateId.ProbeGiCave)
         {

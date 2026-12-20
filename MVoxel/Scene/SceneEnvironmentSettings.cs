@@ -60,6 +60,9 @@ public sealed class SceneEnvironmentSettings
     public float WeatherWindDirection;
     public float WeatherRainIntensity;
     public float WeatherSnowIntensity;
+    public int SnowShapes = 1;
+    public int SnowPattern = 0x6ff6;
+    public float SnowSize = 1F;
     public float WeatherStormIntensity;
     public float WeatherHeatHaze;
     public float WeatherLightningFrequency;
@@ -100,6 +103,9 @@ public sealed class SceneEnvironmentSettings
         WeatherWindDirection = Clamp(WeatherWindDirection, 0F, 360F);
         WeatherRainIntensity = Clamp(WeatherRainIntensity, 0F, 1F);
         WeatherSnowIntensity = Clamp(WeatherSnowIntensity, 0F, 1F);
+        SnowShapes = Math.Clamp(SnowShapes, 1, 63);
+        SnowPattern = Math.Clamp(SnowPattern, 1, 65535);
+        SnowSize = Clamp(SnowSize, .25F, 3F);
         WeatherStormIntensity = Clamp(WeatherStormIntensity, 0F, 1F);
         WeatherHeatHaze = Clamp(WeatherHeatHaze, 0F, 1F);
         WeatherLightningFrequency = Clamp(WeatherLightningFrequency, 0F, 4F);
@@ -158,6 +164,9 @@ public sealed class SceneEnvironmentSettings
         settings.WeatherWindDirection = WeatherWindDirection;
         settings.WeatherRainIntensity = WeatherRainIntensity;
         settings.WeatherSnowIntensity = WeatherSnowIntensity;
+        settings.SnowShapes = SnowShapes;
+        settings.SnowPattern = SnowPattern;
+        settings.SnowSize = SnowSize;
         settings.WeatherStormIntensity = WeatherStormIntensity;
         settings.WeatherHeatHaze = WeatherHeatHaze;
         settings.WeatherLightningFrequency = WeatherLightningFrequency;
@@ -210,6 +219,9 @@ public sealed class SceneEnvironmentSettings
         WeatherWindDirection = settings.WeatherWindDirection;
         WeatherRainIntensity = settings.WeatherRainIntensity;
         WeatherSnowIntensity = settings.WeatherSnowIntensity;
+        SnowShapes = settings.SnowShapes;
+        SnowPattern = settings.SnowPattern;
+        SnowSize = settings.SnowSize;
         WeatherStormIntensity = settings.WeatherStormIntensity;
         WeatherHeatHaze = settings.WeatherHeatHaze;
         WeatherLightningFrequency = settings.WeatherLightningFrequency;

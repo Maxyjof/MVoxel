@@ -836,8 +836,8 @@ internal sealed partial class ImGuiEditorWindow
                 else
                     SliderFloat(UiText.Get("视场角 FOV"), ref settings.CameraFovDegrees, 20F, 120F, "%.0f°");
                 ImGui.Checkbox(UiText.Get("景深"), ref settings.DepthOfField);
-                SliderFloat(UiText.Get("光圈半径"), ref settings.ApertureRadius, 0F, 0.5F, "%.3f");
-                SliderFloat(UiText.Get("对焦距离"), ref settings.FocusDistance, 1F, 256F, UiText.Get("%.1f 格"));
+                SliderFloat(UiText.Get("光圈半径"), ref settings.ApertureRadius, 0F, 1F, "%.3f");
+                SliderFloat(UiText.Get("对焦距离"), ref settings.FocusDistance, 1F, 512F, UiText.Get("%.1f 格"));
         });
 
         _requestedRenderSettingsSection = null;

@@ -16,13 +16,20 @@ internal static unsafe class VulkanShaderCompiler
     /// <summary>
     /// 把 GLSL 源码编译为 Vulkan 可加载的 SPIR-V 字节码
     /// </summary>
-    internal static uint[] Compile(string source, ShaderKind shaderKind, string sourceName, bool rayTracing = false, bool vulkan11 = false)
+    internal static uint[] Compile(string source, ShaderKind shaderKind, string sourceName, bool rayTracing = false,
+        bool vulkan11 = false, bool package = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         ArgumentException.ThrowIfNullOrEmpty(sourceName);
         byte[] sourceBytes = Encoding.UTF8.GetBytes(source);
         var cachePath = GetCachePath(sourceBytes, sourceName, shaderKind, rayTracing, vulkan11);
-        if (TryReadCache(cachePath, out var cached))
+        var bundled = Path.Combine(AppContext.BaseDirectory, "Shaders", Path.GetFileName(cachePath));
+        if (!package && TryReadCache(bundled, out var precompiled))
+        {
+            MVoxelLog.Info($"加载预编译着色器：{sourceName}");
+            return precompiled;
+        }
+        if (!package && TryReadCache(cachePath, out var cached))
         {
             MVoxelLog.Info($"Vulkan Shader SPIR-V 缓存命中：{sourceName}");
             return cached;
@@ -50,7 +57,10 @@ internal static unsafe class VulkanShaderCompiler
             // 硬件 RT 扩展需要 SPIR-V 1.4，普通 Compute 保持基础目标版本
             compilerApi.CompileOptionsSetTargetSpirv(options,
                 rayTracing ? SpirvVersion.Shaderc14 : SpirvVersion.Shaderc10);
-            compilerApi.CompileOptionsSetOptimizationLevel(options, OptimizationLevel.Performance);
+            // Vulkan 1.1 + VK_KHR_spirv_1_4 支持 1.4，但 shaderc 优化器按 1.3 校验。
+            // 此变体交给驱动优化，保留 Ray Query 需要的 SPIR-V 1.4。
+            if (!rayTracing || !vulkan11)
+                compilerApi.CompileOptionsSetOptimizationLevel(options, OptimizationLevel.Performance);
             fixed (byte* sourcePointer = sourceBytes)
             {
                 CompilationResult* result = compilerApi.CompileIntoSpv(
@@ -84,7 +94,12 @@ internal static unsafe class VulkanShaderCompiler
 
                     var byteSpan = new ReadOnlySpan<byte>(resultBytes, checked((int)byteLength));
                     var words = MemoryMarshal.Cast<byte, uint>(byteSpan).ToArray();
-                    TryWriteCache(cachePath, words);
+                    if (package)
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(bundled)!);
+                        File.WriteAllBytes(bundled, byteSpan);
+                    }
+                    else TryWriteCache(cachePath, words);
                     MVoxelLog.Info($"Vulkan Shader 编译完成：{sourceName}，{watch.ElapsedMilliseconds}ms");
                     return words;
                 }

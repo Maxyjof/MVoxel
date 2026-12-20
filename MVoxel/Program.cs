@@ -14,6 +14,16 @@ internal static class Program
     /// <param name="args">命令行参数，支持 --project 指定启动项目</param>
     private static void Main(string[] args)
     {
+        if (args is ["--package-shaders"])
+        {
+            try { Editor.Rendering.Vulkan.VulkanVoxelRenderPipeline.PackageShaders(); }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e);
+                Environment.ExitCode = 1;
+            }
+            return;
+        }
         MVoxelLog.Initialize();
         MVoxelLog.Info($"启动 MVoxel，程序目录：{AppPaths.BaseDirectory}");
         try

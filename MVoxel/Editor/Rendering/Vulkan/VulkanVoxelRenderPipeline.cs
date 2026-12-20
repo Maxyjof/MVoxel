@@ -2339,6 +2339,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     // 场景、渲染与导出使用相同的大型着色器。串行创建，让后续任务复用前一任务写入的缓存。
     private static readonly object PipelineBuildGate = new();
 
+    internal static void PackageShaders()
+    {
+        VulkanShaderCompiler.Compile(SceneComputeShader, ShaderKind.ComputeShader, "MVoxel.Scene.comp", package: true);
+        foreach (var legacy in new[] { false, true })
+            VulkanShaderCompiler.Compile(HardwareSceneComputeShader, ShaderKind.ComputeShader,
+                "MVoxel.Scene.rt.comp", rayTracing: true, vulkan11: legacy, package: true);
+    }
+
     private Pipeline CreateComputePipeline()
     {
         lock (PipelineBuildGate) return BuildComputePipeline();
@@ -5661,8 +5669,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (strength <= 0.0) return 1.0;
             float windAngle = radians(values[P_WEATHER_WIND_DIRECTION]);
             vec2 wind = vec2(cos(windAngle), sin(windAngle)) * values[P_WEATHER_WIND_STRENGTH];
-            float drift = values[P_WATER_TIME] * values[P_FOG_NOISE_SPEED];
-            vec3 p = (point + vec3(wind.x, 0.0, wind.y) * drift) * max(values[P_FOG_NOISE_SCALE], 0.0001);
+            float drift = values[P_WEATHER_TIME] * values[P_FOG_NOISE_SPEED];
+            vec3 p = (point - vec3(wind.x, 0.0, wind.y) * drift) * max(values[P_FOG_NOISE_SCALE], 0.0001);
             vec3 cell = floor(p);
             vec3 f = fract(p);
             f = f * f * (3.0 - 2.0 * f);
@@ -5704,8 +5712,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (values[P_FOG_NOISE_STRENGTH] > 0.0)
             {
                 vec3 mid = ro + rd * (t0 + t1) * 0.5;
-                scale = (FogDensityScale(ro + rd * t0) + FogDensityScale(mid)
-                    + FogDensityScale(ro + rd * t1)) / 3.0;
+                scale = (FogDensityScale(ro + rd * t0) + 4.0 * FogDensityScale(mid)
+                    + FogDensityScale(ro + rd * t1)) / 6.0;
             }
             float segmentLength = t1 - t0;
             float b = max(values[P_FOG_HEIGHT_FALLOFF], 0.0);
@@ -7205,7 +7213,15 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         edge *= pow(max(dot(centerGuide.xyz, neighborGuide.xyz), 0.0), 16.0);
                         edge *= exp(-abs(centerGuide.w - neighborGuide.w) / max(centerGuide.w * 0.02, 0.5));
                     }
-                    float weight = spatial * mix(0.0, edge, strength);
+                    // 景深边缘的首条射线只代表一个样本，减少它对整幅累积图的影响。
+                    if (path && values[P_APERTURE] > 0.0 && centerGuide.w > 0.0)
+                    {
+                        float coc = values[P_APERTURE] * values[3] *
+                            abs(1.0 / centerGuide.w - 1.0 / max(values[P_FOCUS_DISTANCE], 0.01));
+                        float d = (neighborLuma - centerLuma) / (0.002 + noise + denoiseColorTile[tileIndex].a);
+                        edge = mix(edge, exp(-0.5 * d * d), 0.7 * smoothstep(0.6, 3.0, coc));
+                    }
+                    float weight = spatial * edge;
                     filtered += neighbor * weight;
                     weightSum += weight;
                 }
@@ -7250,12 +7266,19 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             {
                 float t = (float(tap) + 0.5) / 32.0;
                 float angle = float(tap) * 2.39996323;
-                float diskRadius = sqrt(t) * radius;
+                // 中心密集、外圈稀疏，让小面积光源也有连续的光晕。
+                float diskRadius = t * radius;
                 ivec2 samplePixel = clamp(pixel + ivec2(int(cos(angle) * diskRadius),
                     int(sin(angle) * diskRadius)), ivec2(0), ivec2(width - 1, height - 1));
-                vec3 sampleColor = imageLoad(accumulationImage, samplePixel).rgb;
+                vec4 source = imageLoad(accumulationImage, samplePixel);
+                vec3 sampleColor = source.rgb;
                 float luminance = dot(sampleColor, vec3(0.2126, 0.7152, 0.0722));
-                float over = max(luminance - threshold, 0.0) / max(luminance, 1e-4);
+                float signal = luminance;
+                if (values[P_MODE_PATH] > 0.5 && values[P_DENOISE_ENABLED] > 0.5)
+                    signal -= min(luminance, source.a * values[P_DENOISE_STRENGTH]);
+                float knee = max(0.4 * threshold, 0.0001);
+                float soft = clamp(signal - threshold + knee, 0.0, 2.0 * knee);
+                float over = max(signal - threshold, soft * soft / (4.0 * knee)) / max(luminance, 1e-4);
                 float weight = 1.0 - t * 0.6;
                 sum += sampleColor * over * weight;
                 weightSum += weight;
@@ -7457,7 +7480,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 {
                     float saltX = float(Hash(uint(pixel.x) * 1973u + uint(pixel.y) * 42317u + 11u)) / 4294967296.0;
                     float saltY = float(Hash(uint(pixel.x) * 7393u + uint(pixel.y) * 15211u + 47u)) / 4294967296.0;
-                    float sampleNumber = values[7] + float(sampleIndex);
+                    float sampleNumber = float(accumulatedSamples + sampleIndex);
                     jitter = vec2(fract(saltX + sampleNumber * 0.6180339887),
                         fract(saltY + sampleNumber * 0.7548776662)) - 0.5;
                 }
@@ -7495,8 +7518,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 }
                 if (!orthographic && pathMode && values[84] > 0.5 && values[82] > 0.0)
                 {
-                    float radius = sqrt(Random(state)) * values[82];
-                    float angle = 6.28318530718 * Random(state);
+                    // 每像素旋转的低差异圆盘采样，镜头维度独立于亚像素抖动。
+                    uint seq = uint(accumulatedSamples + sampleIndex);
+                    uint seed = Hash(uint(pixel.x) + uint(pixel.y) * uint(width));
+                    float radius = sqrt(float(bitfieldReverse(seq) ^ seed) / 4294967296.0) * values[82];
+                    float angle = 6.28318530718 * fract(float(Hash(seed)) / 4294967296.0 + float(seq) * 0.41421356);
                     vec2 lens = vec2(cos(angle), sin(angle)) * radius;
                     // 焦距沿相机前向测量：屏幕各处射线应落在同一焦平面上。
                     float focusRayDistance = max(values[83], 0.01) / max(dot(direction, forward), 0.0001);
@@ -7645,6 +7671,37 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         // 以固定世界网格定义粒子，时间只平移粒子场。DDA 只访问射线经过的网格。
+        // 形状、倾角和大小只取决于粒子编号，不随屏幕坐标或采样轮次跳变。
+        float SnowMask(vec2 p, float aa, uint id)
+        {
+            uint mask = uint(clamp(values[P_SNOW_SHAPES], 1.0, 63.0));
+            int pick = int(Hash(id + 5u) % uint(bitCount(mask)));
+            for (int n = 0; n < pick; ++n) mask &= mask - 1u;
+            int shape = findLSB(mask);
+            float turn = float(Hash(id + 6u) & 65535u) / 65535.0;
+            float a = shape == 3 ? (turn - 0.5) * 0.65 : turn * 6.2831853;
+            p = mat2(cos(a), sin(a), -sin(a), cos(a)) * p;
+            vec2 q = abs(p);
+            float d = length(p) - 1.0;
+            if (shape == 1) d = q.x + 0.68*q.y - 0.82;
+            if (shape == 2)
+            {
+                vec2 arm = vec2(dot(q, vec2(0.5,0.8660254)), abs(dot(q,vec2(0.8660254,-0.5))));
+                if (arm.y < q.y) q = arm;
+                d = min(max(q.y - 0.12, q.x - 1.1),
+                    max(abs(q.y - q.x + 0.48) - 0.10, q.x - 0.84));
+            }
+            if (shape == 3) d = length(vec2(q.x, max(q.y - 1.04, 0.0))) - 0.39;
+            if (shape == 4) d = max(q.x,q.y) - 0.81;
+            if (shape == 5)
+            {
+                ivec2 cell = ivec2(floor(vec2(p.x,-p.y)*2.0+2.0));
+                if (any(lessThan(cell,ivec2(0))) || any(greaterThan(cell,ivec2(3)))) return 0.0;
+                return float((uint(values[P_SNOW_PATTERN]) >> (cell.y*4+cell.x)) & 1u);
+            }
+            return 1.0 - smoothstep(-aa, aa, d);
+        }
+
         float WeatherField(vec3 camera, vec3 ray, float rayLimit, vec3 velocity,
             float time, float density, uint salt, float focal, bool snow)
         {
@@ -7681,13 +7738,35 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     if (alongRay > 0.02 && alongRay < rayLimit)
                     {
                         float separation = length(origin + ray * alongRay - particlePoint);
-                        float radius = snow ? mix(0.045, 0.09, randomCenter.x) : mix(0.015, 0.03, randomCenter.x);
+                        float radius = snow ? mix(0.045, 0.09, float(Hash(id+4u)&65535u)/65535.0)
+                            * clamp(values[P_SNOW_SIZE],0.25,3.0) : mix(0.015, 0.03, randomCenter.x);
                         // 正交下每个像素的世界足迹恒定，不随射线行进距离放大。
                         float footprint = values[87] < 0.0
                             ? max(-values[87] * 2.0 / max(values[15], 1.0), 0.001)
                             : max(alongRay / max(focal, 1.0), 0.001);
                         float alpha = (1.0 - smoothstep(radius, radius + footprint, separation)) *
                             min(1.0, radius * 2.0 / footprint);
+                        if (snow)
+                        {
+                            float blur = values[87] < 0.0 || values[P_MODE_PATH] < 0.5 ? 0.0 :
+                                values[P_APERTURE] * abs(1.0 - alongRay * dot(ray, vec3(values[4], values[5], values[6]))
+                                    / max(values[P_FOCUS_DISTANCE], 0.01));
+                            // 粒子中心距网格边界至少半格，避免虚焦盘被格边切断。
+                            float spread = min(0.32, sqrt(radius * radius + 0.16 * blur * blur));
+                            if (separation > spread * 1.5 + footprint) alpha = 0.0;
+                            else
+                            {
+                                vec3 delta = origin + ray * alongRay - particlePoint;
+                                vec2 p = vec2(dot(delta,vec3(values[8],values[9],values[10])),
+                                    dot(delta,vec3(values[12],values[13],values[14]))) / spread;
+                                float aa = clamp((0.55*footprint + blur*0.14)/spread,0.025,1.0);
+                                float disk = 1.0-smoothstep(1.0-aa,1.0+aa,length(p));
+                                float unresolved = smoothstep(0.65,1.6,footprint / spread);
+                                alpha = mix(SnowMask(p,aa,id),disk,unresolved)
+                                    * min(1.0,radius/max(spread,footprint)) * mix(0.55,1.0,randomCenter.z);
+                            }
+                            alpha *= 1.0 - smoothstep(0.72, 1.0, alongRay / max(values[P_WEATHER_VIEW_DISTANCE], 1.0));
+                        }
                         // 镜头附近的粒子渐隐，避免单滴雨在近裁剪面放大成遮住视野的巨条。
                         alpha *= smoothstep(1.0, 5.0, alongRay);
                         coverage = max(coverage, alpha);

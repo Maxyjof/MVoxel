@@ -366,6 +366,9 @@ public sealed class RenderSettings
     public float WeatherWindDirection = 0.35F;
     public float WeatherRainIntensity;
     public float WeatherSnowIntensity;
+    public int SnowShapes = 1;
+    public int SnowPattern = 0x6ff6;
+    public float SnowSize = 1F;
     public float WeatherStormIntensity;
     public float WeatherHeatHaze;
     public float WeatherLightningFrequency;
@@ -879,6 +882,9 @@ public sealed class RenderSettings
         WeatherWindDirection = Wrap(WeatherWindDirection, 360F);
         WeatherRainIntensity = Math.Clamp(WeatherRainIntensity, 0F, 1F);
         WeatherSnowIntensity = Math.Clamp(WeatherSnowIntensity, 0F, 1F);
+        SnowShapes = Math.Clamp(SnowShapes, 1, 63);
+        SnowPattern = Math.Clamp(SnowPattern, 1, 65535);
+        SnowSize = Math.Clamp(float.IsFinite(SnowSize) ? SnowSize : 1F, .25F, 3F);
         WeatherStormIntensity = Math.Clamp(WeatherStormIntensity, 0F, 1F);
         WeatherHeatHaze = Math.Clamp(WeatherHeatHaze, 0F, 1F);
         WeatherLightningFrequency = Math.Clamp(WeatherLightningFrequency, 0F, 4F);

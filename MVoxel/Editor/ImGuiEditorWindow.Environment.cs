@@ -81,7 +81,47 @@ internal sealed partial class ImGuiEditorWindow
         SliderFloat(UiText.Get("风强度"), ref environment.WeatherWindStrength, 0F, 4F, "%.2f");
         SliderFloat(UiText.Get("风向"), ref environment.WeatherWindDirection, 0F, 360F, "%.0f°");
         SliderFloat(UiText.Get("降雨强度"), ref environment.WeatherRainIntensity, 0F, 1F, "%.2f");
-        SliderFloat(UiText.Get("降雪强度"), ref environment.WeatherSnowIntensity, 0F, 1F, "%.2f");
+        SliderFloat(UiText.Get("降雪强度"), ref environment.WeatherSnowIntensity, 0F, 1F, "%.3f");
+        if (environment.WeatherSnowIntensity > 0)
+        {
+            string[] names = ["圆粒", "菱形雪片", "六角冰晶", "细长雪片", "方形雪片", "自绘雪片"];
+            int mask = Math.Clamp(environment.SnowShapes, 1, 63);
+            var preview = BitOperations.IsPow2(mask) ? UiText.Get(names[BitOperations.Log2((uint)mask)]) :
+                UiText.Format($"随机混合 · {BitOperations.PopCount((uint)mask)}");
+            if (ImGui.BeginCombo(UiText.Get("雪花形状"), preview))
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    int bit = 1 << i;
+                    bool on = (mask & bit) != 0;
+                    ImGui.BeginDisabled(mask == bit);
+                    if (ImGui.Checkbox(UiText.Get(names[i]), ref on))
+                    {
+                        mask ^= bit;
+                        environment.SnowShapes = mask;
+                    }
+                    ImGui.EndDisabled();
+                }
+                ImGui.EndCombo();
+            }
+            if ((mask & 32) != 0)
+            {
+                var side = ImGui.GetFrameHeight();
+                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetFontSize() * .12F));
+                for (int i = 0; i < 16; i++)
+                {
+                    if (i % 4 != 0) ImGui.SameLine();
+                    int bit = 1 << i;
+                    bool on = (environment.SnowPattern & bit) != 0;
+                    ImGui.PushStyleColor(ImGuiCol.Button, ImGui.GetStyle().Colors[(int)(on ? ImGuiCol.CheckMark : ImGuiCol.FrameBg)]);
+                    if (ImGui.Button($"##flake{i}", new Vector2(side)) && environment.SnowPattern != bit)
+                        environment.SnowPattern ^= bit;
+                    ImGui.PopStyleColor();
+                }
+                ImGui.PopStyleVar();
+            }
+            SliderFloat(UiText.Get("雪花大小"), ref environment.SnowSize, .25F, 3F, "%.2f×");
+        }
         SliderFloat(UiText.Get("雷暴强度"), ref environment.WeatherStormIntensity, 0F, 1F, "%.2f");
         SliderFloat(UiText.Get("热浪强度"), ref environment.WeatherHeatHaze, 0F, 1F, "%.2f");
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("屏幕空间位移模拟热浪，不是物理折射"));

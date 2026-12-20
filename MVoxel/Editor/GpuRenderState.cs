@@ -535,6 +535,8 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private void ReleaseGpuResourcesForDeviceLoss()
     {
+        _sceneStartup.Clear(null);
+        _renderStartup.Clear(null);
         DisposePipelineQuietly(_pipeline);
         _pipeline = null;
         DisposePipelineQuietly(_scenePipeline);

@@ -2366,6 +2366,7 @@ DockId=0x6A3C3007,0
             showGeometry: showVoxelWorld && _project is not null);
         if (gpuRendered)
         {
+            _sceneStartup.Clear(_imguiRenderer);
             _sceneFallbackSeconds = 0F;
             _sceneGpuRenderedAtMs = Environment.TickCount64;
         }
@@ -2375,7 +2376,8 @@ DockId=0x6A3C3007,0
             _sceneFallbackSeconds += MathF.Max(0F, ImGui.GetIO().DeltaTime);
             // 显卡路径持续失败时记录一次原因：不记录的话只会看到“半透明 CPU 预览”，
             // 日志里却没有任何线索，无法定位是哪一步没能走显卡
-            if (_sceneFallbackSeconds >= 3F && Environment.TickCount64 - _sceneFallbackLogAtMs > 5000)
+            if (_gpuState.Scene.State is GpuPipelineState.WaitingRetry or GpuPipelineState.Failed &&
+                _sceneFallbackSeconds >= 3F && Environment.TickCount64 - _sceneFallbackLogAtMs > 5000)
             {
                 _sceneFallbackLogAtMs = Environment.TickCount64;
                 var pipeline = _scenePipeline;
@@ -2394,7 +2396,7 @@ DockId=0x6A3C3007,0
             // 看起来像整栋房子半透明。初始化窗口内只显示网格与提示，等显卡首帧成功再显示体素
             var scenePhase = _gpuState.Scene.State;
             var gpuStarting = scenePhase is GpuPipelineState.Compiling or GpuPipelineState.PreparingWorkset;
-            var showCpuVoxelPreview = !_sceneWorksetPreparing && (!gpuStarting || _sceneFallbackSeconds >= 3.5F);
+            var showCpuVoxelPreview = !_sceneWorksetPreparing && !gpuStarting;
             if (keepStaleFrame && cachedScenePipeline is not null &&
                 cachedScenePipeline.DisplayTextureId != IntPtr.Zero)
             {
@@ -2412,11 +2414,13 @@ DockId=0x6A3C3007,0
                 if (!gridBehindModel && _showGrid) SceneGrid.Draw(drawList, origin, size, camera, _sceneCameraDistance);
                 if (!showCpuVoxelPreview)
                 {
+                    if (showVoxelWorld && _project is not null && gpuStarting)
+                        _sceneStartup.Draw(_imguiRenderer, drawList, GetSceneInspectionWorld(
+                            GetRenderWorld(uint.MaxValue, sceneVisibility: true)), camera, origin, size);
                     var text = scenePhase == GpuPipelineState.PreparingWorkset || _sceneWorksetPreparing
                         ? UiText.Get("正在准备显卡工作集…")
-                        : UiText.Get("正在编译显卡管线…");
-                    var textSize = ImGui.CalcTextSize(text);
-                    drawList.AddText(origin + (size - textSize) * .5F, ToPackedColor(EditorPalette.MutedText), text);
+                        : UiText.Format($"正在创建显卡管线 · {_sceneStartup.Seconds} 秒");
+                    drawList.AddText(origin + ImGui.GetStyle().WindowPadding, ToPackedColor(EditorPalette.MutedText), text);
                 }
                 else if (showVoxelWorld)
                 {
@@ -3984,6 +3988,7 @@ DockId=0x6A3C3007,0
         var gpuRendered = false;
         if (!gpuRendered)
             gpuRendered = showVoxelWorld && _project is not null && TryRenderGpuPathView(drawList, origin, size, camera);
+        if (gpuRendered || !showVoxelWorld || _project is null) _renderStartup.Clear(_imguiRenderer);
         if (!gpuRendered)
         {
             var activeRenderSettings = ResolveRenderSettings(GetActiveRenderCameraObject());
@@ -3996,7 +4001,10 @@ DockId=0x6A3C3007,0
                 renderPhase is GpuPipelineState.Compiling or GpuPipelineState.PreparingWorkset;
             // CPU 回退必须裁到渲染视口内，否则投影到视口外的方块会压到面板和边框上
             drawList.PushClipRect(origin, origin + size, true);
-            if (showVoxelWorld && !gpuStarting)
+            if (showVoxelWorld && gpuStarting && _project is not null)
+                _renderStartup.Draw(_imguiRenderer, drawList, GetRenderWorld(GetActiveRenderCullingMask()),
+                    camera, origin, size);
+            else if (showVoxelWorld && !gpuStarting)
             {
                 DrawVoxelWorldPreview(drawList, origin, size, camera, showOutlines: false);
             }
@@ -4004,7 +4012,7 @@ DockId=0x6A3C3007,0
             drawList.PopClipRect();
             var navigating = ImGui.IsMouseDragging(ImGuiMouseButton.Right) ||
                              ImGui.IsMouseDragging(ImGuiMouseButton.Middle);
-            if (!navigating)
+            if (!navigating && !gpuStarting)
             {
                 var headline = UiText.Get("实时渲染");
                 var detail = string.Empty;
@@ -4020,8 +4028,6 @@ DockId=0x6A3C3007,0
                     headline = UiText.Get("显卡设备恢复中…");
                     detail = _gpuState.DeviceNotice;
                 }
-                else if (renderPhase == GpuPipelineState.Compiling) headline = UiText.Get("显卡管线编译中…");
-                else if (renderPhase == GpuPipelineState.PreparingWorkset) headline = UiText.Get("正在准备显卡工作集…");
                 else if (renderPhase == GpuPipelineState.WaitingRetry)
                 {
                     headline = UiText.Format($"显卡预览等待重试（{_gpuState.Render.RemainingRetrySeconds(nowMs)}秒后）· CPU预览");
@@ -4314,7 +4320,13 @@ DockId=0x6A3C3007,0
                     ? UiText.Get("CPU预览 · 显卡恢复中")
                     : _gpuState.DeviceUnrecoverable
                         ? UiText.Get("CPU预览 · 显卡不可用")
-                        : UiText.Get("CPU预览 · 显卡回退");
+                        : _gpuState.Render.State switch
+                        {
+                            GpuPipelineState.Compiling => UiText.Format($"正在创建显卡管线 · {_renderStartup.Seconds} 秒"),
+                            GpuPipelineState.PreparingWorkset => UiText.Get("正在准备显卡工作集…"),
+                            GpuPipelineState.Failed or GpuPipelineState.WaitingRetry => UiText.Get("CPU预览 · 显卡回退"),
+                            _ => UiText.Get("正在准备首帧")
+                        };
             DrawProgressText(origin, source);
             return;
         }
