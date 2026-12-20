@@ -125,30 +125,31 @@ internal sealed class ImGuiWelcomeContent
     internal void Draw()
     {
         var screen = ImGui.GetIO().DisplaySize;
-        var panelWidth = Math.Min(780F, Math.Max(520F, screen.X - 32F));
+        var font = ImGui.GetFontSize();
+        var panelWidth = Math.Min(font * 46, Math.Max(1, screen.X - UiScale.Px(24)));
+        var gutter = Math.Min(font * 2, panelWidth * .06F);
         var recent = RecentProjects.Load();
         var titleBarHeight = UiScale.Px(TitleBarHeight);
         var recentLineHeight = ImGui.GetTextLineHeight();
-        var recentRowHeight = Math.Max(62F, recentLineHeight * 2F + 24F);
-        const float recentRowGap = 4F;
+        var recentRowHeight = Math.Max(UiScale.Px(62), recentLineHeight * 2F + ImGui.GetStyle().FramePadding.Y * 4);
+        var recentRowGap = UiScale.Px(4);
         var recentContentHeight = recent.Count == 0
-            ? 60F
+            ? UiScale.Px(60F)
             : recent.Count * (recentRowHeight + recentRowGap + ImGui.GetStyle().ItemSpacing.Y * 2F) + 8F +
               ImGui.GetStyle().WindowPadding.Y * 2F + 4F;
         var crashNoticeHeight = MeasureCrashNoticeHeight(new Vector2(panelWidth, screen.Y));
-        var bannerWidth = Math.Min(660F, panelWidth - 68F);
+        var bannerWidth = panelWidth - gutter * 2;
         var contentHeight = ImGui.GetStyle().WindowPadding.Y * 2F + titleBarHeight + crashNoticeHeight +
-                            8F + bannerWidth * 420F / 1920F + ImGui.GetFrameHeightWithSpacing() + 16F + 40F + 12F + ImGui.GetTextLineHeightWithSpacing() +
+                            UiScale.Px(36) + bannerWidth * 420F / 1920F + ImGui.GetFrameHeightWithSpacing() + Math.Max(ImGui.GetFrameHeight(), font * 2.35F) + ImGui.GetTextLineHeightWithSpacing() +
                             5F + recentContentHeight + ImGui.GetTextLineHeightWithSpacing() * 2F + 16F +
                             ImGui.GetStyle().ItemSpacing.Y * 6F;
-        var panelSize = new Vector2(panelWidth, Math.Min(contentHeight, Math.Max(320F, screen.Y - 48F)));
+        var panelSize = new Vector2(panelWidth, Math.Min(contentHeight, Math.Max(1, screen.Y - UiScale.Px(24))));
         var operation = _editor.ProjectOperationSnapshot;
         if (operation is not null) ImGui.BeginDisabled();
         ImGui.SetNextWindowPos(screen / 2F, ImGuiCond.Always, new Vector2(.5F, .5F));
         ImGui.SetNextWindowSize(panelSize, ImGuiCond.Always);
         var flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove |
-                    ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings |
-                    ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+                    ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings;
         // 自绘标题栏必须铺满窗口上缘：先清掉窗口内边距，否则顶部会出现一条背景白边
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGui.Begin("##MVoxelWelcome", flags);
@@ -170,15 +171,15 @@ internal sealed class ImGuiWelcomeContent
         DrawCrashNotice(display);
         ImGui.SetCursorPos(new Vector2(0F, titleBarHeight + crashNoticeHeight));
 
-        var contentWidth = Math.Min(660F, display.X - 68F);
-        var contentLeft = MathF.Floor(Math.Max(34F, (display.X - contentWidth) / 2F));
-        ImGui.SetCursorPosX(Math.Max(34F, (display.X - contentWidth) / 2F));
+        var contentWidth = Math.Max(1, ImGui.GetContentRegionAvail().X - gutter * 2);
+        var contentLeft = gutter;
+        ImGui.SetCursorPosX(contentLeft);
         ImGui.BeginGroup();
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 8F);
         _editor.DrawBrandBanner(contentWidth);
         ImGui.BeginGroup();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(ToColor(EditorPalette.Accent), UiText.Get("用小方块，创造大世界"));
+        ImGui.TextColored(ToColor(EditorPalette.Accent), UiText.Get("体素建模 · 渲染 · 动画"));
         ImGui.SameLine();
         ImGui.TextDisabled($"v{AppVersion.Current}");
         ImGui.SameLine();
@@ -193,25 +194,33 @@ internal sealed class ImGuiWelcomeContent
         ImGui.EndGroup();
 
         ImGui.Dummy(new Vector2(0F, UiScale.Px(16F)));
-        ImGui.SetCursorPosX(Math.Max(34F, (display.X - contentWidth) / 2F));
-        if (UiScale.Button(UiText.Get("新建项目"), 200F, 40F)) BeginPathDialog(1);
-        ImGui.SameLine();
-        if (UiScale.Button(UiText.Get("打开项目"), 200F, 40F)) BeginPathDialog(2);
-        ImGui.SameLine();
-        if (UiScale.Button(UiText.Get("从 .vox 新建"), 200F, 40F)) CreateProjectFromVoxFile();
+        ImGui.SetCursorPosX(contentLeft);
+        var gap = ImGui.GetStyle().ItemSpacing.X;
+        var widest = new[] { UiText.Get("新建项目"), UiText.Get("打开项目"), UiText.Get("从 .vox 新建") }
+            .Max(label => ImGui.CalcTextSize(label).X) + ImGui.GetStyle().FramePadding.X * 2;
+        var stacked = contentWidth < widest * 3 + gap * 2;
+        var column = stacked ? contentWidth : (contentWidth - gap * 2) / 3;
+        var actionSize = new Vector2(column, Math.Max(ImGui.GetFrameHeight(), font * 2.35F));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, font * .32F);
+        ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.SelectedHover));
+        if (ImGui.Button(UiText.Get("新建项目"), actionSize)) BeginPathDialog(1);
+        ImGui.PopStyleColor();
+        if (stacked) ImGui.SetCursorPosX(contentLeft); else ImGui.SameLine();
+        if (ImGui.Button(UiText.Get("打开项目"), actionSize)) BeginPathDialog(2);
+        if (stacked) ImGui.SetCursorPosX(contentLeft); else ImGui.SameLine();
+        if (ImGui.Button(UiText.Get("从 .vox 新建"), actionSize)) CreateProjectFromVoxFile();
+        ImGui.PopStyleVar();
 
         ImGui.Dummy(new Vector2(0F, UiScale.Px(12F)));
-        ImGui.SetCursorPosX(Math.Max(34F, (display.X - contentWidth) / 2F));
-        ImGui.TextColored(ToColor(EditorPalette.Text), UiText.Get("最近打开的项目"));
-        ImGui.Separator();
+        ImGui.SetCursorPosX(contentLeft);
+        ImGui.TextColored(ToColor(EditorPalette.Text), $"{UiText.Get("最近打开的项目")}  ·  {recent.Count}");
 
         ImGui.SetCursorPosX(contentLeft);
         var footerHeight = ImGui.GetTextLineHeightWithSpacing() * 2F + 16F;
         var desiredRecentHeight = recentContentHeight;
         var recentHeight = Math.Min(desiredRecentHeight,
             Math.Max(0F, ImGui.GetContentRegionAvail().Y - footerHeight));
-        ImGui.BeginChild("##RecentProjects", new Vector2(contentWidth, recentHeight), ImGuiChildFlags.Borders,
-            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        ImGui.BeginChild("##RecentProjects", new Vector2(contentWidth, Math.Max(1, recentHeight)), ImGuiChildFlags.Borders);
         if (recent.Count == 0)
         {
             ImGui.Dummy(new Vector2(0F, UiScale.Px(18F)));
@@ -244,6 +253,7 @@ internal sealed class ImGuiWelcomeContent
                 draw.AddRectFilled(rowMin, rowMin + new Vector2(4F, rowHeight), ToPackedColor(EditorPalette.Accent), 6F,
                     ImDrawFlags.RoundCornersLeft);
                 var date = entry.LastOpenedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+                if (ImGui.CalcTextSize(date).X + font * 9 > cardWidth) date = string.Empty;
                 var dateWidth = ImGui.CalcTextSize(date).X;
                 var titleMaxWidth = Math.Max(1F, cardWidth - dateWidth - 24F);
                 var title = FitText(entry.Name, titleMaxWidth);
@@ -255,6 +265,8 @@ internal sealed class ImGuiWelcomeContent
                 draw.AddText(rowMin + new Vector2(Math.Max(12F, cardWidth - dateWidth - 8F), firstLineY), mutedColor, date);
                 draw.AddText(rowMin + new Vector2(12F, secondLineY), mutedColor, path);
                 draw.PopClipRect();
+                if ((title != entry.Name || path != entry.Path) && ImGui.IsItemHovered())
+                    ImGui.SetTooltip(entry.Path.Length > 200 ? "…" + entry.Path[^199..] : entry.Path);
                 if (clicked)
                 {
                     _errorText = string.Empty;
@@ -504,6 +516,7 @@ internal sealed class ImGuiWelcomeContent
     {
         _pathMode = mode;
         if (mode == 1) _selectedTemplate = ProjectTemplateId.DefaultRoom;
+        _templatePicker.Reset();
         _templateAutoName = string.Empty;
         _pathText = mode == 1 ? Path.Combine(_editor.DefaultProjectRootPath, UiText.Get("新项目")) : string.Empty;
         if (mode == 1)
@@ -534,8 +547,8 @@ internal sealed class ImGuiWelcomeContent
         }
 
         var display = ImGui.GetIO().DisplaySize;
-        var dialogWidth = Math.Min(680F, Math.Max(520F, display.X - 48F));
-        var dialogHeight = _pathMode == 1 ? 0F : 610F;
+        var dialogWidth = _pathMode == 1 ? TemplatePicker.Width : Math.Min(UiScale.Px(680F), display.X - UiScale.Px(32));
+        var dialogHeight = _pathMode == 1 ? 0F : Math.Min(UiScale.Px(610), display.Y - UiScale.Px(32));
         ImGui.SetNextWindowPos(display / 2F, ImGuiCond.Appearing, new Vector2(.5F, .5F));
         ImGui.SetNextWindowSize(new Vector2(dialogWidth, dialogHeight), ImGuiCond.Appearing);
         if (_pathMode == 1) ImGui.SetNextWindowSizeConstraints(new Vector2(dialogWidth, 0F),
@@ -552,8 +565,7 @@ internal sealed class ImGuiWelcomeContent
             draw.AddLine(window + new Vector2(3F, 9F), window + new Vector2(3F, windowSize.Y - 9F),
                 ToPackedColor(EditorPalette.Accent), 3F);
             ImGui.TextColored(ToColor(EditorPalette.Text), _pathMode == 1 ? UiText.Get("新建 MVoxel 项目") : UiText.Get("打开 MVoxel 项目"));
-            ImGui.Dummy(new Vector2(0F, UiScale.Px(6F)));
-            ImGui.Dummy(new Vector2(0F, UiScale.Px(14F)));
+            ImGui.Spacing();
             if (_pathMode == 1)
             {
                 DrawTemplatePicker();
@@ -631,7 +643,7 @@ internal sealed class ImGuiWelcomeContent
         if (ImGui.Button("<##ProjectBrowserBack", UiScale.Size(34F, 28F))) NavigateProjectBrowserBack();
         ImGui.PopStyleColor();
 
-        ImGui.BeginChild("##ProjectBrowserFolders", new Vector2(0F, 350F), ImGuiChildFlags.Borders);
+        ImGui.BeginChild("##ProjectBrowserFolders", new Vector2(0F, Math.Min(UiScale.Px(350), ImGui.GetIO().DisplaySize.Y * .4F)), ImGuiChildFlags.Borders);
         try
         {
             var directories = Directory.EnumerateDirectories(_browserPath)
@@ -694,37 +706,16 @@ internal sealed class ImGuiWelcomeContent
 
     private void OnProjectOpened(object? sender, EventArgs args) => RequestClose();
 
-    /// <summary>
-    /// 绘制新项目模板选择器
-    /// </summary>
+    private readonly TemplatePicker _templatePicker = new();
+
     private void DrawTemplatePicker()
     {
-        var selected = ProjectTemplateCatalog.Get(_selectedTemplate);
-        if (ImGui.BeginCombo(UiText.Get("项目模板"), UiText.Get(selected.Name)))
-        {
-            string? category = null;
-            foreach (var template in ProjectTemplateCatalog.All)
-            {
-                var nextCategory = ProjectTemplateCatalog.CategoryFor(template.Id);
-                if (category != nextCategory)
-                {
-                    category = nextCategory;
-                    ImGui.SeparatorText(UiText.Get(category));
-                }
-                var isSelected = template.Id == _selectedTemplate;
-                if (ImGui.Selectable(UiText.Get(template.Name), isSelected))
-                {
-                    _selectedTemplate = template.Id;
-                    _pathText = ApplyTemplateProjectName(_pathText, _templateAutoName, UiText.Get(template.Name), out var autoName);
-                    if (autoName is not null) _templateAutoName = autoName;
-                }
-
-                if (isSelected) ImGui.SetItemDefaultFocus();
-            }
-
-            ImGui.EndCombo();
-        }
-        TemplateLearningPreview.Draw(_selectedTemplate);
+        var next = _templatePicker.Draw(_selectedTemplate);
+        if (next == _selectedTemplate) return;
+        _selectedTemplate = next;
+        _pathText = ApplyTemplateProjectName(_pathText, _templateAutoName,
+            UiText.Get(ProjectTemplateCatalog.Get(next).Name), out var autoName);
+        if (autoName is not null) _templateAutoName = autoName;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using MVoxel.Core;
+using MVoxel.Animation;
 using MVoxel.Editor.Settings;
 using MVoxel.Project;
 using MVoxel.Rendering;
@@ -152,7 +153,7 @@ public static class ProjectTemplateCatalog
         new(ProjectTemplateId.SunlitBath, "晨光浴室", "百叶窗、洗手盆、镜前灯与圆镜。", "镜面 · 水 · 体积光", "中型", "改变太阳角度，观察窗影、倒影和水流"),
         new(ProjectTemplateId.EspressoBar, "复古咖啡吧", "双头咖啡机、手摇磨豆机与陶瓷杯。", "金属 · 陶瓷 · 景深", "中型", "改变焦平面，比较杯沿与后排咖啡罐"),
         new(ProjectTemplateId.TidalPoint, "海岸灯塔", "岩石海岸、灯塔、守塔人小屋与浪花。", "海岸 · 暮光 · 远雾", "中型", "调节雾起点，分离海崖与远礁"),
-        new(ProjectTemplateId.DefaultRoom, "默认模板", "带桌椅、可乐纸杯、饼干、壁画和落地电风扇的室内场景。", "室内 · 材质 · 家具", "起步", "选择并编辑独立物件"),
+        new(ProjectTemplateId.DefaultRoom, "默认模板", "在有家具的房间里练习选择、绘制和父子层级。", "室内 · 材质 · 家具", "起步", "选择并编辑独立物件"),
         new(ProjectTemplateId.CornellBox, "康奈尔盒光照", "红绿墙、顶灯、漫反射方块与镜面球构成经典间接光实验。", "间接光 · 颜色溢出 · 软阴影", "小型", "观察彩色墙面对中性物体的间接照明"),
         new(ProjectTemplateId.SphereOptics, "玻璃球与棋盘", "玻璃球、金属球和棋盘背景展示透射、折射与反射。", "玻璃 · 金属 · 反射 · 折射", "小型", "比较玻璃球与金属球的光线响应"),
         new(ProjectTemplateId.GlassStudy, "玻璃透射对照", "在棋盘背景前比较透明玻璃、有色玻璃和毛玻璃。", "透射 · 折射 · 毛玻璃", "小型", "观察不同玻璃对背景的影响"),
@@ -171,13 +172,13 @@ public static class ProjectTemplateCatalog
         new(ProjectTemplateId.XianxiaContinent, "仙域大陆", "1024×1024 的整块修仙大陆：天柱峰、五方地脉、青云剑宗、长乐坊市、三座浮空仙岛与锁妖塔、剑冢、传送大阵等古迹共同组成可漫游的世界。", "超大型世界 · 地理 · 建筑群 · 浮空岛 · 多层叙事", "超大型", "理解分区分件、世界坐标与镜头组织"),
         new(ProjectTemplateId.Showcase, "小屋与花园", "一座有生活痕迹的小屋、井台、花圃、林木与夜间提灯。打开即可理解场景组织。", "基础建模 · 材质 · 自发光", "小型", "学习对象、体素数据和相机的关系"),
         new(ProjectTemplateId.MaterialLab, "材质实验室", "把粗糙度、金属、玻璃、水和自发光样品放在同一间可比较的展厅。", "材质 · 透明 · 发光", "小型", "比较材质参数如何改变画面"),
-        new(ProjectTemplateId.PaletteWorkshop, "调色盘工坊", "用色卡墙、螺旋看台和中央发光展台演示颜色层级，而不是堆叠孤立色块。", "调色盘 · 纯色材质 · 材质属性", "小型", "建立可复用的颜色系统"),
+        new(ProjectTemplateId.PaletteWorkshop, "调色盘工坊", "用色卡墙、螺旋看台和中央发光展台演示颜色层级，而不是堆叠孤立色块。", "调色盘 · JS / Lua 生成器", "小型", "建立可复用的颜色系统"),
         new(ProjectTemplateId.SparseWorld, "灯塔与远方", "一座灯塔岛连接悬索桥与远处信号塔，地标分散在负坐标和远距离位置。", "大世界 · 稀疏存储 · 负坐标", "大型", "理解稀疏世界和远距离编辑"),
         new(ProjectTemplateId.LodPlayground, "建筑细节展示场", "同一座建筑从完整细节到块状轮廓排列成渐变展廊，距离变化一眼可见。", "LOD · 场景性能 · 批量对象", "中型", "验证距离 LOD 的视觉与性能取舍"),
         new(ProjectTemplateId.ProceduralTerrain, "山地湖泊", "从沙滩、湖盆、雪线到针叶林逐层过渡的山地剖面，适合观察生成结果。", "程序化 · 地形 · 大量体素", "大型", "理解噪声地形和分层材质"),
         new(ProjectTemplateId.MinecraftValley, "Minecraft 山谷", "湖盆、瀑布、灯笼小径和混交林组成可漫游的山谷，树木作为独立层保存。", "MC 风格 · 分层结构 · 水面 · 发光", "中型", "学习分层世界和对象所有权"),
         new(ProjectTemplateId.Architecture, "柱廊庭院", "围绕镜水池组织的柱廊、圆拱、台阶和铜皮穹顶，强调比例和轴线。", "建筑 · 对称 · 曲线", "中型", "练习模块化建筑和对称构图"),
-        new(ProjectTemplateId.CameraGallery, "摄影构图室", "螺旋雕塑、参照柱和三条不同视线组成小型摄影棚，每台相机都有明确任务。", "相机 · 构图 · 景深", "中型", "学习相机、构图和景深"),
+        new(ProjectTemplateId.CameraGallery, "摄影构图室", "螺旋雕塑、参照柱和三条不同视线组成小型摄影棚，每台相机都有明确任务。", "相机 · 构图 · 景深 · 关键帧动画", "中型", "学习相机、构图和景深"),
         new(ProjectTemplateId.LargeWorld, "巨塔与圣坛", "阶梯圣坛、空心巨塔、悬链拱桥与环带街区组成真正用于性能验证的远景建筑群。", "大世界 · LOD · 建筑 · 性能压力", "超大型", "验证大坐标、LOD 和 GPU 工作集"),
         new(ProjectTemplateId.RenderingGallery, "海湾小镇", "从近处玻璃凉亭、码头船队到远处灯塔和塔楼，形成有前景、中景、远景的海湾小镇。", "小中大规模 · 光照 · AO · 透明 · 发光 · 路径追踪", "小—大型", "用一个完整场景体验最终渲染链路"),
         new(ProjectTemplateId.MoonbaseOutpost, "月球科研站", "玄武岩环形坑、气密穹舱、太阳能阵列、月面车与导航信标构成一座可拆解的月球科研站。", "科幻建模 · 玻璃 · 金属 · 发光 · 分层", "中型", "练习复杂硬表面结构与多材质场景组织"),
@@ -201,22 +202,24 @@ public static class ProjectTemplateCatalog
     {
         ProjectTemplateId.Empty or ProjectTemplateId.DefaultRoom => "入门",
         ProjectTemplateId.ProbeGiAtrium or ProjectTemplateId.ProbeGiCave => "非光追 GI",
-        ProjectTemplateId.SunlitBath or ProjectTemplateId.MaterialLab or ProjectTemplateId.PaletteWorkshop or ProjectTemplateId.GlassStudy or
+        ProjectTemplateId.GlassShowcase or ProjectTemplateId.SunlitBath or ProjectTemplateId.MaterialLab or ProjectTemplateId.PaletteWorkshop or ProjectTemplateId.GlassStudy or
             ProjectTemplateId.CornellBox or ProjectTemplateId.SphereOptics or
-            ProjectTemplateId.CloudAndFog or ProjectTemplateId.WaterStudy or ProjectTemplateId.WorldOcean or
-            ProjectTemplateId.WorldMist or ProjectTemplateId.WorldSunset or ProjectTemplateId.WeatherRain or ProjectTemplateId.WeatherSnow or ProjectTemplateId.WeatherStorm or ProjectTemplateId.WeatherHeatHaze => "材质与渲染",
+            ProjectTemplateId.CloudAndFog or ProjectTemplateId.WaterStudy => "材质与渲染",
+        ProjectTemplateId.WorldOcean or
+            ProjectTemplateId.WorldMist or ProjectTemplateId.WorldSunset or ProjectTemplateId.WeatherRain or ProjectTemplateId.WeatherSnow or ProjectTemplateId.WeatherStorm or ProjectTemplateId.WeatherHeatHaze => "环境与天气",
         ProjectTemplateId.SnowInn or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint or
         ProjectTemplateId.Showcase or ProjectTemplateId.Architecture or ProjectTemplateId.MoonbaseOutpost or
             ProjectTemplateId.ClockworkConservatory or ProjectTemplateId.DesertCaravanserai => "建模与场景",
         ProjectTemplateId.ProceduralTerrain or ProjectTemplateId.MinecraftValley or ProjectTemplateId.SparseWorld or
             ProjectTemplateId.LargeWorld or ProjectTemplateId.RenderingGallery or ProjectTemplateId.XianxiaContinent => "地形与大世界",
-        _ => "相机与性能",
+        ProjectTemplateId.CameraGallery or ProjectTemplateId.LodPlayground => "相机与性能",
+        _ => throw new ArgumentOutOfRangeException(nameof(id)),
     };
 
     private static int CategoryRank(string category) => category switch
     {
         "入门" => 0, "非光追 GI" => 1, "建模与场景" => 2, "材质与渲染" => 3,
-        "地形与大世界" => 4, "相机与性能" => 5, _ => 6,
+        "环境与天气" => 4, "地形与大世界" => 5, "相机与性能" => 6, _ => 7,
     };
 
     /// <summary>
@@ -282,6 +285,15 @@ public static class ProjectTemplateCatalog
         {
             var materialSlots = WriteMaterials(project, id);
             WriteProjectPalette(project);
+            if (id == ProjectTemplateId.PaletteWorkshop)
+            {
+                var folder = Path.Combine(project.AssetsPath, "Generators");
+                Directory.CreateDirectory(folder);
+                new GeneratorAsset { Source = GeneratorAsset.JavaScriptTemplate }
+                    .Save(Path.Combine(folder, "ColorBlockJS.mvgenerator"));
+                new GeneratorAsset { Language = GeneratorAsset.LuaLanguage, Source = GeneratorAsset.LuaTemplate }
+                    .Save(Path.Combine(folder, "ColorBlockLua.mvgenerator"));
+            }
             WriteRenderPreset(project, settings);
             if (id == ProjectTemplateId.XianxiaContinent)
             {
@@ -326,6 +338,7 @@ public static class ProjectTemplateCatalog
                 WriteWorldFile(largePath, world, handoff);
                 var modelParts = WriteTemplateModelParts(project, id, world, handoff);
                 WriteScene(project, Get(id), world.OccupiedVoxelCount, $"Assets/Worlds/{largeFileName}",
+                    cameraCount: id == ProjectTemplateId.RenderingGallery ? 3 : 1,
                     modelParts: modelParts, framingWorld: world, materialSlots: materialSlots);
             }
             else
@@ -601,13 +614,9 @@ public static class ProjectTemplateCatalog
         ArgumentNullException.ThrowIfNull(palette);
         return id switch
         {
-            ProjectTemplateId.WorldOcean => TemplateScenes.BuildEnvironmentIsland(0),
-            ProjectTemplateId.WorldMist => TemplateScenes.BuildEnvironmentIsland(1),
-            ProjectTemplateId.WorldSunset => TemplateScenes.BuildEnvironmentIsland(2),
-            ProjectTemplateId.WeatherRain => TemplateScenes.BuildEnvironmentIsland(1),
-            ProjectTemplateId.WeatherSnow => TemplateScenes.BuildEnvironmentIsland(1),
-            ProjectTemplateId.WeatherStorm => TemplateScenes.BuildEnvironmentIsland(2),
-            ProjectTemplateId.WeatherHeatHaze => TemplateScenes.BuildEnvironmentIsland(0),
+            ProjectTemplateId.WorldOcean or ProjectTemplateId.WorldMist or ProjectTemplateId.WorldSunset or
+            ProjectTemplateId.WeatherRain or ProjectTemplateId.WeatherSnow or ProjectTemplateId.WeatherStorm or
+            ProjectTemplateId.WeatherHeatHaze => TemplateScenes.BuildEnvironmentIsland(id),
             ProjectTemplateId.DefaultRoom => TemplateScenes.BuildDefaultRoom(),
             ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint => StudioScenes.Preview(id),
             ProjectTemplateId.SnowInn => SnowInn.Preview(),
@@ -1413,6 +1422,28 @@ public static class ProjectTemplateCatalog
             var cameraObject = graph.Add(index == 0 ? "主相机" : $"相机 {index + 1}",
                 transform: TransformComponent.FromFree(new FreeTransform(
                     position, CreateCameraRotation(forward, Vector3.UnitY))));
+            if (index == 0 && template.Id == ProjectTemplateId.CameraGallery)
+            {
+                const string asset = "Assets/Animations/CameraSlide.mvanim.json";
+                var clip = new AnimationClip { Name = "CameraSlide", LengthFrames = 120 };
+                clip.VisibleParameters.Add("Transform.Position");
+                var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+                foreach (int frame in new[] { 0, 60, 120 })
+                {
+                    var offset = frame == 60 ? (float)distance * .14F : 0F;
+                    clip.Keyframes.Add(new AnimationKeyframe
+                    {
+                        ObjectId = cameraObject.Id.ToString(), ComponentType = "Transform", Parameter = "Position",
+                        Frame = frame, Values = AnimationValueCodec.FromVector(cameraPosition + right * offset),
+                        LeftCurve = new() { Mode = AnimationInterpolation.Smooth },
+                        RightCurve = new() { Mode = AnimationInterpolation.Smooth }
+                    });
+                }
+                var path = Path.Combine(project.RootPath, asset);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                AtomicFile.WriteText(path, JsonSerializer.Serialize(clip));
+                cameraObject.Components.Add(SceneComponentTypes.CreateAnimation(new AnimationComponentData { ClipAsset = asset }));
+            }
             cameraObject.Components.Add(template.Id is ProjectTemplateId.ProbeGiAtrium or ProjectTemplateId.ProbeGiCave
                 ? SceneComponentTypes.CreateCamera(CameraComponentData.Default with
                 {

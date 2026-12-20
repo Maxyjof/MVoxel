@@ -25,7 +25,7 @@ internal sealed class ProjectLocationForm
         ImGui.InputText("##ProjectName", ref _name, 160, ImGuiInputTextFlags.AutoSelectAll);
         ImGui.TextUnformatted(UiText.Get("保存位置"));
         var buttonWidth = ImGui.CalcTextSize(UiText.Get("浏览")).X + ImGui.GetStyle().FramePadding.X * 2F;
-        ImGui.SetNextItemWidth(Math.Max(80F, ImGui.GetContentRegionAvail().X - buttonWidth - ImGui.GetStyle().ItemSpacing.X));
+        ImGui.SetNextItemWidth(Math.Max(ImGui.GetFontSize() * 4, ImGui.GetContentRegionAvail().X - buttonWidth - ImGui.GetStyle().ItemSpacing.X));
         ImGui.InputText("##ProjectLocation", ref _location, 2048, ImGuiInputTextFlags.AutoSelectAll);
         ImGui.SameLine();
         if (ImGui.Button(UiText.Get("浏览")))
@@ -33,7 +33,10 @@ internal sealed class ProjectLocationForm
             Navigate(Directory.Exists(_location) ? _location : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             ImGui.OpenPopup(UiText.Get("选择项目保存位置"));
         }
-        ImGui.SetNextWindowSize(new Vector2(620F, 450F), ImGuiCond.Appearing);
+        var font = ImGui.GetFontSize();
+        var limit = ImGui.GetIO().DisplaySize * .9F;
+        var width = Math.Min(font * 38, limit.X);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0), new Vector2(width, limit.Y));
         if (CenteredModal.Begin(UiText.Get("选择项目保存位置"), ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.TextWrapped(_browsePath);
@@ -41,6 +44,7 @@ internal sealed class ProjectLocationForm
             ImGui.SameLine();
             if (ImGui.Button(UiText.Get("文档"))) Navigate(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
             ImGui.SameLine();
+            ImGui.SetNextItemWidth(font * 6);
             if (ImGui.BeginCombo(UiText.Get("磁盘"), Path.GetPathRoot(_browsePath)))
             {
                 foreach (var drive in Environment.GetLogicalDrives())
@@ -48,7 +52,7 @@ internal sealed class ProjectLocationForm
                 ImGui.EndCombo();
             }
             if (_error.Length > 0) ImGui.TextWrapped(_error);
-            if (ImGui.BeginChild(UiText.Get("目录"), new Vector2(-1F, 280F), ImGuiChildFlags.Borders))
+            if (ImGui.BeginChild(UiText.Get("目录"), new Vector2(-1F, Math.Min(font * 16, limit.Y * .55F)), ImGuiChildFlags.Borders))
             {
                 foreach (var directory in _directories)
                     if (ImGui.Selectable(Path.GetFileName(directory))) { Navigate(directory); break; }

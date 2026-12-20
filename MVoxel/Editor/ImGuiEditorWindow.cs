@@ -1492,6 +1492,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         mark = PerformanceMark();
         if (inputBlocked) ImGui.EndDisabled();
         DrawAboutDialog();
+        DrawTemplateLesson();
         DrawProjectPathDialog();
         DrawLayoutNameDialog();
         DrawCloseProjectDialog();
@@ -1774,6 +1775,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
         if (ImGui.BeginMenu(UiText.Get("帮助")))
         {
+            if (TryGetLesson(out _) && ImGui.MenuItem(UiText.Get("模板练习"), "", _showTemplateLesson))
+                _showTemplateLesson = !_showTemplateLesson;
             if (ImGui.MenuItem(UiText.Get("教学文档"))) OpenGuide(0);
             ImGui.Separator();
             if (ImGui.MenuItem(UiText.Get("快捷键方案"))) OpenSettings(0, 2, "editor.input.shortcuts");
@@ -1786,6 +1789,26 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     }
 
     private bool _openAbout;
+    private bool _showTemplateLesson;
+    private bool TryGetLesson(out ProjectTemplateId id) =>
+        Enum.TryParse(_projectSettings?.TemplateId, out id) && Enum.IsDefined(id) && _project is not null;
+
+    private void DrawTemplateLesson()
+    {
+        if (!_showTemplateLesson || !TryGetLesson(out var id)) return;
+        var font = ImGui.GetFontSize();
+        ImGui.SetNextWindowSize(new Vector2(font * 24, font * 16), ImGuiCond.FirstUseEver);
+        if (ImGui.Begin(UiText.Get("模板练习"), ref _showTemplateLesson))
+        {
+            var item = ProjectTemplateCatalog.Get(id);
+            ImGui.TextWrapped(UiText.Get(item.Name));
+            ImGui.TextWrapped(UiText.Get(item.LearningGoal));
+            TemplateLearningPreview.DrawSteps(id);
+            ImGui.Separator();
+            if (ImGui.Button(UiText.Get("教学文档"))) OpenGuide(0);
+        }
+        ImGui.End();
+    }
     private nint _bannerTexture;
 
     public void DrawBrandBanner(float width)
@@ -6551,6 +6574,7 @@ DockId=0x6A3C3007,0
     {
         _projectPathDialogMode = create ? 1 : 2;
         if (create) _selectedProjectTemplate = ProjectTemplateId.DefaultRoom;
+        _templatePicker.Reset();
         _projectPathText = create
             ? Path.Combine(DefaultProjectRootPath, UiText.Get("新项目"))
             : string.Empty;
@@ -6583,9 +6607,10 @@ DockId=0x6A3C3007,0
         var display = ImGui.GetIO().DisplaySize;
         var open = true;
         ImGui.SetNextWindowPos(display / 2F, ImGuiCond.Appearing, new Vector2(0.5F, 0.5F));
-        ImGui.SetNextWindowSize(new Vector2(580F, _projectPathDialogMode == 2 ? 610F : 0F), ImGuiCond.Appearing);
-        ImGui.SetNextWindowSizeConstraints(new Vector2(Math.Min(580F, display.X - 48F), 0F),
-            new Vector2(Math.Max(200F, display.X - 48F), Math.Max(200F, display.Y - 48F)));
+        var width = _projectPathDialogMode == 1 ? TemplatePicker.Width : Math.Min(UiScale.Px(680), display.X - UiScale.Px(32));
+        var height = Math.Max(1, display.Y - UiScale.Px(32));
+        ImGui.SetNextWindowSize(new Vector2(width, _projectPathDialogMode == 2 ? Math.Min(UiScale.Px(610), height) : 0), ImGuiCond.Appearing);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0), new Vector2(width, height));
         if (ImGui.Begin(_projectPathDialogMode == 1 ? UiText.Get("新建 MVoxel 项目") : _projectPathDialogMode == 3 ? UiText.Get("另存 MVoxel 项目") : UiText.Get("打开 MVoxel 项目"), ref open,
                 ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse))
         {
@@ -6607,7 +6632,11 @@ DockId=0x6A3C3007,0
                 ImGui.TextColored(ToColor(EditorPalette.Error), _projectPathError);
             }
 
-            if (UiScale.Button(UiText.Get("确认"), 100F, 34F))
+            var action = _projectPathDialogMode switch
+            {
+                1 => UiText.Get("创建项目"), 3 => UiText.Get("另存 MVoxel 项目"), _ => UiText.Get("打开项目")
+            };
+            if (UiScale.Button(action, 100F, 34F))
             {
                 SubmitProjectPath();
             }
@@ -6704,37 +6733,16 @@ DockId=0x6A3C3007,0
     private static bool IsProjectFolder(string path) =>
         Directory.Exists(path) && File.Exists(Path.Combine(path, ProjectLayout.ProjectFileName));
 
-    /// <summary>
-    /// 绘制编辑器内新建项目的模板选择器
-    /// </summary>
+    private readonly TemplatePicker _templatePicker = new();
+
     private void DrawProjectTemplatePicker()
     {
-        var selected = ProjectTemplateCatalog.Get(_selectedProjectTemplate);
-        if (ImGui.BeginCombo(UiText.Get("项目模板"), UiText.Get(selected.Name)))
-        {
-            string? category = null;
-            foreach (var template in ProjectTemplateCatalog.All)
-            {
-                var nextCategory = ProjectTemplateCatalog.CategoryFor(template.Id);
-                if (category != nextCategory)
-                {
-                    category = nextCategory;
-                    ImGui.SeparatorText(UiText.Get(category));
-                }
-                var isSelected = template.Id == _selectedProjectTemplate;
-                if (ImGui.Selectable(UiText.Get(template.Name), isSelected))
-                {
-                    _selectedProjectTemplate = template.Id;
-                    _projectPathText = ImGuiWelcomeContent.ApplyTemplateProjectName(_projectPathText,
-                        _projectTemplateAutoName, UiText.Get(template.Name), out var autoName);
-                    if (autoName is not null) _projectTemplateAutoName = autoName;
-                }
-                if (isSelected) ImGui.SetItemDefaultFocus();
-            }
-
-            ImGui.EndCombo();
-        }
-        TemplateLearningPreview.Draw(_selectedProjectTemplate);
+        var next = _templatePicker.Draw(_selectedProjectTemplate);
+        if (next == _selectedProjectTemplate) return;
+        _selectedProjectTemplate = next;
+        _projectPathText = ImGuiWelcomeContent.ApplyTemplateProjectName(_projectPathText, _projectTemplateAutoName,
+            UiText.Get(ProjectTemplateCatalog.Get(next).Name), out var autoName);
+        if (autoName is not null) _projectTemplateAutoName = autoName;
     }
 
     private static string GetNewProjectPath(string requestedPath)

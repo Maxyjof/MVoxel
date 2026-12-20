@@ -49,31 +49,107 @@ internal static class TemplateScenes
         : new VoxelValue(color);
 
     /// <summary>世界环境展示：小岛、灯塔和远处航标。</summary>
-    public static VoxelWorld BuildEnvironmentIsland(int variant)
+    public static VoxelWorld BuildEnvironmentIsland(ProjectTemplateId id)
     {
         var w = new VoxelWorld();
-        var sand = Paint(Sand);
-        var grass = Paint(GrassGreen);
-        var rock = Paint(RockDark);
+        bool snow = id == ProjectTemplateId.WeatherSnow;
+        bool dry = id == ProjectTemplateId.WeatherHeatHaze;
+        bool mist = id is ProjectTemplateId.WorldMist or ProjectTemplateId.WeatherRain;
+        bool storm = id == ProjectTemplateId.WeatherStorm;
+        var rock = Paint(dry ? Copper : RockDark);
+        var ground = Paint(snow ? Snow : dry ? Sand : GrassGreen);
+        var trim = Paint(snow ? Snow : RoofRed);
+        var dark = Paint(Slate);
+        var wood = Paint(Timber);
+        var light = Glow(AccentGold);
+        // 固定岸线和航标作为跨场景的距离参照，天气变体各自改变地表与前景。
         TemplateKit.Ellipsoid(w, 0, 1, 0, 22, 4, 17, rock);
-        TemplateKit.Ellipsoid(w, 0, 3, 0, 20, 2, 15, sand);
-        TemplateKit.Ellipsoid(w, -2, 4, -1, 15, 1.5, 11, grass);
-        TemplateKit.Cylinder(w, -3, 5, -2, 5, 5, 1, Paint(Slate));
-        TemplateKit.Cylinder(w, -3, 14, -2, 4, 4, 8, Paint(Plaster));
-        TemplateKit.Cylinder(w, -3, 23, -2, 5, 5, 1, Paint(RoofRed));
-        TemplateKit.Cylinder(w, -3, 25, -2, 3, 3, 1, Glow(AccentGold));
-        TemplateKit.Cylinder(w, -3, 28, -2, 5, 5, 1, Paint(Slate));
-        TemplateKit.Box(w, -4, 7, 1, -2, 11, 2, Paint(Timber));
-        foreach (var (x, z) in new[] { (9, -3), (10, 6), (-13, 5) })
+        TemplateKit.Ellipsoid(w, 0, 3, 0, 20, 2, 15, Paint(snow ? Snow : Sand));
+        TemplateKit.Ellipsoid(w, -2, 4, -1, 15, 1.5, 11, ground);
+        for (int i = 0; i < 32; i++)
         {
-            TemplateKit.Box(w, x, 5, z, x + 1, 11, z + 1, Paint(Bark));
-            TemplateKit.Ellipsoid(w, x, 13, z, 4, 3, 4, Paint(variant == 2 ? new Rgba32(180, 130, 72) : LeafGreen));
+            double a = Math.Tau * i / 32;
+            int r = 1 + TemplateKit.Hash(i, 3, 11) % 3;
+            TemplateKit.Ellipsoid(w, (int)(21 * Math.Cos(a)), 1, (int)(16 * Math.Sin(a)), r, r, r, rock);
+        }
+
+        // 塔基、条纹塔身、灯室和环形平台
+        TemplateKit.Cylinder(w, -3, 6, -2, 5, 5, 1, dark);
+        for (int y = 8; y <= 22; y++)
+        {
+            int radius = y < 15 ? 4 : 3;
+            TemplateKit.Cylinder(w, -3, y, -2, radius, radius, 0,
+                y is >= 12 and <= 14 or >= 19 and <= 20 ? Paint(RoofRed) : Paint(Plaster));
+            if (y is 16 or 17) TemplateKit.Box(w, -3, y, 1, -3, y, 1, dark);
+        }
+        TemplateKit.Box(w, -4, 7, 2, -2, 11, 2, wood);
+        TemplateKit.Cylinder(w, -3, 23, -2, 5, 5, 0, dark);
+        TemplateKit.Cylinder(w, -3, 25, -2, 3, 3, 1, light);
+        for (int i = 0; i < 8; i++)
+        {
+            int x = -3 + (int)Math.Round(3 * Math.Cos(i * Math.PI / 4));
+            int z = -2 + (int)Math.Round(3 * Math.Sin(i * Math.PI / 4));
+            TemplateKit.Box(w, x, 24, z, x, 27, z, dark);
+        }
+        for (int i = 0; i < 5; i++) TemplateKit.Cylinder(w, -3, 27 + i, -2, 5 - i, 5 - i, 0, trim);
+        TemplateKit.Box(w, -3, 32, -2, -3, 34, -2, dark);
+
+        // 迎海小屋、暖窗和阶梯栈桥
+        TemplateKit.Box(w, 4, 5, -6, 13, 11, 1, Paint(snow ? Timber : Plaster));
+        for (int i = 0; i <= 4; i++)
+        {
+            TemplateKit.Box(w, 4, 12 + i, -6 + i, 13, 12 + i, 2 - i, wood);
+            foreach (int z in new[] { -7 + i, 3 - i })
+                TemplateKit.Box(w, 3, 12 + i, z, 14, 12 + i, z + 1, trim);
+        }
+        TemplateKit.Box(w, 10, 13, -5, 11, 18, -4, dark);
+        foreach (int x in new[] { 5, 10 })
+        {
+            TemplateKit.Box(w, x, 7, 2, x + 2, 10, 2, wood);
+            TemplateKit.Box(w, x, 8, 3, x + 1, 9, 3, light);
+        }
+        for (int z = 3; z <= 25; z++)
+        {
+            int y = Math.Max(3, 6 - z / 6);
+            TemplateKit.Box(w, 4, y, z, 9, y, z, snow ? ground : z % 3 == 0 ? Paint(Bark) : wood);
+            if (z % 5 != 0) continue;
+            foreach (int x in new[] { 3, 10 })
+            {
+                TemplateKit.Box(w, x, 0, z, x, y + 2, z, wood);
+                if (z % 10 == 0) TemplateKit.Box(w, x, y + 3, z, x, y + 3, z, light);
+            }
+        }
+        foreach (var (x, z) in new[] { (-14, -2), (-10, -8), (-12, 6), (14, 5) })
+        {
+            int h = 8 + TemplateKit.Hash(x, 0, z) % 5;
+            if (dry)
+            {
+                TemplateKit.Box(w, x, 4, z, x + 1, h, z + 1, Paint(LeafDeep));
+                TemplateKit.Box(w, x - 2, 7, z, x, 7, z, Paint(LeafDeep));
+                TemplateKit.Box(w, x - 2, 7, z, x - 2, 9, z, Paint(LeafDeep));
+                continue;
+            }
+            TemplateKit.Box(w, x, 4, z, x, h, z, wood);
+            for (int tier = 0; tier < 3; tier++)
+            {
+                int y = h - 2 + tier * 3;
+                int r = 4 - tier;
+                TemplateKit.Cylinder(w, x, y, z, r, r, 1, Paint(tier == 0 ? LeafDeep : LeafGreen));
+                TemplateKit.Cylinder(w, x, y + 2, z, r - 1, r - 1, 0, snow ? ground : Paint(LeafGreen));
+            }
         }
         TemplateKit.Ellipsoid(w, 29, 1, -20, 8, 3, 6, rock);
         TemplateKit.Box(w, 28, 3, -21, 30, 10, -19, Paint(Plaster));
-        TemplateKit.Box(w, 28, 11, -21, 30, 12, -19, Glow(AccentGold));
-        if (variant == 1)
-            TemplateKit.Ellipsoid(w, -28, 1, -24, 9, 4, 7, rock);
+        TemplateKit.Box(w, 28, 11, -21, 30, 12, -19, light);
+        if (mist || storm)
+            for (int i = 0; i < 3; i++)
+                TemplateKit.Ellipsoid(w, -28 + i * 6, 1, -18 - i * 10, 8, 5 + i * 2, 7, rock);
+        if (storm || id == ProjectTemplateId.WeatherRain)
+        {
+            TemplateKit.Box(w, 15, 4, 0, 15, 19, 0, dark);
+            TemplateKit.Box(w, 16, 17, 0, 21, 19, 0, Paint(AccentRed));
+            TemplateKit.Box(w, 18, 17, 0, 18, 19, 0, Paint(Plaster));
+        }
         return w;
     }
 
@@ -531,9 +607,13 @@ internal static class TemplateScenes
             ProjectTemplateId.WorldOcean or ProjectTemplateId.WorldMist or ProjectTemplateId.WorldSunset or
                 ProjectTemplateId.WeatherRain or ProjectTemplateId.WeatherSnow or ProjectTemplateId.WeatherStorm or
                 ProjectTemplateId.WeatherHeatHaze => SplitByRegions(source,
+                ("阶梯栈桥", "栈桥", c => c.X is >= 3 and <= 10 && c.Z is >= 5 and <= 25 &&
+                    (c.Y >= Math.Max(3, 6 - c.Z / 6) || (c.X is 3 or 10 && c.Z % 5 == 0))),
                 ("岛屿", "岛屿", c => c.Y <= 4),
                 ("远方航标", "航标", c => c.X >= 22),
-                ("灯塔与树木", "岛上景物", _ => true)),
+                ("海边小屋", "小屋", c => c.X is >= 3 and <= 14 && c.Z is >= -7 and <= 4 && c.Y >= 6),
+                ("灯塔", "灯塔", c => c.X is >= -8 and <= 2 && c.Z is >= -7 and <= 3 && c.Y >= 6),
+                ("岸边植被", "岛上景物", _ => true)),
             ProjectTemplateId.DefaultRoom => SplitByRegions(source,
                 ("地板与墙壁", "房间", c => c.Y <= 0 || c.X <= -36 || c.Z <= -30),
                 ("壁画", "壁画", c => c.X is >= -18 and <= -4 && c.Y is >= 19 and <= 29 && c.Z is >= -29 and <= -27),
