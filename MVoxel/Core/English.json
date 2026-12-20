@@ -382,7 +382,6 @@
   "MP4 · H.264，宽高需为偶数。": "MP4 · H.264, width and height must be even",
   "MP4 视频\u0000*.mp4\u0000\u0000": "MP4 Video\u0000*.mp4\u0000\u0000",
   "MVoxel 体素建模": "MVoxel Voxel Modeling",
-  "MVoxel 体素建模 - {0}{1} - {2}": "MVoxel voxel modeling - {0}{1} - {2}.",
   "MVoxel 原生体素数据\u0000*.mvmodel;*.mvworld\u0000全部文件\u0000*.*\u0000\u0000": "MVoxel Voxel Data\u0000*.mvmodel;*.mvworld\u0000All Files\u0000*.*\u0000\u0000",
   "MVoxel 原生体素数据": "MVoxel Native Voxel Data",
   "MVoxel 布局": "MVoxel Layout",

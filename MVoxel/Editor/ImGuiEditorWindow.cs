@@ -440,12 +440,14 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         base.OnFocusedChanged(e);
     }
 
+    private static readonly string EditorTitle = $"MVoxel {AppVersion.Current}";
+
     protected override void OnUpdateFrame(FrameEventArgs args)
     {
         base.OnUpdateFrame(args);
-        var desiredTitle = _project is null ? UiText.Get("MVoxel 体素建模") :
-            UiText.Format($"MVoxel 体素建模 - {(_sceneDocumentDirty || _generatorDirty || HasSuspendedSceneChanges ? "*" : "")}{_project.Manifest.Name} - {ActiveEditingName}");
-        desiredTitle += $"  ·  v{AppVersion.Current}";
+        var dirty = _sceneDocumentDirty || _generatorDirty || HasSuspendedSceneChanges;
+        var desiredTitle = _project is null ? EditorTitle :
+            $"{_project.Manifest.Name} - {ActiveEditingName}{(dirty ? "*" : "")} - {EditorTitle}";
         if (!string.Equals(Title, desiredTitle, StringComparison.Ordinal)) Title = desiredTitle;
         if (!IsFocused || !IsCapsLockEnabled())
         {
@@ -1233,7 +1235,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         AppBranding.ConfigureWindowsApplicationId();
         return new NativeWindowSettings
         {
-            Title = UiText.Get("MVoxel 体素建模") + $"  ·  v{AppVersion.Current}",
+            Title = EditorTitle,
             ClientSize = new Vector2i(1440, 900),
             MinimumClientSize = new Vector2i(1000, 680),
             StartVisible = false,

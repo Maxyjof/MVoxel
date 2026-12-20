@@ -194,7 +194,21 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// <summary>
     /// 把当前管线缓存写回数据目录，供下次启动复用
     /// </summary>
-    internal void SavePipelineCache()
+    private readonly object _pipelineCacheSaveGate = new();
+
+    internal void QueuePipelineCacheSave()
+    {
+        // 管线可立即交给视口，后台按顺序读取缓存快照并替换文件。
+        _ = Task.Run(() =>
+        {
+            lock (_pipelineCacheSaveGate)
+            {
+                if (!_disposed) SavePipelineCacheCore();
+            }
+        });
+    }
+
+    private void SavePipelineCacheCore()
     {
         if (_pipelineCache.Handle == 0 || _deviceLost || _disposed) return;
         try
@@ -921,8 +935,12 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
 
         // 必须在销毁设备前写回管线缓存，否则下次启动又要重新编译
-        SavePipelineCache();
-        _disposed = true;
+        lock (_pipelineCacheSaveGate)
+        {
+            if (_disposed) return;
+            SavePipelineCacheCore();
+            _disposed = true;
+        }
         _api.DeviceWaitIdle(_device);
         _api.DestroyFence(_device, _immediateFence, null);
         _api.DestroyFence(_device, _inFlight, null);

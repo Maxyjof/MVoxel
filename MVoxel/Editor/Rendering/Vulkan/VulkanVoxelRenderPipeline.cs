@@ -2339,8 +2339,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
     }
 
-    // 场景、渲染与导出使用相同的大型着色器。串行创建，让后续任务复用前一任务写入的缓存。
-    private static readonly object PipelineBuildGate = new();
+    // 相同类型的创建仍串行复用缓存，基础管线无需排在耗时的 Ray Query 编译后面。
+    private static readonly object ComputeBuildGate = new();
+    private static readonly object RayQueryBuildGate = new();
 
     private readonly bool _editingView;
 
@@ -2369,7 +2370,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
     private Pipeline CreateComputePipeline()
     {
-        lock (PipelineBuildGate) return BuildComputePipeline();
+        lock (ComputeBuildGate) return BuildComputePipeline();
     }
 
     private Pipeline BuildComputePipeline()
@@ -2405,7 +2406,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             Check(pipelineResult, UiText.Get("创建 Vulkan 体素 Compute 管线"));
             pipelineWatch.Stop();
             MVoxelLog.Info($"体素 Compute 管线创建完成：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
-            _context?.SavePipelineCache();
+            _context?.QueuePipelineCacheSave();
             return pipeline;
         }
         finally
@@ -2422,12 +2423,18 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// 和软件管线共用同一份着色器源码与管线布局，只在编译期打开 P_HW_RT，
     /// 让 TraceShadow 改走 rayQueryEXT；其余着色、后处理与 A/B/C 阴影方案完全一致
     /// </remarks>
-    private void EnsureHardwareShadowPipeline()
+    internal void QueueHardwarePipeline()
     {
-        CompleteHardwarePipelineCreation();
+        if (!HardwareRayTracingPreferred || _context?.IsDeviceLost != false) return;
         if (_hardwareShadowPipeline.Handle != 0 || _hardwareShadowPipelineFailed) return;
         if (_context?.SupportsHardwareRayQuery != true || _computePipelineLayout.Handle == 0 || _api is null) return;
         _hardwarePipelineCreation ??= Task.Run(CreateHardwareShadowPipeline);
+    }
+
+    private void EnsureHardwareShadowPipeline()
+    {
+        CompleteHardwarePipelineCreation();
+        QueueHardwarePipeline();
     }
 
     private void CompleteHardwarePipelineCreation(bool wait = false)
@@ -2456,7 +2463,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
     private Pipeline CreateHardwareShadowPipeline()
     {
-        lock (PipelineBuildGate) return BuildHardwareShadowPipeline();
+        lock (RayQueryBuildGate) return BuildHardwareShadowPipeline();
     }
 
     private Pipeline BuildHardwareShadowPipeline()
@@ -2485,7 +2492,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 UiText.Get("创建 Ray Query 阴影加速管线"));
             pipelineWatch.Stop();
             MVoxelLog.Info($"Ray Query 阴影加速管线创建完成：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
-            _context?.SavePipelineCache();
+            _context?.QueuePipelineCacheSave();
             return pipeline;
         }
         finally

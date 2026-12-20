@@ -2106,7 +2106,8 @@ internal sealed partial class ImGuiEditorWindow
         _sceneWorksetPreparing = false;
         if (_project is null) return false;
         // 用户明确选择CPU后端时直接走CPU预览，不再初始化显卡管线
-        if (CurrentSceneRenderSettings.Backend == RenderBackend.Cpu) return false;
+        var sceneSettings = CurrentSceneRenderSettings;
+        if (sceneSettings.Backend == RenderBackend.Cpu) return false;
         if (_gpuState.DeviceState != GpuDeviceState.Ready || _vulkan is null || _imguiRenderer is null) return false;
         var sceneHealth = _gpuState.Scene;
         var nowMs = Environment.TickCount64;
@@ -2130,6 +2131,9 @@ internal sealed partial class ImGuiEditorWindow
 
             stage = UiText.Get("准备工作集");
             var pipeline = _scenePipeline;
+            pipeline.HardwareRayTracingPreferred = !sceneSettings.ForceComputePath &&
+                (sceneSettings.HardwareRayTracingAuto || sceneSettings.UseHardwareRayTracing);
+            pipeline.QueueHardwarePipeline();
             if (pipeline.SyncTotalCells != 0 && _initialSceneWorksetTask is { IsCompleted: true })
             {
                 _ = _initialSceneWorksetTask.Exception;
@@ -2176,7 +2180,7 @@ internal sealed partial class ImGuiEditorWindow
                 pipeline.SetEditRegionCells(null);
                 pipeline.SetEditRegionFrozen(false);
             }
-            var settings = CurrentSceneRenderSettings.CreateScenePreview();
+            var settings = sceneSettings.CreateScenePreview();
             settings.SceneBackgroundColor = _editorSettings.SceneRenderSettings.SceneBackgroundColor;
             var coreWatch = System.Diagnostics.Stopwatch.StartNew();
             double worldMs = 0, syncMs = 0;
@@ -2461,6 +2465,10 @@ internal sealed partial class ImGuiEditorWindow
         var stage = UiText.Get("编译渲染管线");
         try
         {
+            // 硬件编译与基础管线、工作集准备重叠，仍遵循项目设置和驱动回退。
+            pipeline.HardwareRayTracingPreferred = !_pathViewForceSoftware && !effective.ForceComputePath &&
+                (effective.HardwareRayTracingAuto || effective.UseHardwareRayTracing);
+            pipeline.QueueHardwarePipeline();
             if (pipeline.IsInitializing)
             {
                 renderHealth.MarkCompiling(_gpuState.DeviceGeneration);
@@ -2498,9 +2506,6 @@ internal sealed partial class ImGuiEditorWindow
             var renderVisibilitySignature = renderCullCamera is { } culling && renderChunkFilter is not null
                 ? SceneProjection.ChunkVisibilitySignature(culling, size)
                 : 0L;
-            // 渲染视图优先硬件 ray query；遵循项目设置，本会话一旦因驱动问题回退就保持软件
-            pipeline.HardwareRayTracingPreferred = !_pathViewForceSoftware && !effective.ForceComputePath &&
-                (effective.HardwareRayTracingAuto || effective.UseHardwareRayTracing);
             var renderModelLod = BuildModelLodView(effective.RenderLod, camera, renderWorld);
             VulkanVoxelRenderPipeline.PreparedWorkset? initialPrepared = null;
             if (!pipeline.HasCurrentWorld(renderWorld) && renderWorld.OccupiedVoxelCount > 100_000 &&
