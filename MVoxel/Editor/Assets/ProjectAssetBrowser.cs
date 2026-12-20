@@ -421,6 +421,11 @@ internal sealed class ProjectAssetBrowser
             }
 
             var iconSize = Math.Min(_tileSize, tileWidth - 24F);
+            if (!selected && !hovered)
+            {
+                draw.AddRectFilled(min, max, ToPackedColor(EditorPalette.Input), ImGui.GetFontSize() * .42F);
+                draw.AddRect(min, max, ToPackedColor(EditorPalette.Border), ImGui.GetFontSize() * .42F);
+            }
             var iconMin = new Vector2(min.X + (tileWidth - iconSize) / 2F, min.Y + 7F);
             // 目前统一用按类型的程序化图标：CPU 缩略图上传的纹理是空白块，
             // 画出来反而看不出资产类型；等缩略图链路修好再切回贴图预览

@@ -1,3 +1,4 @@
+using MVoxel.Scene;
 using ImGuiNET;
 using System.Numerics;
 
@@ -46,6 +47,61 @@ internal sealed partial class ImGuiEditorWindow
                 d.AddQuad(P(-7,4),P(0,1),P(7,4),P(0,7),ink,t);
                 Line(0,3,0,-7); Line(-4,-3,0,-7); Line(4,-3,0,-7); break;
         }
+    }
+
+    private enum Glyph { Layers, Slice, Camera, Info, Export, Light, Empty, Tree, Model, Curve, Shape }
+
+    private static void DrawGlyph(Glyph kind, Vector2 center, float size, uint color)
+    {
+        var d = ImGui.GetWindowDrawList();
+        float s = size / 18, t = Math.Max(1, s * 1.55F);
+        Vector2 P(float x, float y) => center + new Vector2(x, y) * s;
+        void L(float a,float b,float c,float e) => d.AddLine(P(a,b),P(c,e),color,t);
+        switch (kind)
+        {
+            case Glyph.Camera:
+                d.AddRect(P(-8,-5),P(3,5),color,s,ImDrawFlags.None,t);
+                d.AddQuad(P(3,-2),P(8,-5),P(8,5),P(3,2),color,t); break;
+            case Glyph.Layers:
+                d.AddQuad(P(-8,-3),P(0,-7),P(8,-3),P(0,1),color,t);
+                L(-8,1,0,5); L(0,5,8,1); L(-8,4,0,8); L(0,8,8,4); break;
+            case Glyph.Slice:
+                d.AddRect(P(-6,-7),P(6,7),color,s,ImDrawFlags.None,t);
+                L(-9,0,9,0); d.AddRectFilled(P(-4,2),P(4,5),color); break;
+            case Glyph.Export:
+                L(-7,2,-7,7); L(-7,7,7,7); L(7,7,7,2);
+                L(0,3,0,-7); L(-4,-3,0,-7); L(0,-7,4,-3); break;
+            case Glyph.Info:
+                d.AddCircle(center,s*7,color,20,t); L(0,0,0,4); d.AddCircleFilled(P(0,-3),s*1.1F,color); break;
+            case Glyph.Light:
+                d.AddCircle(center,s*4,color,16,t);
+                for (int i=0;i<8;i++)
+                {
+                    var ray = new Vector2(MathF.Cos(i*MathF.PI/4),MathF.Sin(i*MathF.PI/4))*s;
+                    d.AddLine(center+ray*6,center+ray*8,color,t);
+                }
+                break;
+            case Glyph.Tree:
+                d.AddTriangle(P(0,-8),P(-6,4),P(6,4),color,t); L(0,4,0,8); break;
+            case Glyph.Shape: d.AddCircle(center,7*s,color,20,t); d.AddEllipse(center,new Vector2(3*s,7*s),color,0,16,t); break;
+            case Glyph.Empty: d.AddRect(P(-5,-5),P(5,5),color,s,ImDrawFlags.None,t); break;
+            default: DrawToolSymbol(kind == Glyph.Curve ? EditorTool.Curve : EditorTool.Geometry, center,size,color); break;
+        }
+    }
+
+    private static Glyph HierarchyGlyph(MVoxel.Scene.SceneObject item)
+    {
+        foreach (var c in item.Components)
+        {
+            if (SceneComponentTypes.IsCamera(c)) return Glyph.Camera;
+            if (SceneComponentTypes.IsLight(c)) return Glyph.Light;
+            if (SceneComponentTypes.IsCurveRenderer(c)) return Glyph.Curve;
+            if (SceneComponentTypes.IsTreeGenerator(c)) return Glyph.Tree;
+            if (SceneComponentTypes.IsGeometryRenderer(c)) return Glyph.Shape;
+            if (SceneComponentTypes.IsTileLayer(c)) return Glyph.Layers;
+            if (SceneComponentTypes.IsVoxelModel(c)) return Glyph.Model;
+        }
+        return Glyph.Empty;
     }
 
     private void DrawToolButton(string id, string label, EditorTool tool, string key, float width)

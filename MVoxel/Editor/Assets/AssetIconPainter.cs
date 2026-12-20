@@ -23,36 +23,46 @@ internal static class AssetIconPainter
         var main = IconColor(kind, selected);
         var shade = Color.FromArgb(main.A, Math.Max(0, main.R - 42), Math.Max(0, main.G - 42), Math.Max(0, main.B - 42));
         var light = Color.FromArgb(main.A, Math.Min(255, main.R + 36), Math.Min(255, main.G + 36), Math.Min(255, main.B + 36));
-        var outline = Color.FromArgb(220, 12, 18, 25);
+        var outline = Color.FromArgb(175, EditorPalette.Text);
+        Vector2 P(float x, float y) => min + size * new Vector2(x, y);
+        var rounding = size * .07F;
+        var stroke = Math.Max(1F, size * .024F);
         Func<Vector2, Vector2> p = value => min + new Vector2(size * value.X, size * value.Y);
 
         switch (kind)
         {
             case ProjectAssetKind.Folder:
-                draw.AddRectFilled(p(new Vector2(.08F, .27F)), p(new Vector2(.57F, .47F)), ToPackedColor(light), 3F);
-                draw.AddRectFilled(p(new Vector2(.06F, .38F)), p(new Vector2(.94F, .88F)), ToPackedColor(main), 4F);
-                draw.AddRect(p(new Vector2(.06F, .38F)), p(new Vector2(.94F, .88F)), ToPackedColor(outline), 4F, ImDrawFlags.None, 1F);
+                draw.AddRectFilled(P(.06F,.16F), P(.45F,.54F), ToPackedColor(shade), rounding);
+                draw.AddRectFilled(P(.06F,.25F), P(.94F,.84F), ToPackedColor(shade), rounding);
+                draw.AddRectFilled(P(.14F,.31F), P(.86F,.66F), ToPackedColor(EditorPalette.Input), rounding / 2);
+                draw.AddRectFilled(P(.04F,.39F), P(.96F,.87F), ToPackedColor(main), rounding);
+                draw.AddLine(P(.12F,.40F), P(.88F,.40F), ToPackedColor(light), stroke);
+                draw.AddRectFilled(P(.63F,.68F), P(.84F,.75F), ToPackedColor(shade), rounding / 2);
                 break;
             case ProjectAssetKind.VoxelModel:
             case ProjectAssetKind.Prefab:
                 DrawCube(draw, p, main, shade, light, outline, kind == ProjectAssetKind.Prefab);
                 break;
             case ProjectAssetKind.Scene:
-                draw.AddRectFilled(p(new Vector2(.1F, .12F)), p(new Vector2(.9F, .86F)), ToPackedColor(shade), 3F);
-                draw.AddRect(p(new Vector2(.1F, .12F)), p(new Vector2(.9F, .86F)), ToPackedColor(outline), 3F, ImDrawFlags.None, 1F);
-                draw.AddLine(p(new Vector2(.18F, .72F)), p(new Vector2(.82F, .72F)), ToPackedColor(light), 2F);
-                draw.AddLine(p(new Vector2(.34F, .72F)), p(new Vector2(.62F, .30F)), ToPackedColor(main), 2F);
-                draw.AddLine(p(new Vector2(.62F, .30F)), p(new Vector2(.80F, .72F)), ToPackedColor(main), 2F);
+                draw.AddRectFilled(P(.06F,.14F), P(.94F,.86F), ToPackedColor(shade), rounding);
+                draw.AddCircleFilled(P(.69F,.34F), size * .095F, ToPackedColor(Color.FromArgb(255,226,139)));
+                draw.AddTriangleFilled(P(.12F,.76F),P(.41F,.32F),P(.7F,.76F),ToPackedColor(light));
+                draw.AddTriangleFilled(P(.43F,.76F),P(.68F,.48F),P(.88F,.76F),ToPackedColor(main));
                 break;
             case ProjectAssetKind.Material:
+                draw.AddCircleFilled(P(.5F,.5F), size * .39F, ToPackedColor(shade), 32);
+                draw.AddCircleFilled(P(.46F,.45F), size * .33F, ToPackedColor(main), 32);
+                draw.AddCircleFilled(P(.4F,.37F), size * .21F, ToPackedColor(light), 24);
+                draw.AddCircleFilled(P(.34F,.31F), size * .075F, ToPackedColor(Color.White));
+                break;
             case ProjectAssetKind.Palette:
-                draw.AddCircleFilled(p(new Vector2(.5F, .5F)), size * .34F, ToPackedColor(main), 20);
-                draw.AddCircle(p(new Vector2(.5F, .5F)), size * .34F, ToPackedColor(outline), 20, 1F);
-                draw.AddCircleFilled(p(new Vector2(.40F, .4F)), size * .09F, ToPackedColor(light), 12);
-                if (kind == ProjectAssetKind.Palette)
+                draw.AddRectFilled(P(.08F,.08F), P(.92F,.92F), ToPackedColor(EditorPalette.PanelHeader), rounding);
+                draw.AddRect(P(.08F,.08F), P(.92F,.92F), ToPackedColor(outline), rounding);
+                ReadOnlySpan<uint> colors = [0xff7171fe,0xff52aeff,0xff67dff9,0xff74cb70,0xffbdd03e,0xfff5b24a,0xffe87872,0xffd667ce,0xff928381];
+                for (int i = 0; i < colors.Length; ++i)
                 {
-                    draw.AddCircleFilled(p(new Vector2(.62F, .43F)), size * .08F, ToPackedColor(Color.FromArgb(255, 238, 146, 92)), 12);
-                    draw.AddCircleFilled(p(new Vector2(.56F, .62F)), size * .08F, ToPackedColor(Color.FromArgb(255, 110, 205, 151)), 12);
+                    var start = P(.15F + i%3*.24F, .15F + i/3*.24F);
+                    draw.AddRectFilled(start, start + new Vector2(size*.215F), colors[i], rounding*.45F);
                 }
                 break;
             case ProjectAssetKind.Environment:
@@ -77,7 +87,8 @@ internal static class AssetIconPainter
                 break;
             case ProjectAssetKind.Image:
                 DrawDocument(draw, p, Color.FromArgb(255, 220, 74, 74), shade, outline, false);
-                draw.AddText(p(new Vector2(.29F, .43F)), ToPackedColor(Color.White), "PNG");
+                draw.AddCircleFilled(P(.38F,.43F), size*.07F, ToPackedColor(Color.White));
+                draw.AddTriangleFilled(P(.25F,.72F),P(.57F,.45F),P(.75F,.72F),ToPackedColor(Color.White));
                 break;
             default:
                 DrawDocument(draw, p, main, shade, outline, false);

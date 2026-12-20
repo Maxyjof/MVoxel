@@ -1998,7 +1998,9 @@ DockId=0x6A3C3007,0
                 current = objects.FirstOrDefault(item => item.Id == parentId);
             }
         }
-        var nodeId = $"{sceneObject.Name}##SceneObject_{sceneObject.Id}";
+        var glyphSize = ImGui.GetFontSize();
+        var indent = new string(' ', (int)Math.Ceiling(glyphSize * 1.45F / Math.Max(1, ImGui.CalcTextSize(" ").X)));
+        var nodeId = $"{indent}{sceneObject.Name}###SceneObject_{sceneObject.Id}";
         var transparentHeader = Color.FromArgb(0, EditorPalette.PanelHeader);
         ImGui.PushStyleColor(ImGuiCol.Header, ToColor(transparentHeader));
         ImGui.PushStyleColor(ImGuiCol.HeaderHovered, ToColor(transparentHeader));
@@ -2025,7 +2027,7 @@ DockId=0x6A3C3007,0
         var treeCursor = ImGui.GetCursorScreenPos();
         var rightEdge = ImGui.GetWindowPos().X + ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X -
                         (ImGui.GetScrollMaxY() > 0F ? ImGui.GetStyle().ScrollbarSize : 0F) - ImGui.GetScrollX();
-        var minimumIconStart = rowMin.X + ImGui.GetTreeNodeToLabelSpacing() + ImGui.CalcTextSize(sceneObject.Name).X + ImGui.GetStyle().ItemSpacing.X;
+        var minimumIconStart = rowMin.X + ImGui.GetTreeNodeToLabelSpacing() + ImGui.CalcTextSize(indent).X + ImGui.CalcTextSize(sceneObject.Name).X + ImGui.GetStyle().ItemSpacing.X;
         var iconsStart = Math.Max(minimumIconStart, rightEdge - iconWidth * 2F - iconGap);
         var rowWidth = Math.Max(1F, iconsStart + iconWidth * 2F + iconGap - rowMin.X);
         ImGui.SetCursorScreenPos(new Vector2(rowMin.X, rowTop));
@@ -2044,13 +2046,19 @@ DockId=0x6A3C3007,0
         {
             var drawList = ImGui.GetWindowDrawList();
             var rowColor = IsPrimarySceneSelection(sceneObject.Id)
-                ? Color.FromArgb(150, EditorPalette.Accent)
-                : inSelection ? Color.FromArgb(78, EditorPalette.Accent)
+                ? Color.FromArgb(65, EditorPalette.Accent)
+                : inSelection ? Color.FromArgb(42, EditorPalette.Accent)
                     : Color.FromArgb(42, EditorPalette.AccentSoft);
             drawList.AddRectFilled(new Vector2(rowMin.X, rowTop), fullRowMax,
                 ToPackedColor(rowColor), 2F);
         }
 
+        var glyphCenter = new Vector2(rowMin.X + ImGui.GetTreeNodeToLabelSpacing() + glyphSize * .5F, textCenterY);
+        DrawGlyph(HierarchyGlyph(sceneObject), glyphCenter, glyphSize,
+            ToPackedColor(hidden ? EditorPalette.MutedText : inSelection ? EditorPalette.Text : EditorPalette.Accent));
+        if (inSelection)
+            ImGui.GetWindowDrawList().AddRectFilled(new Vector2(rowMin.X,rowTop),
+                new Vector2(rowMin.X + glyphSize * .2F, rowTop + rowHeight), ToPackedColor(EditorPalette.Accent));
         var rowDoubleClicked = ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && rowHovered &&
                                ImGui.GetIO().MousePos.X < iconsStart;
         ImGui.SetCursorScreenPos(new Vector2(iconsStart, textCenterY - iconWidth * 0.5F));
@@ -2540,7 +2548,7 @@ DockId=0x6A3C3007,0
     {
         get
         {
-            var text = ImGui.CalcTextSize(UiText.Get("切面查看")).X + ImGui.GetStyle().FramePadding.X * 2F + 16F;
+            var text = ImGui.CalcTextSize(UiText.Get("切面查看")).X + ImGui.GetStyle().FramePadding.X * 2F + ImGui.GetFontSize() * 1.65F;
             return MathF.Max(82F, text);
         }
     }
@@ -2914,9 +2922,26 @@ DockId=0x6A3C3007,0
 
     private static bool SceneToolbarButton(string label, bool active, float width, float height)
     {
-        if (active) ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.Accent));
-        var clicked = ImGui.Button(label, new Vector2(width, height));
-        if (active) ImGui.PopStyleColor();
+        var parts = label.Split("##", 2);
+        var kind = parts[^1] switch
+        {
+            "SceneLayers" => Glyph.Layers, "SceneSlice" => Glyph.Slice,
+            "SceneCameraButton" => Glyph.Camera, "RenderExport" => Glyph.Export, _ => Glyph.Info
+        };
+        var font = ImGui.GetFontSize();
+        var textWidth = ImGui.CalcTextSize(parts[0]).X;
+        var iconOnly = width < textWidth + font * 1.9F;
+        ImGui.PushStyleColor(ImGuiCol.Button, ToColor(active ? EditorPalette.AccentSoft : EditorPalette.Input));
+        var clicked = ImGui.Button("##" + parts[^1], new Vector2(width, height));
+        ImGui.PopStyleColor();
+        var left = ImGui.GetItemRectMin();
+        var center = left + new Vector2(width,height) * .5F;
+        var offset = iconOnly ? 0 : (textWidth + font * .4F) * .5F;
+        DrawGlyph(kind, center - new Vector2(offset,0), font,
+            ImGui.GetColorU32(ToColor(active ? EditorPalette.Text : EditorPalette.Accent)));
+        if (!iconOnly) ImGui.GetWindowDrawList().AddText(center + new Vector2((font*1.4F-textWidth)/2,-font/2),
+            ImGui.GetColorU32(ImGuiCol.Text),parts[0]);
+        else if (ImGui.IsItemHovered()) ImGui.SetTooltip(parts[0]);
         if (clicked)
         {
             // 让随后打开的弹窗贴在按钮正下方
@@ -4242,7 +4267,7 @@ DockId=0x6A3C3007,0
     private void DrawRenderViewOverlay(Vector2 origin, Vector2 size, ImDrawListPtr drawList, bool gpuRendered)
     {
         var activeRenderSettings = ResolveRenderSettings(GetActiveRenderCameraObject());
-        var buttonWidth = Math.Max(80F, Math.Max(ImGui.CalcTextSize(UiText.Get("导出…")).X, ImGui.CalcTextSize(UiText.Get("信息")).X) + 20F);
+        var buttonWidth = Math.Max(80F, Math.Max(ImGui.CalcTextSize(UiText.Get("导出…")).X, ImGui.CalcTextSize(UiText.Get("信息")).X) + ImGui.GetFontSize() * 2.6F);
         var buttonHeight = ImGui.GetFrameHeight();
         var spacing = ImGui.GetStyle().ItemSpacing.X;
 
