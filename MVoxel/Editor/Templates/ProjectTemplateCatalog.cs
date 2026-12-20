@@ -122,6 +122,9 @@ public enum ProjectTemplateId
     /// </summary>
     ProbeGiCave,
     SnowInn,
+    SunlitBath,
+    EspressoBar,
+    TidalPoint,
 }
 
 /// <summary>
@@ -146,6 +149,9 @@ public static class ProjectTemplateCatalog
     private static readonly ProjectTemplateDefinition[] Definitions =    [
         new(ProjectTemplateId.Empty, "空", "创建没有场景对象的空项目。", "从零开始", "起步", "自行创建场景对象"),
         new(ProjectTemplateId.SnowInn, "雪松旅店", "蓝调暮色下的山间旅店。", "灯光 · 雪景 · 景深", "中型", "调整暖窗、林间雾和焦平面"),
+        new(ProjectTemplateId.SunlitBath, "晨光浴室", "百叶窗、洗手盆、镜前灯与圆镜。", "镜面 · 水 · 体积光", "中型", "改变太阳角度，观察窗影、倒影和水流"),
+        new(ProjectTemplateId.EspressoBar, "复古咖啡吧", "双头咖啡机、手摇磨豆机与陶瓷杯。", "金属 · 陶瓷 · 景深", "中型", "改变焦平面，比较杯沿与后排咖啡罐"),
+        new(ProjectTemplateId.TidalPoint, "海岸灯塔", "岩石海岸、灯塔、守塔人小屋与浪花。", "海岸 · 暮光 · 远雾", "中型", "调节雾起点，分离海崖与远礁"),
         new(ProjectTemplateId.DefaultRoom, "默认模板", "带桌椅、可乐纸杯、饼干、壁画和落地电风扇的室内场景。", "室内 · 材质 · 家具", "起步", "选择并编辑独立物件"),
         new(ProjectTemplateId.CornellBox, "康奈尔盒光照", "红绿墙、顶灯、漫反射方块与镜面球构成经典间接光实验。", "间接光 · 颜色溢出 · 软阴影", "小型", "观察彩色墙面对中性物体的间接照明"),
         new(ProjectTemplateId.SphereOptics, "玻璃球与棋盘", "玻璃球、金属球和棋盘背景展示透射、折射与反射。", "玻璃 · 金属 · 反射 · 折射", "小型", "比较玻璃球与金属球的光线响应"),
@@ -195,10 +201,11 @@ public static class ProjectTemplateCatalog
     {
         ProjectTemplateId.Empty or ProjectTemplateId.DefaultRoom => "入门",
         ProjectTemplateId.ProbeGiAtrium or ProjectTemplateId.ProbeGiCave => "非光追 GI",
-        ProjectTemplateId.MaterialLab or ProjectTemplateId.PaletteWorkshop or ProjectTemplateId.GlassStudy or
+        ProjectTemplateId.SunlitBath or ProjectTemplateId.MaterialLab or ProjectTemplateId.PaletteWorkshop or ProjectTemplateId.GlassStudy or
             ProjectTemplateId.CornellBox or ProjectTemplateId.SphereOptics or
             ProjectTemplateId.CloudAndFog or ProjectTemplateId.WaterStudy or ProjectTemplateId.WorldOcean or
             ProjectTemplateId.WorldMist or ProjectTemplateId.WorldSunset or ProjectTemplateId.WeatherRain or ProjectTemplateId.WeatherSnow or ProjectTemplateId.WeatherStorm or ProjectTemplateId.WeatherHeatHaze => "材质与渲染",
+        ProjectTemplateId.SnowInn or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint or
         ProjectTemplateId.Showcase or ProjectTemplateId.Architecture or ProjectTemplateId.MoonbaseOutpost or
             ProjectTemplateId.ClockworkConservatory or ProjectTemplateId.DesertCaravanserai => "建模与场景",
         ProjectTemplateId.ProceduralTerrain or ProjectTemplateId.MinecraftValley or ProjectTemplateId.SparseWorld or
@@ -280,10 +287,10 @@ public static class ProjectTemplateCatalog
             {
                 Xianxia.XianxiaWorld.Populate(project, materialSlots, report);
             }
-            else if (id == ProjectTemplateId.SnowInn)
+            else if (id is ProjectTemplateId.SnowInn or ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint)
             {
                 var parts = new List<SceneModelPart>();
-                var layers = SnowInn.Build();
+                var layers = id == ProjectTemplateId.SnowInn ? SnowInn.Build() : StudioScenes.Build(id);
                 foreach (var (name, world) in layers)
                 {
                     string file = name + ".mvmodel";
@@ -602,6 +609,7 @@ public static class ProjectTemplateCatalog
             ProjectTemplateId.WeatherStorm => TemplateScenes.BuildEnvironmentIsland(2),
             ProjectTemplateId.WeatherHeatHaze => TemplateScenes.BuildEnvironmentIsland(0),
             ProjectTemplateId.DefaultRoom => TemplateScenes.BuildDefaultRoom(),
+            ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint => StudioScenes.Preview(id),
             ProjectTemplateId.SnowInn => SnowInn.Preview(),
             ProjectTemplateId.GlassStudy => TemplateScenes.BuildGlassStudy(),
             ProjectTemplateId.GlassShowcase => TemplateScenes.BuildGlassShowcase(),
@@ -647,6 +655,17 @@ public static class ProjectTemplateCatalog
             At(TemplateKit.SlotMetal, new() { Name = "抛光金属", Roughness = .12F, Metallic = 1F }),
             At(TemplateKit.SlotGlow, new() { Name = "灯与炉", EmissiveScale = 6F }),
         };
+        if (id is ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint)
+        {
+            materials.Add(At(StudioScenes.Porcelain, new MaterialAsset { Name = "釉面", Roughness = .22F, Metallic = 0 }));
+            if (id == ProjectTemplateId.SunlitBath)
+            {
+                materials.Add(At(StudioScenes.Mirror, new MaterialAsset { Name = "镜面", Metallic = 1, Roughness = .01F }));
+                materials[1].Asset.Ior = 1.33F;
+                materials[1].Asset.Opacity = .23F;
+                materials[1].Asset.AbsorptionStep = .5F;
+            }
+        }
         if (id == ProjectTemplateId.DefaultRoom)
         {
             materials[0].Asset.Ior = 1.5F;
@@ -989,6 +1008,16 @@ public static class ProjectTemplateCatalog
                 break;
             case ProjectTemplateId.LodPlayground:
                 settings.DefaultRenderPreset = "LOD 练习";
+                break;
+            case ProjectTemplateId.SunlitBath:
+            case ProjectTemplateId.EspressoBar:
+            case ProjectTemplateId.TidalPoint:
+                settings.DefaultRenderPreset = Get(id).Name;
+                settings.RenderAspectPresets.Add(new() { Id = "studio32", Name = "3:2", Width = 3, Height = 2 });
+                settings.RenderAspectPresetId = "studio32";
+                settings.RenderResolutionPresets.Add(new() { Id = "studio", Name = "1500 × 1000", Width = 1500, Height = 1000 });
+                settings.RenderResolutionPresetId = "studio";
+                StudioScenes.Light(id, settings.RenderSettings);
                 break;
             case ProjectTemplateId.SnowInn:
                 settings.DefaultRenderPreset = Get(id).Name;
@@ -1345,6 +1374,21 @@ public static class ProjectTemplateCatalog
             positions[0] = new Double3(center.X - 2D, 11D, 32D);
             target = new Vector3((float)center.X, 9F, (float)(center.Z + 24D));
         }
+        if (template.Id == ProjectTemplateId.SunlitBath)
+        {
+            positions[0] = new Double3(67, 98, 148);
+            target = new Vector3(-2, 81, 1);
+        }
+        if (template.Id == ProjectTemplateId.EspressoBar)
+        {
+            positions[0] = new Double3(47, 89, 176);
+            target = new Vector3(-3, 32, 8);
+        }
+        if (template.Id == ProjectTemplateId.TidalPoint)
+        {
+            positions[0] = new Double3(0, 112, 244);
+            target = new Vector3(0, 56, 0);
+        }
         if (template.Id == ProjectTemplateId.SnowInn)
         {
             positions[0] = new Double3(119, 104, 181);
@@ -1375,7 +1419,7 @@ public static class ProjectTemplateCatalog
                     FieldOfViewDegrees = 62F,
                     PostProcess = CreateProbeGiPostProcess(),
                 })
-                : template.Id == ProjectTemplateId.SnowInn
+                : template.Id is ProjectTemplateId.SnowInn or ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint
                     ? SceneComponentTypes.CreateCamera(CameraComponentData.Default with { FieldOfViewDegrees = 40F })
                     : SceneComponentTypes.CreateCamera());
         }
