@@ -1840,6 +1840,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         ImGui.TextWrapped($"Vulkan · {gpu}");
         ImGui.TextWrapped(platform);
         ImGui.Spacing();
+        ImGui.TextColored(new Vector4(.46F, .84F, 1, 1), UiText.Get("贡献者"));
+        ImGui.TextUnformatted("Loneime · clear_shallow");
+        ImGui.Spacing();
         ImGui.TextDisabled("Copyright (c) 2026 Maxyjof · MIT License");
         ImGui.PopTextWrapPos();
         ImGui.Separator();
