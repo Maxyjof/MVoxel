@@ -93,7 +93,7 @@ try {
     # 在发布机编译与设备无关的 SPIR-V。驱动管线缓存仍由各台电脑自行建立。
     $shaderError = Join-Path $stage 'shader-build.log'
     $shaderBuild = Start-Process -FilePath $exe -ArgumentList '--package-shaders' -WindowStyle Hidden -Wait -PassThru -RedirectStandardError $shaderError
-    if ($shaderBuild.ExitCode -ne 0 -or @(Get-ChildItem -LiteralPath (Join-Path $package 'Shaders') -Filter '*.spv' -File).Count -ne 3) {
+    if ($shaderBuild.ExitCode -ne 0 -or @(Get-ChildItem -LiteralPath (Join-Path $package 'Shaders') -Filter '*.spv' -File).Count -ne 6) {
         throw "Failed to precompile the Vulkan scene shaders ($($shaderBuild.ExitCode)): $(Get-Content -LiteralPath $shaderError -Raw)"
     }
     $readme = @"

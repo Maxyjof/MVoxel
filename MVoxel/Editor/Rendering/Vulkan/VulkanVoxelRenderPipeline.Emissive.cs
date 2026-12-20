@@ -179,9 +179,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             vec3 direction = offset / distance;
             float lightCosine = dot(lightNormal, -direction);
             if (lightCosine <= 0.0 || dot(normal, direction) <= 0.0) return vec3(0.0);
-            float lightPdf = faceProbability * distanceSquared / lightCosine;
-            float bsdfPdf = continuation
-                ? SurfaceSamplingPdf(baseColor, metalness, roughness, normal, viewDirection, direction) : 0.0;
             float hitDistance; vec3 hitNormal; vec4 hitColor;
             uint hitFlags; uint hitSlot; ivec3 hitCell; ivec3 hitExtent;
             // 玻璃对直连光按"透明遮挡跳过"处理，与太阳阴影 TraceShadow 的策略保持一致。
@@ -189,6 +186,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             // "发光面存在却照不亮地面"的自相矛盾：折射路径里能看见灯，直接光却漏不出去。
             if (TraceClosestWithin(origin, direction, hitDistance, hitNormal, hitColor, hitFlags,
                 hitSlot, hitCell, hitExtent, true, max(distance - 0.0001, 0.0), true)) return vec3(0.0);
+            float lightPdf = faceProbability * distanceSquared / lightCosine;
+            float bsdfPdf = continuation
+                ? SurfaceSamplingPdf(baseColor, metalness, roughness, normal, viewDirection, direction) : 0.0;
             float scale = materialSlots[int(face.colorSlot.w)].scalars.z;
             scale = scale >= 0.0 ? scale : 1.0;
             vec3 emission = SrgbToLinear(face.colorSlot.rgb) * values[80] * scale;

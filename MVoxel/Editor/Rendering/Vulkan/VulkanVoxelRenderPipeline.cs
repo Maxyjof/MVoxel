@@ -507,8 +507,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// </summary>
     /// <param name="context">窗口 Vulkan 上下文，测试和纯数据验证可以省略</param>
     /// <param name="imguiRenderer">用于注册输出图像的 ImGui Vulkan 后端</param>
-    internal VulkanVoxelRenderPipeline(VulkanWindowContext? context = null, VulkanImGuiRenderer? imguiRenderer = null)
+    /// <param name="editingView">仅供始终关闭路径追踪的场景编辑视口使用</param>
+    internal VulkanVoxelRenderPipeline(VulkanWindowContext? context = null, VulkanImGuiRenderer? imguiRenderer = null,
+        bool editingView = false)
     {
+        _editingView = editingView;
         _context = context;
         _api = context?.Api;
         _device = context?.Device ?? default;
@@ -2339,12 +2342,29 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     // 场景、渲染与导出使用相同的大型着色器。串行创建，让后续任务复用前一任务写入的缓存。
     private static readonly object PipelineBuildGate = new();
 
+    private readonly bool _editingView;
+
+    // 编辑视口始终使用实时场景模式。让编译器在生成 SPIR-V 时移除离线路径与降噪分支，
+    // 避免驱动在首次打开场景时优化整套渲染器。共享源码中的其余参数保持动态。
+    private static uint[] CompileViewportShader(bool editing, bool hardware, bool legacy = false, bool package = false)
+    {
+        var source = hardware ? HardwareSceneComputeShader : SceneComputeShader;
+        if (editing)
+            source = source.Replace("values[P_SCENE_PREVIEW]", "1.0")
+                .Replace("values[P_MODE_PATH]", "0.0").Replace("values[86]", "0.0");
+        var name = editing ? "MVoxel.Edit" : "MVoxel.Scene";
+        return VulkanShaderCompiler.Compile(source, ShaderKind.ComputeShader, name + (hardware ? ".rt.comp" : ".comp"),
+            rayTracing: hardware, vulkan11: legacy, package: package);
+    }
+
     internal static void PackageShaders()
     {
-        VulkanShaderCompiler.Compile(SceneComputeShader, ShaderKind.ComputeShader, "MVoxel.Scene.comp", package: true);
-        foreach (var legacy in new[] { false, true })
-            VulkanShaderCompiler.Compile(HardwareSceneComputeShader, ShaderKind.ComputeShader,
-                "MVoxel.Scene.rt.comp", rayTracing: true, vulkan11: legacy, package: true);
+        foreach (var editing in new[] { false, true })
+        {
+            CompileViewportShader(editing, false, package: true);
+            foreach (var legacy in new[] { false, true })
+                CompileViewportShader(editing, true, legacy, package: true);
+        }
     }
 
     private Pipeline CreateComputePipeline()
@@ -2355,7 +2375,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private Pipeline BuildComputePipeline()
     {
         var pipelineWatch = Stopwatch.StartNew();
-        var words = VulkanShaderCompiler.Compile(SceneComputeShader, ShaderKind.ComputeShader, "MVoxel.Scene.comp");
+        var words = CompileViewportShader(_editingView, false);
         MVoxelLog.Info("体素 Compute 管线阶段：开始创建 ShaderModule");
         var shaderModule = CreateShaderModule(words);
         nint entryPoint = SilkMarshal.StringToPtr("main");
@@ -2442,9 +2462,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private Pipeline BuildHardwareShadowPipeline()
     {
         var pipelineWatch = Stopwatch.StartNew();
-        var words = VulkanShaderCompiler.Compile(HardwareSceneComputeShader,
-            ShaderKind.ComputeShader, "MVoxel.Scene.rt.comp", rayTracing: true,
-            vulkan11: _context!.HardwareShadersTargetVulkan11);
+        var words = CompileViewportShader(_editingView, true, _context!.HardwareShadersTargetVulkan11);
         var shaderModule = CreateShaderModule(words);
         nint entryPoint = SilkMarshal.StringToPtr("main");
         try
@@ -4865,6 +4883,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return hitColor.a > 0.0;
         }
 
+        #ifdef P_HW_RT
+        // 仅在候选图元属于拖动实例时转换射线，静态场景无需读取拖动参数。
+        void DragLocalRay(vec3 rayOrigin, vec3 rayDirection, out vec4 dragRotation,
+            out vec3 dragLocalOrigin, out vec3 dragLocalDirection)
+        {
+            dragRotation = normalize(vec4(values[P_DRAG_ROT_X], values[P_DRAG_ROT_Y],
+                values[P_DRAG_ROT_Z], values[P_DRAG_ROT_W]));
+            vec3 dragPivot = vec3(values[P_DRAG_PIVOT_X], values[P_DRAG_PIVOT_Y], values[P_DRAG_PIVOT_Z]);
+            vec3 dragOriginWorld = vec3(values[P_DRAG_ORIGIN_X], values[P_DRAG_ORIGIN_Y],
+                values[P_DRAG_ORIGIN_Z]);
+            vec3 dragTranslation = dragPivot + RotateVectorByQuaternion(dragOriginWorld - dragPivot,
+                dragRotation) + vec3(values[P_DRAG_OFFSET_X], values[P_DRAG_OFFSET_Y],
+                values[P_DRAG_OFFSET_Z]);
+            dragLocalOrigin = InverseRotateVectorByQuaternion(rayOrigin - dragTranslation, dragRotation);
+            dragLocalDirection = InverseRotateVectorByQuaternion(rayDirection, dragRotation);
+        }
+        #endif
+
         bool TraceClosestWithin(vec3 rayOrigin, vec3 rayDirection, out float closestDistance,
             out vec3 hitNormal, out vec4 hitColor, out uint hitFlags, out uint hitSlot,
             out ivec3 hitCell, out ivec3 hitExtent, bool ignoreTranslucent, float maxDistance, bool anyHit, bool preferContaining)
@@ -4921,18 +4957,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     int hardwareCount = int(values[P_HW_RT_CELL_COUNT]);
                     // 加速结构按其构建时的体素原点存放相对坐标，工作集原点此后可能改动
                     vec3 shadowOrigin = vec3(values[P_SHADOW_ORIGIN_X], values[P_SHADOW_ORIGIN_Y], values[P_SHADOW_ORIGIN_Z]);
-                    // 拖动实例的局部坐标绕枢轴旋转后再平移回世界：把射线转到同一局部空间，
-                    // 盒体求交与实例几何才能保持一致
-                    vec4 dragRotation = normalize(vec4(values[P_DRAG_ROT_X], values[P_DRAG_ROT_Y],
-                        values[P_DRAG_ROT_Z], values[P_DRAG_ROT_W]));
-                    vec3 dragPivot = vec3(values[P_DRAG_PIVOT_X], values[P_DRAG_PIVOT_Y], values[P_DRAG_PIVOT_Z]);
-                    vec3 dragOriginWorld = vec3(values[P_DRAG_ORIGIN_X], values[P_DRAG_ORIGIN_Y],
-                        values[P_DRAG_ORIGIN_Z]);
-                    vec3 dragTranslation = dragPivot + RotateVectorByQuaternion(dragOriginWorld - dragPivot,
-                        dragRotation) + vec3(values[P_DRAG_OFFSET_X], values[P_DRAG_OFFSET_Y],
-                        values[P_DRAG_OFFSET_Z]);
-                    vec3 dragLocalOrigin = InverseRotateVectorByQuaternion(rayOrigin - dragTranslation, dragRotation);
-                    vec3 dragLocalDirection = InverseRotateVectorByQuaternion(rayDirection, dragRotation);
                     rayQueryEXT query;
                     rayQueryInitializeEXT(query, shadowTopLevel, gl_RayFlagsNoOpaqueEXT, 0xFF,
                         rayOrigin - shadowOrigin, 0.0, rayDirection, rayLimit);
@@ -4980,6 +5004,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         {
                             // 拖动实例的盒体在实例局部空间里仍是轴对齐的，
                             // 法线再转回世界空间供着色使用
+                            vec4 dragRotation; vec3 dragLocalOrigin, dragLocalDirection;
+                            DragLocalRay(rayOrigin, rayDirection, dragRotation, dragLocalOrigin, dragLocalDirection);
                             vec3 localMinimum = vec3(candidate.position.xyz);
                             if (!IntersectBox(dragLocalOrigin, dragLocalDirection, localMinimum,
                                     localMinimum + vec3(extent), distance, normal, !anyHit)) continue;
@@ -5189,17 +5215,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             // 加速结构按其构建时的体素原点存放相对坐标；工作集原点变化后仍要按原原点换算
             vec3 relativeOrigin = rayOrigin - vec3(values[P_SHADOW_ORIGIN_X],
                 values[P_SHADOW_ORIGIN_Y], values[P_SHADOW_ORIGIN_Z]);
-            // 拖动实例带旋转时，遮挡求交也要转到实例局部空间
-            vec4 dragRotation = normalize(vec4(values[P_DRAG_ROT_X], values[P_DRAG_ROT_Y],
-                values[P_DRAG_ROT_Z], values[P_DRAG_ROT_W]));
-            vec3 dragPivot = vec3(values[P_DRAG_PIVOT_X], values[P_DRAG_PIVOT_Y], values[P_DRAG_PIVOT_Z]);
-            vec3 dragOriginWorld = vec3(values[P_DRAG_ORIGIN_X], values[P_DRAG_ORIGIN_Y],
-                values[P_DRAG_ORIGIN_Z]);
-            vec3 dragTranslation = dragPivot + RotateVectorByQuaternion(dragOriginWorld - dragPivot,
-                dragRotation) + vec3(values[P_DRAG_OFFSET_X], values[P_DRAG_OFFSET_Y],
-                values[P_DRAG_OFFSET_Z]);
-            vec3 dragLocalOrigin = InverseRotateVectorByQuaternion(rayOrigin - dragTranslation, dragRotation);
-            vec3 dragLocalDirection = InverseRotateVectorByQuaternion(rayDirection, dragRotation);
             int hardwareCount = int(values[P_HW_RT_CELL_COUNT]);
             rayQueryEXT query;
             rayQueryInitializeEXT(query, shadowTopLevel, gl_RayFlagsNoOpaqueEXT, 0xFF,
@@ -5234,6 +5249,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 float distance; vec3 normal;
                 if (dragHit)
                 {
+                    vec4 dragRotation; vec3 dragLocalOrigin, dragLocalDirection;
+                    DragLocalRay(rayOrigin, rayDirection, dragRotation, dragLocalOrigin, dragLocalDirection);
                     vec3 localMinimum = vec3(candidate.position.xyz);
                     if (IntersectBox(dragLocalOrigin, dragLocalDirection, localMinimum,
                         localMinimum + vec3(extent), distance, normal, false) &&
@@ -7042,7 +7059,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     vec3 shadowVisibility = vec3(TraceSoftShadow(
                         hitPoint + hitNormal * 0.002, hitNormal, lightDirection, 10000.0, state));
                     // 有色玻璃应当把影子染色：按透射率累积后与遮挡混合
-                    if (values[P_GLASS_TRANSMISSION_SHADOW] > 0.5)
+                    if (shadowVisibility.x > 0.0 && values[P_GLASS_TRANSMISSION_SHADOW] > 0.5 &&
+                        values[P_GLASS_TRANSMISSION_SHADOW_STRENGTH] > 0.0)
                     {
                         vec3 transmissionTint = TraceShadowTransmission(
                             hitPoint + hitNormal * 0.002, lightDirection, 10000.0, state);
@@ -7076,19 +7094,19 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 vec3 viewDir = -rayDirection;
                 float xi1 = min(Random(state), 0.99999994);
                 float xi2 = Random(state);
-                float cosThetaH = sqrt((1.0 - xi1) / (1.0 + (alpha * alpha - 1.0) * xi1));
-                float sinThetaH = sqrt(max(0.0, 1.0 - cosThetaH * cosThetaH));
-                float azimuth = 6.28318530718 * xi2;
-                vec3 tangentBasisX = normalize(cross(hitNormal,
-                    abs(hitNormal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-                vec3 tangentBasisY = cross(hitNormal, tangentBasisX);
-                vec3 microfacetNormal = normalize(tangentBasisX * sinThetaH * cos(azimuth)
-                    + tangentBasisY * sinThetaH * sin(azimuth) + hitNormal * cosThetaH);
                 // 分支概率只依赖当前材质，不能依赖尚未选用的随机微表面法线。
                 float fresnelStrength = clamp(max(max(f0.r, f0.g), f0.b), 0.05, 0.95);
-                vec3 specularCandidate = normalize(reflect(rayDirection, microfacetNormal));
                 if (Random(state) < fresnelStrength)
                 {
+                    float cosThetaH = sqrt((1.0 - xi1) / (1.0 + (alpha * alpha - 1.0) * xi1));
+                    float sinThetaH = sqrt(max(0.0, 1.0 - cosThetaH * cosThetaH));
+                    float azimuth = 6.28318530718 * xi2;
+                    vec3 tangentBasisX = normalize(cross(hitNormal,
+                        abs(hitNormal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                    vec3 tangentBasisY = cross(hitNormal, tangentBasisX);
+                    vec3 microfacetNormal = normalize(tangentBasisX * sinThetaH * cos(azimuth)
+                        + tangentBasisY * sinThetaH * sin(azimuth) + hitNormal * cosThetaH);
+                    vec3 specularCandidate = normalize(reflect(rayDirection, microfacetNormal));
                     //镜面采样落到表面下方时该样本贡献为零，不能改走漫反射分支
                     if (dot(specularCandidate, hitNormal) <= 0.0) break;
                     rayDirection = specularCandidate;
@@ -7539,7 +7557,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 vec3 tracedColor = TracePath(sampleOrigin, direction, state, pathMode,
                     sampleSurfaceHit, sampleSurfaceDistance, sampleNormal, sampleSelected);
                 outlineMaskSum += gSceneOutlineMask;
-                if (pathMode && sampleSurfaceHit && values[39] > 0.0)
+                if (pathMode && sampleSurfaceHit && values[39] > 0.0 && sampleSurfaceDistance < values[39])
                     tracedColor = mix(Sky(direction), tracedColor, smoothstep(0.0, values[39], sampleSurfaceDistance));
                 // 雾已在 TracePath 的每个弹射段按参与介质处理（实时通道由
                 // RealtimeShade 处理），这里不再对主射线做画面近似叠色，避免重复计雾。

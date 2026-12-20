@@ -2121,7 +2121,7 @@ internal sealed partial class ImGuiEditorWindow
                 sceneHealth.BeginAttempt(_gpuState.DeviceGeneration);
                 using (StartupTimeline.Begin(UiText.Get("首帧·创建预览管线")))
                 {
-                    _scenePipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer);
+                    _scenePipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer, editingView: true);
                     // 重建时重传当前材质表，工作集在后续同步中重新上传
                     _scenePipeline.SetMaterialTable(Project.MaterialAsset.PackTable(_runtimeMaterials));
                 }
