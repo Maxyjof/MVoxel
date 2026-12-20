@@ -110,7 +110,6 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.Text(UiText.Format($"对象  {scene.Objects.Count}"));
             ImGui.TextDisabled(UiText.Format($"模型  {models}    相机  {cameras}    光照  {lights}"));
             ImGui.TextDisabled(UiText.Format($"图层  {scene.LayerNames.Count}"));
-            ImGui.TextWrapped(UiText.Get("场景保存对象层级、变换、可见性、相机和灯光；实际体素内容由模型组件引用的体素数据提供。"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException)
         {
@@ -135,7 +134,6 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.TextDisabled(prefab.BaseAssetPath.Length == 0
                 ? UiText.Get("类型  普通预制体")
                 : UiText.Format($"类型  预制体变体 · 基础：{prefab.BaseAssetPath}"));
-            ImGui.TextWrapped(UiText.Get("预制体保存一棵可复用的对象子树，实例化后可以在场景中独立覆盖。"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException)
         {
@@ -175,7 +173,6 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             ImGui.Dummy(new Vector2(16F * cell, 16F * cell));
-            ImGui.TextWrapped(UiText.Get("该调色盘是项目内的独立资产；项目可以同时保存多个调色盘，并在项目设置中指定当前使用项。"));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException)
         {
@@ -223,7 +220,6 @@ internal sealed partial class ImGuiEditorWindow
         {
             var asset = GeneratorAsset.Load(path);
             ImGui.TextDisabled(UiText.Format($"语言  {asset.Language}    源码  {asset.Source.Length:N0} 字符"));
-            ImGui.TextWrapped(UiText.Get("生成器可以声明参数并将结果作为可撤销操作写入当前体素数据。"));
             if (UiScale.Button(UiText.Get("在生成器面板打开"), 150F, 30F)) OpenGeneratorAsset(relativePath);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException)

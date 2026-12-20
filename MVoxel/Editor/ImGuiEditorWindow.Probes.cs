@@ -53,7 +53,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.End();
             return;
         }
-        ImGui.TextWrapped(UiText.Get("探针体积：沿固定方向集对体素世界采集可见天空与一次反弹，网格参数与可见度一起写入烘焙数据。勾选“自动烘焙”的对象会在场景内容稳定后自动重烘；也可以在这里手动重烘。"));
+        ImGui.TextWrapped(UiText.Get("自动烘焙在场景停止变化后开始。"));
         if (_sceneDocument is null)
         {
             ImGui.TextDisabled(UiText.Get("请先打开场景"));

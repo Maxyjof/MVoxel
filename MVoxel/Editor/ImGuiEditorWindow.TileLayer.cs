@@ -51,7 +51,7 @@ internal sealed partial class ImGuiEditorWindow
 
         ImGui.SeparatorText(UiText.Get("体素源"));
         DrawTileSourceRow(selectedObject, component, ref data, ref changed);
-        if (ImGui.Button(UiText.Get("从场景对象抓取…"), new Vector2(-1F, 0F)))
+        if (ImGui.Button(UiText.Get("从场景对象抓取"), new Vector2(-1F, 0F)))
             ImGui.OpenPopup("##TileCaptureSource");
         DrawTileCapturePopup(selectedObject, component, ref data, ref changed);
         var sourceOffsetX = (int)data.SourceOffset.X;
@@ -65,7 +65,7 @@ internal sealed partial class ImGuiEditorWindow
             data = data with { SourceOffset = data.SourceOffset with { Z = sourceOffsetZ } };
 
         ImGui.SeparatorText(UiText.Get("盒体"));
-        if (ImGui.Button(UiText.Get("适配墙对象…"), new Vector2(-1F, 0F)))
+        if (ImGui.Button(UiText.Get("适配墙对象"), new Vector2(-1F, 0F)))
             ImGui.OpenPopup("##TileFitWall");
         DrawTileFitWallPopup(selectedObject, ref data, ref changed);
         var originX = (int)data.Origin.X;

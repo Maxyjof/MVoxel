@@ -120,13 +120,13 @@ internal sealed partial class ImGuiEditorWindow
             if (InspectorDragIntField(UiText.Get("份数"), UiText.Get("绕轴一圈的份数，包含原件；非 90 度倍数的份数会对体素重采样。"), ref ringCount, 4, 64))
                 settings = settings with { RingCount = ringCount };
             ImGui.TextDisabled(UiText.Format($"每份旋转 {360F / Math.Max(4, ringCount):0.##}°"));
-            ImGui.TextDisabled(UiText.Get("单个对象默认绕世界原点转；想绕其他点就在下面填自定义中心"));
+            ImGui.TextDisabled(UiText.Get("默认旋转中心为世界原点。"));
         }
         else
         {
             var axis = settings.Axis;
                 if (ImGui.Combo(UiText.Get("镜像轴##ArrayMirrorAxis"), ref axis, UiText.Get("X 轴\0Y 轴\0Z 轴\0"))) settings = settings with { Axis = axis };
-            ImGui.TextDisabled(UiText.Get("单个对象沿自身原点平面翻，多选时沿选中内容包围盒中心翻"));
+            ImGui.TextDisabled(UiText.Get("镜像中心为对象原点，多选时为包围盒中心。"));
         }
 
         if (settings.Mode != SceneArrayMode.Rectangular)

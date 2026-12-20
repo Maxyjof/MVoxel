@@ -239,7 +239,7 @@ internal sealed class GpuPipelineStatus
 internal sealed class GpuRenderState
 {
     /// <summary>设备重建最大尝试次数，沿用原有上限</summary>
-    internal const int MaxDeviceRecoveryAttempts = 2;
+    internal const int MaxDeviceRecoveryAttempts = 4;
 
     /// <summary>当前设备状态</summary>
     internal GpuDeviceState DeviceState { get; private set; } = GpuDeviceState.Ready;
@@ -287,7 +287,6 @@ internal sealed class GpuRenderState
         if (DeviceState == GpuDeviceState.Unrecoverable) return;
         DeviceState = GpuDeviceState.Recovering;
         DeviceNotice = notice;
-        DeviceRecoveryAttempts = 0;
         Scene.ResetForDevice(DeviceGeneration);
         Render.ResetForDevice(DeviceGeneration);
         Export.ResetForDevice(DeviceGeneration);
@@ -409,6 +408,7 @@ internal sealed class GpuExportQueueStatus
 /// </summary>
 internal sealed partial class ImGuiEditorWindow
 {
+    private long _nextDeviceRecoveryMs;
     private readonly GpuRenderState _gpuState = new();
     private readonly GpuExportQueueStatus _exportQueueStatus = new();
 
@@ -522,7 +522,11 @@ internal sealed partial class ImGuiEditorWindow
         if (_gpuState.DeviceUnrecoverable) return;
         var alreadyRecovering = _gpuState.DeviceRecovering;
         _gpuState.MarkDeviceLost(UiText.Get("显卡设备丢失，正在恢复渲染设备…"));
-        if (!alreadyRecovering) MVoxelLog.Warn($"检测到Vulkan设备丢失，开始恢复渲染设备：{reason}");
+        if (!alreadyRecovering)
+        {
+            _nextDeviceRecoveryMs = Environment.TickCount64 + 1200;
+            MVoxelLog.Warn($"检测到Vulkan设备丢失，开始恢复渲染设备：{reason}");
+        }
         RefreshGpuCompatibilityFields();
     }
 

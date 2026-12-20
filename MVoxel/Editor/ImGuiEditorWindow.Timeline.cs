@@ -220,7 +220,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.TextDisabled($"{_timelineFrame / (float)Math.Max(1, _timelineAsset.FrameRate):0.00}s");
         if (ImGui.Button(UiText.Get("保存时间轴"))) SaveTimelineAsset();
         ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("另存为…"))) SaveTimelineAsset(saveAs: true);
+        if (ImGui.Button(UiText.Get("另存为"))) SaveTimelineAsset(saveAs: true);
         ImGui.SameLine();
         ImGui.BeginDisabled(string.IsNullOrWhiteSpace(_timelineAssetPath));
         if (ImGui.Button(UiText.Get("重载"))) RequestTimelineSwitch(_timelineAssetPath, forceReload: true);
@@ -305,7 +305,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.TextUnformatted(UiText.Get("时间轴有未保存的修改，继续前是否保存？"));
             if (ImGui.Button(UiText.Get("保存"))) TryConfirmTimelineSave();
             ImGui.SameLine();
-            if (ImGui.Button(UiText.Get("另存为…"))) TryConfirmTimelineSave(saveAs: true);
+            if (ImGui.Button(UiText.Get("另存为"))) TryConfirmTimelineSave(saveAs: true);
             ImGui.SameLine();
             if (ImGui.Button(UiText.Get("不保存"))) ConfirmTimelineDiscard();
             ImGui.SameLine();

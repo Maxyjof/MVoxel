@@ -276,7 +276,7 @@ internal sealed partial class ImGuiEditorWindow
             DrawCurvePointDetails(state, _curvePointIndex);
             ImGui.PopID();
         }
-        else ImGui.TextWrapped(UiText.Get("曲线还没有控制点，点“添加点”开始绘制"));
+        else ImGui.TextWrapped(UiText.Get("暂无控制点"));
 
         ImGui.Separator();
         string[] actions = [UiText.Get("添加点"), UiText.Get("向前插入"), UiText.Get("向后插入"), UiText.Get("复制到尾部"), UiText.Get("删除")];

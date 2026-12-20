@@ -212,6 +212,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_gpuState.DeviceState != GpuDeviceState.Recovering) return false;
         // 新设备已经发布但还在等待真实呈现确认时不重复创建
         if (_vulkan is { IsDeviceLost: false }) return false;
+        if (Environment.TickCount64 < _nextDeviceRecoveryMs) return false;
         if (_gpuState.DeviceRecoveryAttempts >= GpuRenderState.MaxDeviceRecoveryAttempts ||
             !_gpuState.BeginRecoveryAttempt(out var attempt))
         {
@@ -219,6 +220,7 @@ internal sealed partial class ImGuiEditorWindow
             return false;
         }
         _gpuState.SetRecoveryNotice(UiText.Format($"显卡设备丢失，正在尝试重建渲染设备（第 {attempt} 次）…"));
+        _nextDeviceRecoveryMs = Environment.TickCount64 + (1000L << attempt);
         MVoxelLog.Warn($"检测到Vulkan设备丢失，重建渲染设备（第 {attempt} 次）");
         VulkanWindowContext? context = null;
         VulkanImGuiRenderer? renderer = null;
@@ -272,6 +274,7 @@ internal sealed partial class ImGuiEditorWindow
             _thumbnailCache = null;
             _assetBrowser.Thumbnails = null;
             _gpuState.SetRecoveryNotice(UiText.Format($"渲染设备重建失败（第 {attempt} 次），正在重试…"));
+            _nextDeviceRecoveryMs = Environment.TickCount64 + (1000L << attempt);
             RefreshGpuCompatibilityFields();
             MVoxelLog.Error($"重建Vulkan渲染设备失败（第 {attempt} 次）", exception);
             if (_gpuState.DeviceRecoveryAttempts >= GpuRenderState.MaxDeviceRecoveryAttempts)

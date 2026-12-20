@@ -6,7 +6,7 @@ using Vector4 = System.Numerics.Vector4;
 namespace MVoxel.Editor;
 
 /// <summary>
-/// 独立的脚本运行器窗口：默认不打开，从「窗口 → 管理 → 脚本运行器…」进入。
+/// 独立的脚本运行器窗口：默认不打开，从「窗口 → 管理 → 脚本运行器」进入。
 /// 选择一个 .js / .lua 文件后一次性执行，不安装、不注册、不常驻，每次运行都是全新沙箱。
 /// </summary>
 internal sealed partial class ImGuiEditorWindow
@@ -71,7 +71,7 @@ return "完成"
             return;
         }
 
-        if (ImGui.Button(UiText.Get("选择脚本…"))) PickScriptFile();
+        if (ImGui.Button(UiText.Get("选择脚本"))) PickScriptFile();
         ImGui.SameLine();
         DrawScriptRecentCombo();
         ImGui.SameLine();
@@ -121,7 +121,7 @@ return "完成"
     private void DrawScriptRecentCombo()
     {
         if (!ImGui.BeginCombo("##ScriptRecent", UiText.Get("最近脚本"))) return;
-        if (_scriptRunnerRecent.Count == 0) ImGui.TextDisabled(UiText.Get("本次会话还没有运行过脚本"));
+        if (_scriptRunnerRecent.Count == 0) ImGui.TextDisabled(UiText.Get("暂无运行记录"));
         foreach (var path in _scriptRunnerRecent.ToArray())
         {
             if (ImGui.Selectable($"{Path.GetFileName(path)}##recent_{path}",
@@ -159,7 +159,7 @@ return "完成"
     {
         if (_scriptRunnerOutput.Count == 0)
         {
-            ImGui.TextDisabled(UiText.Get("输出会显示在这里。脚本可用 console.log / print 输出，用 mvoxel 读取编辑器只读快照。"));
+            ImGui.TextDisabled(UiText.Get("暂无输出"));
             return;
         }
 

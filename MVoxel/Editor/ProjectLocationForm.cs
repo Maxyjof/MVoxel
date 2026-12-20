@@ -24,11 +24,11 @@ internal sealed class ProjectLocationForm
         ImGui.SetNextItemWidth(-1F);
         ImGui.InputText("##ProjectName", ref _name, 160, ImGuiInputTextFlags.AutoSelectAll);
         ImGui.TextUnformatted(UiText.Get("保存位置"));
-        var buttonWidth = ImGui.CalcTextSize(UiText.Get("浏览…")).X + ImGui.GetStyle().FramePadding.X * 2F;
+        var buttonWidth = ImGui.CalcTextSize(UiText.Get("浏览")).X + ImGui.GetStyle().FramePadding.X * 2F;
         ImGui.SetNextItemWidth(Math.Max(80F, ImGui.GetContentRegionAvail().X - buttonWidth - ImGui.GetStyle().ItemSpacing.X));
         ImGui.InputText("##ProjectLocation", ref _location, 2048, ImGuiInputTextFlags.AutoSelectAll);
         ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("浏览…")))
+        if (ImGui.Button(UiText.Get("浏览")))
         {
             Navigate(Directory.Exists(_location) ? _location : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             ImGui.OpenPopup(UiText.Get("选择项目保存位置"));

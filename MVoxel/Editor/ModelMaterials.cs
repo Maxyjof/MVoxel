@@ -210,7 +210,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         ImGui.Separator();
         ImGui.SetNextItemWidth(StableContentWidth());
-        if (ImGui.BeginCombo("##add-material-slot", UiText.Get("添加材质槽位…")))
+        if (ImGui.BeginCombo("##add-material-slot", UiText.Get("添加材质槽位")))
         {
             DrawMaterialAssetChoices(candidate =>
             {

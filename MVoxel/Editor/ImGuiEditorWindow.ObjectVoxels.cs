@@ -403,8 +403,8 @@ internal sealed partial class ImGuiEditorWindow
         {
             ImGui.TextWrapped(UiText.Get("当前场景的内嵌体素写为 JSON 后体积较大，保存与打开会明显变慢，崩溃恢复也会占用较多磁盘。"));
             ImGui.Text(UiText.Format($"预计场景体积约 {FormatSceneBytes(_sceneSizeWarningEstimatedBytes)}（小模型逐格、大模型按压缩区块估算）"));
-            ImGui.TextWrapped(UiText.Get("建议先在模型组件中点击“剥离为独立资产…”，把大模型写成外部 .mvmodel 资产后再保存。"));
-            ImGui.TextWrapped(UiText.Get("本提示不会自动剥离，也不会阻止保存；确认后将继续保存当前场景。"));
+            ImGui.TextWrapped(UiText.Get("建议先在模型组件中点击“剥离为独立资产”，把大模型写成外部 .mvmodel 资产后再保存。"));
+            ImGui.TextWrapped(UiText.Get("继续保存将保留内嵌数据。"));
             ImGui.Separator();
             if (ImGui.Button(UiText.Get("确认并继续保存")))
             {

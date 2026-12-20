@@ -77,7 +77,7 @@ On Windows x64, extract the entire ZIP and run `MVoxel.exe`. Select **English** 
 
 ### 构建与启动
 
-双击仓库根目录的 **打包绿色版.bat**。请先保存工作，脚本会关闭本仓库正在运行的 Release 编辑器，再从当前源码发布 Windows x64 自包含版本。
+每次更新最新版时，双击仓库根目录的 **打包绿色版.bat**，同步生成可启动目录和绿色版 ZIP。请先保存工作，脚本会关闭本仓库正在运行的 Release 编辑器，再从当前源码发布 Windows x64 自包含版本。
 
 - **直接启动**：双击 `构建\最新版\MVoxel.exe`。目录固定，每次成功打包时更新。
 - **发布版本**由仓库根目录 `Directory.Build.props` 中的 `<Version>` 统一指定，采用 `主版本.次版本.修订号`。发布新版本前修改这一处即可。日常编译和重复打包不会自动递增版本。

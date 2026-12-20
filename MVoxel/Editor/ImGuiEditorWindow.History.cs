@@ -59,7 +59,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.TextWrapped(pending.Warning);
         ImGui.EndChild();
         ImGui.Spacing();
-        ImGui.TextWrapped(UiText.Get("请确认以上影响。取消不会修改数据或移动撤销/重做记录。"));
+        ImGui.TextWrapped(UiText.Get("取消将保留当前数据和历史记录。"));
         ImGui.Spacing();
         var confirm = ImGui.Button(UiText.Get("确认执行"));
         ImGui.SameLine();

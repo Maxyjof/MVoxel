@@ -263,7 +263,7 @@ internal sealed partial class ImGuiEditorWindow
             }
             else
             {
-                ImGui.TextDisabled(UiText.Get("Generators 目录还没有生成器"));
+                ImGui.TextDisabled(UiText.Get("暂无生成器"));
             }
 
             ImGui.EndCombo();

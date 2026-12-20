@@ -2336,7 +2336,15 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
     }
 
+    // 场景、渲染与导出使用相同的大型着色器。串行创建，让后续任务复用前一任务写入的缓存。
+    private static readonly object PipelineBuildGate = new();
+
     private Pipeline CreateComputePipeline()
+    {
+        lock (PipelineBuildGate) return BuildComputePipeline();
+    }
+
+    private Pipeline BuildComputePipeline()
     {
         var pipelineWatch = Stopwatch.StartNew();
         var words = VulkanShaderCompiler.Compile(SceneComputeShader, ShaderKind.ComputeShader, "MVoxel.Scene.comp");
@@ -2419,6 +2427,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     }
 
     private Pipeline CreateHardwareShadowPipeline()
+    {
+        lock (PipelineBuildGate) return BuildHardwareShadowPipeline();
+    }
+
+    private Pipeline BuildHardwareShadowPipeline()
     {
         var pipelineWatch = Stopwatch.StartNew();
         var words = VulkanShaderCompiler.Compile(HardwareSceneComputeShader,
@@ -4699,6 +4712,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return true;
         }
 
+        // 每条调用线程只保留一个私有遍历栈，避免驱动内联每处射线查询时复制局部数组。
+        // 硬件查询先完成编辑区求交，再走 Ray Query，不会与软件 BVH 同时使用栈。
+        #ifndef P_SOFT_BVH_STACK
+        #define P_SOFT_BVH_STACK 32
+        #endif
+        ivec2 stack[P_SOFT_BVH_STACK];
+        int stackNodes[64];
+
         // 编辑笔划期间加速结构停留在笔划开始时的版本，笔划改动全部落在编辑区域内，
         // 因此区域内改由当前工作集的软件 BVH 求交，区域外的几何和加速结构完全一致。
         // 这样拖动绘制时既能看到刚放下的方块，也不必每次提交都重建整份加速结构
@@ -4706,10 +4727,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             out vec3 hitNormal, out vec4 hitColor, out uint hitFlags, out uint hitSlot,
             out ivec3 hitCell, out ivec3 hitExtent, bool ignoreTranslucent, float maxDistance, bool anyHit)
         {
-            #ifndef P_SOFT_BVH_STACK
-            #define P_SOFT_BVH_STACK 32
-            #endif
-            ivec2 stack[P_SOFT_BVH_STACK];
             int stackSize = 1;
             stack[0] = ivec2(0, floatBitsToInt(0.0));
             closestDistance = maxDistance;
@@ -4846,10 +4863,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             // 32 层私有栈对全部设备生效：工作集上限 250k 体素时 BVH 深度不超过 20。
             // 私有栈越短，编译器越不容易把它落到私有内存/scratch，AMD 上尤其明显
-            #ifndef P_SOFT_BVH_STACK
-            #define P_SOFT_BVH_STACK 32
-            #endif
-            ivec2 stack[P_SOFT_BVH_STACK];
             int stackSize = 1;
             stack[0] = ivec2(0, floatBitsToInt(0.0));
             closestDistance = maxDistance;
@@ -5094,10 +5107,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 避免每条阴影射线都把法线、颜色、槽位、格子等结果压进寄存器/私有内存
         bool TraceAnyHitOccluder(vec3 rayOrigin, vec3 rayDirection, float maxDistance)
         {
-            #ifndef P_SOFT_BVH_STACK
-            #define P_SOFT_BVH_STACK 32
-            #endif
-            ivec2 stack[P_SOFT_BVH_STACK];
             int stackSize = 1;
             stack[0] = ivec2(0, floatBitsToInt(0.0));
             float closestDistance = maxDistance;
@@ -5460,7 +5469,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             int nodeCount = int(values[95]);
             if (nodeCount <= 0 || voxelCount <= 0) return vec4(0.0);
             vec3 regionOrigin = vec3(values[16], values[17], values[18]);
-            int stackNodes[64];
             int stackSize = 1;
             stackNodes[0] = 0;
             int visits = 0;
@@ -6588,6 +6596,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     : SrgbToLinear(clamp(hitColor.rgb, vec3(0.0), vec3(1.0)));
                 if (!waterHit && values[P_SURFACE_DEPOSIT_COUNT] > 0.0)
                     ApplySurfaceDeposits(hitPoint, hitNormal, hitLinearColor, material, groundHit);
+                // 仅光追导引图使用：每个 FP32 通道精确保存 11 位法线和 8 位感知底色。
+                if (pathMode && bounce == 0)
+                    primaryNormal = round((primaryNormal + 1.0) * 1024.0) * 256.0
+                        + round(sqrt(clamp(hitLinearColor, 0.0, 1.0)) * 255.0);
                 // 描边开启时若还带描边蒙版，只有被蒙版标记的体素（当前编辑模型）画棱线；
                 // 其余体素退回普通场景预览着色，避免整场景铺满网格线
                 bool outlineSelected = values[57] > 0.5 &&
@@ -7108,7 +7120,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 降噪的 5x5 邻域会与同工作组内相邻像素大量重叠，整组协作预取一次即可：
         // 8x8 工作组需要 12x12 的环形边界，每像素从 50 次 imageLoad 降到约 2.3 次
         const int DenoiseTileSize = 12;
-        shared vec3 denoiseColorTile[DenoiseTileSize * DenoiseTileSize];
+        shared vec4 denoiseColorTile[DenoiseTileSize * DenoiseTileSize];
+        shared vec3 denoiseAlbedoTile[DenoiseTileSize * DenoiseTileSize];
         shared vec4 denoiseGuideTile[DenoiseTileSize * DenoiseTileSize];
 
         // 只有会执行降噪的收尾通道才预取：采样通道里不能出现 barrier，
@@ -7135,8 +7148,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             {
                 ivec2 offset = groupOrigin + ivec2(index % DenoiseTileSize, index / DenoiseTileSize);
                 ivec2 clampedPixel = clamp(offset, ivec2(0), ivec2(width - 1, height - 1));
-                denoiseColorTile[index] = imageLoad(accumulationImage, clampedPixel).rgb;
-                denoiseGuideTile[index] = imageLoad(guideImage, clampedPixel);
+                denoiseColorTile[index] = imageLoad(accumulationImage, clampedPixel);
+                vec4 guide = imageLoad(guideImage, clampedPixel);
+                if (values[P_MODE_PATH] > 0.5)
+                {
+                    denoiseAlbedoTile[index] = mod(guide.xyz, 256.0) / 255.0;
+                    guide.xyz = floor(guide.xyz / 256.0) / 1024.0 - 1.0;
+                }
+                denoiseGuideTile[index] = guide;
             }
             barrier();
         }
@@ -7150,7 +7169,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             // 抗锯齿残差与色带；强度过大反而会抹平体素棱线
             if (values[P_MODE_PATH] < 0.5) strength *= 0.55;
             ivec2 local = ivec2(gl_LocalInvocationID.xy) + ivec2(2, 2);
-            vec3 center = denoiseColorTile[local.y * DenoiseTileSize + local.x];
+            int ci = local.y * DenoiseTileSize + local.x;
+            vec3 center = denoiseColorTile[ci].rgb;
+            bool path = values[P_MODE_PATH] > 0.5;
+            float noise = denoiseColorTile[ci].a;
             vec3 filtered = vec3(0.0);
             float weightSum = 0.0;
             float centerLuma = dot(center, vec3(0.2126, 0.7152, 0.0722));
@@ -7160,12 +7182,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 for (int ox = -2; ox <= 2; ox++)
                 {
                     int tileIndex = (local.y + oy) * DenoiseTileSize + (local.x + ox);
-                    vec3 neighbor = denoiseColorTile[tileIndex];
+                    vec3 neighbor = denoiseColorTile[tileIndex].rgb;
                     float spatial = exp(-float(ox * ox + oy * oy) / 3.5);
                     float neighborLuma = dot(neighbor, vec3(0.2126, 0.7152, 0.0722));
                     float edge = exp(-abs(neighborLuma - centerLuma) * 10.0);
                     vec4 neighborGuide = denoiseGuideTile[tileIndex];
                     if ((centerGuide.w > 0.0) != (neighborGuide.w > 0.0)) continue;
+                    if (path)
+                    {
+                        vec3 delta = denoiseAlbedoTile[ci] - denoiseAlbedoTile[tileIndex];
+                        float other = denoiseColorTile[tileIndex].a;
+                        float sigma = sqrt(noise * noise + other * other);
+                        float scale = 0.002 + 0.03 * min(centerLuma, neighborLuma) + 2.0 * sigma;
+                        float diff = (neighborLuma - centerLuma) / scale;
+                        edge = exp(-0.5 * diff * diff - 100.0 * dot(delta, delta));
+                        // 异常高方差样本可向稳定邻居取色，但不向平滑表面扩散。
+                        edge *= min(1.0, (noise + 0.01 + centerLuma * 0.1) /
+                            (other + 0.01 + neighborLuma * 0.1));
+                    }
                     if (centerGuide.w > 0.0)
                     {
                         edge *= pow(max(dot(centerGuide.xyz, neighborGuide.xyz), 0.0), 16.0);
@@ -7177,7 +7211,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 }
             }
             vec3 color = weightSum > 0.0 ? filtered / weightSum : center;
-            return mix(center, color, strength);
+            return mix(center, color, path ? 1.0 - pow(1.0 - strength, 3.0) : strength);
         }
 
         // 使用独立的 HDR 累积图作为只读输入，避免在同一个派发中读写输出图造成竞争。
@@ -7407,6 +7441,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             vec3 up = vec3(values[12], values[13], values[14]);
             vec3 sampleColor = vec3(0.0);
             bool primarySurfaceHit = false;
+            const vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+            float batchM2 = 0.0;
             bool selectedPixel = false;
             float primarySurfaceDistance = 3.402823e+38;
             vec4 guide = vec4(0.0);
@@ -7481,6 +7517,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     tracedColor = mix(Sky(direction), tracedColor, smoothstep(0.0, values[39], sampleSurfaceDistance));
                 // 雾已在 TracePath 的每个弹射段按参与介质处理（实时通道由
                 // RealtimeShade 处理），这里不再对主射线做画面近似叠色，避免重复计雾。
+                if (pathMode && sampleIndex > 0)
+                {
+                    float d = dot(tracedColor - sampleColor / float(sampleIndex), lumaWeights);
+                    batchM2 += d * d * float(sampleIndex) / float(sampleIndex + 1);
+                }
                 sampleColor += tracedColor;
                 if (sampleIndex == 0) selectedPixel = sampleSelected;
                 if (sampleIndex == 0 && sampleSurfaceHit)
@@ -7502,7 +7543,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 color = totalSamples > 0.0
                     ? (previous.rgb * float(accumulatedSamples) + sampleColor * float(samples)) / totalSamples
                     : sampleColor;
-                imageStore(accumulationImage, pixel, vec4(color, 1.0));
+                // 合并批内与批间方差。复用 HDR 的 alpha 存均值标准误，RGB 仍为未滤波辐射度。
+                float n = float(accumulatedSamples);
+                float delta = dot(sampleColor - previous.rgb, lumaWeights);
+                float m2 = previous.a * previous.a * n * max(n - 1.0, 0.0) + batchM2
+                    + delta * delta * n * float(samples) / totalSamples;
+                float error = totalSamples > 1.0 ? sqrt(m2 / (totalSamples * (totalSamples - 1.0)))
+                    : 0.5 * dot(color, lumaWeights) + 0.02;
+                imageStore(accumulationImage, pixel, vec4(color, min(error, 65504.0)));
                 // 采样阶段只写累积图与导引图：显示图由每轮结束后的显示通道统一写。
                 // 跨帧分块时一轮会分几帧提交，若这里顺手写显示图，
                 // 已处理横条会和上一轮残留的横条混在同一张图上，收敛过程中出现横向色带

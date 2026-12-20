@@ -56,7 +56,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.Text(UiText.Get("动画组件引用："));
         ImGui.SameLine();
         ImGui.TextDisabled(string.IsNullOrWhiteSpace(animation.ClipAsset) ? UiText.Get("未保存动画片段") : animation.ClipAsset);
-        if (ImGui.Button(UiText.Get("另存为动画片段…"))) SaveAnimationClipAs(linked, animation);
+        if (ImGui.Button(UiText.Get("另存为动画片段"))) SaveAnimationClipAs(linked, animation);
         var frame = animation.CurrentFrame;
         if (ImGui.DragInt(UiText.Get("当前帧"), ref frame, 1F, 0, 100000)) animation.CurrentFrame = frame;
         var recording = animation.Recording;

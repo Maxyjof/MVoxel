@@ -49,7 +49,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.SetTooltip(UiText.Get("自由比例铺满视图，选定比例后视图按该比例留黑边"));
 
         ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("管理…##RenderFramePresets"))) _showFramePresetManager = true;
+        if (ImGui.Button(UiText.Get("管理##RenderFramePresets"))) _showFramePresetManager = true;
 
         if (_showFramePresetManager) DrawFramePresetManager(settings);
     }
@@ -180,7 +180,7 @@ internal sealed partial class ImGuiEditorWindow
                 settings.ExportDialogResolutionId = preset.Id;
             }
 
-            if (ImGui.Selectable(UiText.Get("自定义…"), settings.ExportDialogCustomSize))
+            if (ImGui.Selectable(UiText.Get("自定义"), settings.ExportDialogCustomSize))
             {
                 settings.ExportDialogCustomSize = true;
                 // 从当前推算值起步，避免一上来就是占位数字
@@ -303,8 +303,6 @@ internal sealed partial class ImGuiEditorWindow
     {
         ImGui.PushID(isAspect ? "AspectPresets" : "ResolutionPresets");
         ImGui.TextUnformatted(UiText.Format($"{title}预设"));
-        ImGui.SameLine();
-        ImGui.TextDisabled(isAspect ? UiText.Get("自由比例是内置项，删不掉") : UiText.Get("跟随视图是内置项，删不掉"));
 
         var removeIndex = -1;
         var moveFrom = -1;

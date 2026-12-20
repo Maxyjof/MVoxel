@@ -1223,7 +1223,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_sceneDocument is not { } document)
         {
-            ImGui.TextDisabled(UiText.Get("打开项目后即可管理当前场景的图层。"));
+            ImGui.TextDisabled(UiText.Get("未打开项目"));
             return;
         }
 
@@ -1357,14 +1357,14 @@ internal sealed partial class ImGuiEditorWindow
         DrawSettingsPageHeader(UiText.Get("调色盘"), UiText.Get("管理项目内的多个调色盘，并指定建模笔刷当前使用的调色盘"));
         if (_project is null)
         {
-            ImGui.TextDisabled(UiText.Get("打开项目后即可管理项目调色盘。"));
+            ImGui.TextDisabled(UiText.Get("未打开项目"));
             return;
         }
 
         var paths = EditorPalettes.EnumerateProjectPalettePaths(_project);
         if (paths.Count == 0)
         {
-            ImGui.TextDisabled(UiText.Get("项目中还没有调色盘资产。"));
+            ImGui.TextDisabled(UiText.Get("暂无调色盘资产"));
             ImGui.InputText(UiText.Get("新调色盘名称"), ref _newProjectPaletteName, 96, ImGuiInputTextFlags.AutoSelectAll);
             if (UiScale.Button(UiText.Get("创建默认调色盘"), 170F, 30F))
                 CreateProjectPaletteAsset(VoxelPalette.Build());

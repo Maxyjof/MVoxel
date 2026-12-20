@@ -81,7 +81,17 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         (_physicalDevice, _queueFamilyIndex) = SelectPhysicalDevice();
         _rayTracingCapabilities = VulkanHardwareRayTracing.Query(_api, _physicalDevice);
         MVoxelLog.Info(_rayTracingCapabilities.Diagnostic);
-        _device = CreateDevice(_physicalDevice, _queueFamilyIndex);
+        try
+        {
+            _device = CreateDevice(_physicalDevice, _queueFamilyIndex);
+        }
+        catch
+        {
+            _surfaceApi.DestroySurface(_instance, _surface, null);
+            _api.DestroyInstance(_instance, null);
+            _api.Dispose();
+            throw;
+        }
         _api.GetDeviceQueue(_device, _queueFamilyIndex, 0, out _queue);
         (_supportsTimestamps, _timestampValidBits, _timestampPeriodNanoseconds) = QueryTimestampCapabilities();
         CreatePipelineCache();

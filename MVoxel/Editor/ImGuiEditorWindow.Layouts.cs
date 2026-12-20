@@ -177,7 +177,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.Separator();
-        if (ImGui.MenuItem(UiText.Get("保存当前布局为…")))
+        if (ImGui.MenuItem(UiText.Get("保存当前布局为")))
         {
             _layoutNameInput = UiText.Format($"自定义布局 {layouts.Count + 1}");
             _layoutNameDialogOpen = true;
@@ -194,8 +194,8 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
 
-        if (ImGui.MenuItem(UiText.Get("导入布局…"))) ImportLayout();
-        if (ImGui.MenuItem(UiText.Get("导出当前布局…"))) ExportLayout();
+        if (ImGui.MenuItem(UiText.Get("导入布局"))) ImportLayout();
+        if (ImGui.MenuItem(UiText.Get("导出当前布局"))) ExportLayout();
         if (ImGui.MenuItem(UiText.Get("重置当前布局"))) ResetCurrentLayout();
         ImGui.Separator();
         if (ImGui.MenuItem(_editPanelLayout ? UiText.Get("完成面板布局编辑") : UiText.Get("编辑面板布局")))

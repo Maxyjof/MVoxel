@@ -573,7 +573,7 @@ internal sealed partial class ImGuiEditorWindow
         else
         {
             ImGui.SeparatorText(UiText.Get("帧记录"));
-            ImGui.TextDisabled(UiText.Get("打开项目并保持本窗口可见即开始采样；暂停只停止记录，不会清空已有帧。"));
+            ImGui.TextDisabled(UiText.Get("窗口可见时采样，暂停保留记录。"));
         }
 
         ImGui.SeparatorText(UiText.Get("进程内存与垃圾回收"));

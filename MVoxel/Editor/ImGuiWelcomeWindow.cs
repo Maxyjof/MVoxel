@@ -216,7 +216,7 @@ internal sealed class ImGuiWelcomeContent
         {
             ImGui.Dummy(new Vector2(0F, UiScale.Px(18F)));
             ImGui.SetCursorPosX(18F);
-            ImGui.TextWrapped(UiText.Get("还没有最近项目。点击上方“新建项目”，开始你的第一个作品。"));
+            ImGui.TextWrapped(UiText.Get("暂无最近项目"));
         }
         else
         {

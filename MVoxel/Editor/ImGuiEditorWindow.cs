@@ -510,6 +510,11 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             //设备丢失后先重建 Vulkan 设备，否则整个窗口会因为无法呈现而冻结
             AdvanceGpuRetryState();
             RecoverVulkanDeviceIfNeeded();
+            if (_gpuState.DeviceRecovering && (_vulkan is null || _vulkan.IsDeviceLost))
+            {
+                Thread.Sleep(16);
+                return;
+            }
             ImGui.SetCurrentContext(_imguiContext);
             // 布局 ini 必须在上一帧 Render 之后、下一帧 NewFrame 之前加载
             ApplyPendingDockLayout();
@@ -1543,14 +1548,14 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (ImGui.MenuItem(UiText.Get("新建项目"), _editorSettings.ActiveScheme().Bindings.GetValueOrDefault("project.new"))) ShowProjectPathDialog(create: true);
             if (ImGui.MenuItem(UiText.Get("打开项目"), _editorSettings.ActiveScheme().Bindings.GetValueOrDefault("project.open"))) ShowProjectPathDialog(create: false);
             if (ImGui.MenuItem(UiText.Get("保存项目"), _editorSettings.ActiveScheme().Bindings.GetValueOrDefault("project.save"), false, _project is not null)) SaveProject();
-            if (ImGui.MenuItem(UiText.Get("另存项目为…"), null, false, _project is not null)) ShowSaveAsDialog();
+            if (ImGui.MenuItem(UiText.Get("另存项目为"), null, false, _project is not null)) ShowSaveAsDialog();
             ImGui.Separator();
             if (ImGui.BeginMenu(UiText.Get("导入"), _project is not null))
             {
-                if (ImGui.MenuItem(UiText.Get("MVoxel 原生体素数据…"))) ImportVoxAsWorld(native: true);
-                if (ImGui.MenuItem(UiText.Get("兼容体素格式（.vox / .qb / .schem）…"))) ImportVoxAsWorld();
-                if (ImGui.MenuItem(UiText.Get("网格模型（obj / stl / glb / gltf）…"))) ShowMeshImportDialog();
-                if (ImGui.MenuItem(UiText.Get("Minecraft 存档…"))) ShowMinecraftImportDialog();
+                if (ImGui.MenuItem(UiText.Get("MVoxel 原生体素数据"))) ImportVoxAsWorld(native: true);
+                if (ImGui.MenuItem(UiText.Get("兼容体素格式（.vox / .qb / .schem）"))) ImportVoxAsWorld();
+                if (ImGui.MenuItem(UiText.Get("网格模型（obj / stl / glb / gltf）"))) ShowMeshImportDialog();
+                if (ImGui.MenuItem(UiText.Get("Minecraft 存档"))) ShowMinecraftImportDialog();
                 ImGui.EndMenu();
             }
             if (ImGui.BeginMenu(UiText.Get("导出"), _project is not null))
@@ -1662,18 +1667,18 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (ImGui.MenuItem(UiText.Get("擦除"), null, _activeTool == EditorTool.Erase, _voxelEditTargetId is not null)) _activeTool = EditorTool.Erase;
             if (ImGui.MenuItem(UiText.Get("换色"), null, _activeTool == EditorTool.Recolor, _voxelEditTargetId is not null)) _activeTool = EditorTool.Recolor;
             ImGui.Separator();
-            if (ImGui.MenuItem(UiText.Get("阵列填充…"), enabled: _project is not null)) _showArrayWindow = true;
+            if (ImGui.MenuItem(UiText.Get("阵列填充"), enabled: _project is not null)) _showArrayWindow = true;
             if (ImGui.MenuItem(UiText.Get("验证当前场景"), enabled: _project is not null)) ValidateCurrentScene();
             ImGui.EndMenu();
         }
 
         if (ImGui.BeginMenu(UiText.Get("插件")))
         {
-            if (ImGui.MenuItem(UiText.Get("插件管理…"))) OpenPluginManagerWindow();
-            if (ImGui.MenuItem(UiText.Get("脚本运行器…"))) OpenScriptRunnerWindow();
+            if (ImGui.MenuItem(UiText.Get("插件管理"))) OpenPluginManagerWindow();
+            if (ImGui.MenuItem(UiText.Get("脚本运行器"))) OpenScriptRunnerWindow();
             ImGui.Separator();
-            if (ImGui.MenuItem(UiText.Get("安装插件包…"))) _pendingActions.Enqueue(InstallPluginPackageFromMenu);
-            if (ImGui.MenuItem(UiText.Get("打包插件目录…"))) _pendingActions.Enqueue(PackPluginFromMenu);
+            if (ImGui.MenuItem(UiText.Get("安装插件包"))) _pendingActions.Enqueue(InstallPluginPackageFromMenu);
+            if (ImGui.MenuItem(UiText.Get("打包插件目录"))) _pendingActions.Enqueue(PackPluginFromMenu);
             var diagnostics = _project is null ? Array.Empty<ProjectPluginDiagnostic>() : PluginManager.Diagnose(_project);
             if (_project is { } pluginProject && ImGui.BeginMenu(UiText.Get("管理项目插件")))
             {
@@ -1927,7 +1932,7 @@ DockId=0x6A3C3007,0
         ImGui.Separator();
         if (_project is null)
         {
-            ImGui.TextWrapped(UiText.Get("打开或创建项目后，场景层级会显示在这里。"));
+            ImGui.TextWrapped(UiText.Get("未打开项目"));
         }
         else
         {
@@ -4267,7 +4272,7 @@ DockId=0x6A3C3007,0
     private void DrawRenderViewOverlay(Vector2 origin, Vector2 size, ImDrawListPtr drawList, bool gpuRendered)
     {
         var activeRenderSettings = ResolveRenderSettings(GetActiveRenderCameraObject());
-        var buttonWidth = Math.Max(80F, Math.Max(ImGui.CalcTextSize(UiText.Get("导出…")).X, ImGui.CalcTextSize(UiText.Get("信息")).X) + ImGui.GetFontSize() * 2.6F);
+        var buttonWidth = Math.Max(80F, Math.Max(ImGui.CalcTextSize(UiText.Get("导出")).X, ImGui.CalcTextSize(UiText.Get("信息")).X) + ImGui.GetFontSize() * 2.6F);
         var buttonHeight = ImGui.GetFrameHeight();
         var spacing = ImGui.GetStyle().ItemSpacing.X;
 
@@ -4278,7 +4283,7 @@ DockId=0x6A3C3007,0
         // 导出可用性由独立导出管线与设备状态判定，不依赖渲染预览是否可绘制
         var exportGate = EvaluateExportGate(CurrentExportSettings());
         ImGui.BeginDisabled(!exportGate.CanQueue);
-        if (SceneToolbarButton(UiText.Get("导出…##RenderExport"), false, buttonWidth, buttonHeight)) _showExportDialog = true;
+        if (SceneToolbarButton(UiText.Get("导出##RenderExport"), false, buttonWidth, buttonHeight)) _showExportDialog = true;
         ImGui.EndDisabled();
         if (!exportGate.CanQueue && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(exportGate.Reason);
@@ -5667,13 +5672,13 @@ DockId=0x6A3C3007,0
             BeginInspectorField(UiText.Get("镜像"), UiText.Get("勾选后绕模型局部轴、以包围盒中心翻转体素；操作可撤销，编辑共享资产时保留原始资产。请先将模型缩放恢复为 1。"));
             DrawModelMirrorChecks(selectedObject, component);
             data = SceneComponentTypes.ReadVoxelModel(component);
-            BeginInspectorField(UiText.Get("体素数据"), UiText.Get("一个组件对应一份体素数据。可从资产窗口拖入模型，或选择资产；编辑引用实例会转为内嵌数据，保留共享源文件。点击“剥离为独立资产…”可把内嵌数据写成外部文件。"));
+            BeginInspectorField(UiText.Get("体素数据"), UiText.Get("一个组件对应一份体素数据。可从资产窗口拖入模型，或选择资产；编辑引用实例会转为内嵌数据，保留共享源文件。点击“剥离为独立资产”可把内嵌数据写成外部文件。"));
             var hasEmbeddedData = string.IsNullOrWhiteSpace(data.Model) &&
                 (EmbeddedVoxelData.HasData(component) || _objectVoxels.GetOrCreate(selectedObject.Id).OccupiedVoxelCount > 0);
             var changed = DrawVoxelModelReference(data.Model, hasEmbeddedData, out var model);
             if (hasEmbeddedData && string.IsNullOrWhiteSpace(data.Model))
             {
-                if (ImGui.Button(UiText.Get("剥离为独立资产…"), new Vector2(-1F, 0F)))
+                if (ImGui.Button(UiText.Get("剥离为独立资产"), new Vector2(-1F, 0F)))
                     StripEmbeddedVoxelData(selectedObject, component);
             }
             if (hasEmbeddedData && string.IsNullOrWhiteSpace(data.Model) && ImGui.BeginPopupContextItem("##VoxelAnimationKeyMenu"))
@@ -6247,7 +6252,7 @@ DockId=0x6A3C3007,0
         if (ImGui.Button(UiText.Get("打开完整设置"), new Vector2(halfButton, 32F)))
             OpenSettings(1, 1, "project.visual.render");
         ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("环境配置…"), new Vector2(halfButton, 32F)))
+        if (ImGui.Button(UiText.Get("环境配置"), new Vector2(halfButton, 32F)))
             OpenEnvironmentWindow();
 
         DrawSettingsSectionHeader(UiText.Get("场景视图辅助显示"));

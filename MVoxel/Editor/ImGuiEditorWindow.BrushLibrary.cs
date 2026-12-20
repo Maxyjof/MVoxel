@@ -118,7 +118,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         ImGui.Separator();
         if (list.Brushes.Count == 0)
-            ImGui.TextWrapped(UiText.Get("保存颜色、材质、发光和笔刷形状，下次一键使用。"));
+            ImGui.TextWrapped(UiText.Get("暂无笔刷"));
         for (int i = 0; i < list.Brushes.Count; i++)
         {
             var b = list.Brushes[i];

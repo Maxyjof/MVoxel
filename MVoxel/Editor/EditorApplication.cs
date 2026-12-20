@@ -12,6 +12,14 @@ public static class EditorApplication
     /// <param name="args">命令行参数，透传给主窗口</param>
     public static void Run(string[] args)
     {
+        // 部分 Windows 环境无法初始化 DirectInput 手柄，仍可正常使用键鼠。
+        OpenTK.Windowing.Desktop.GLFWProvider.SetErrorCallback((code, message) =>
+        {
+            if (message == "Win32: Failed to create interface")
+                Core.MVoxelLog.Info(message);
+            else
+                throw new OpenTK.Windowing.GraphicsLibraryFramework.GLFWException(message, code);
+        });
         using (var editor = ImGuiEditorWindow.Create(args))
         {
             editor.Run();

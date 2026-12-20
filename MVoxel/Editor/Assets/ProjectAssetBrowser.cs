@@ -339,13 +339,13 @@ internal sealed class ProjectAssetBrowser
                 }
 
                 if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
-                    ImGui.MenuItem(UiText.Get("导出为 .vox…")))
+                    ImGui.MenuItem(UiText.Get("导出为 .vox")))
                 {
                     exportVoxRequest?.Invoke(entry.RelativePath);
                 }
 
                 if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
-                    ImGui.MenuItem(UiText.Get("导出为 .qb…")))
+                    ImGui.MenuItem(UiText.Get("导出为 .qb")))
                 {
                     exportQubicleRequest?.Invoke(entry.RelativePath);
                 }
@@ -379,7 +379,7 @@ internal sealed class ProjectAssetBrowser
                             BeginRenameCreatedAsset(result.RelativePath);
                         }
                     }
-                    if (ImGui.MenuItem(UiText.Get("移动到文件夹…")))
+                    if (ImGui.MenuItem(UiText.Get("移动到文件夹")))
                     {
                         _movePath = entry.RelativePath;
                         _moveTargetFolder = Path.GetDirectoryName(entry.RelativePath)?.Replace('\\', '/') ?? string.Empty;

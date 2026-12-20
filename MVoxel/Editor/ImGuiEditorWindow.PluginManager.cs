@@ -7,7 +7,7 @@ using Vector4 = System.Numerics.Vector4;
 namespace MVoxel.Editor;
 
 /// <summary>
-/// 独立的插件管理窗口：默认不打开，从「窗口 → 管理 → 插件管理…」进入。
+/// 独立的插件管理窗口：默认不打开，从「窗口 → 管理 → 插件管理」进入。
 /// 集中完成安装、启用/停用、重载、查看清单与文档、打包分发、删除等操作。
 /// </summary>
 internal sealed partial class ImGuiEditorWindow
@@ -130,13 +130,13 @@ export function runCommand(id, payload) {
     {
         if (ImGui.Button(UiText.Get("刷新"))) RefreshPluginManager();
         ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("安装插件包…"))) _pendingActions.Enqueue(() => InstallPluginForManager(packageFile: true));
+        if (ImGui.Button(UiText.Get("安装插件包"))) _pendingActions.Enqueue(() => InstallPluginForManager(packageFile: true));
         ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("安装插件目录…"))) _pendingActions.Enqueue(() => InstallPluginForManager(packageFile: false));
+        if (ImGui.Button(UiText.Get("安装插件目录"))) _pendingActions.Enqueue(() => InstallPluginForManager(packageFile: false));
         ImGui.SameLine();
         if (ImGui.Button(UiText.Get("重载全部"))) _pendingActions.Enqueue(ReloadPluginsForManager);
         ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("创建插件模板…"))) _pendingActions.Enqueue(CreatePluginTemplateForManager);
+        if (ImGui.Button(UiText.Get("创建插件模板"))) _pendingActions.Enqueue(CreatePluginTemplateForManager);
 
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 16F);
         ImGui.InputTextWithHint("##PluginManagerFilter", UiText.Get("搜索名称或 ID"), ref _pluginManagerFilter, 128);
@@ -246,7 +246,7 @@ export function runCommand(id, payload) {
             ReportPluginManager(UiText.Get("已复制插件目录路径"));
         }
         ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("打包分发…"))) _pendingActions.Enqueue(() => PackPluginForManager(package));
+        if (ImGui.Button(UiText.Get("打包分发"))) _pendingActions.Enqueue(() => PackPluginForManager(package));
         ImGui.SameLine();
         var builtin = string.Equals(package.Source, "builtin", StringComparison.Ordinal);
         ImGui.BeginDisabled(builtin);
@@ -364,7 +364,7 @@ export function runCommand(id, payload) {
             File.WriteAllText(entry, PluginTemplateEntry);
             var readme = Path.Combine(folder, "README.md");
             File.WriteAllText(readme,
-                UiText.Get("# 我的插件\n\n由 MVoxel 插件模板生成。安装前请先把 package.json 的 id 改成唯一值，然后用插件管理窗口的「安装插件目录…」安装，再在项目中启用。\n"));
+                UiText.Get("# 我的插件\n\n由 MVoxel 插件模板生成。安装前请先把 package.json 的 id 改成唯一值，然后用插件管理窗口的「安装插件目录」安装，再在项目中启用。\n"));
             ReportPluginManager(UiText.Format($"已创建插件模板：{folder}；安装后可在当前项目启用"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
