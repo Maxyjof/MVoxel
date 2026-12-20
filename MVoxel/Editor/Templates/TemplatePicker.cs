@@ -11,9 +11,7 @@ internal sealed class TemplatePicker
     private static readonly Dictionary<ProjectTemplateId, string> Index = ProjectTemplateCatalog.All
         .ToDictionary(item => item.Id, item => string.Join("\n",
             item.Id.ToString(), UiText.Get(ProjectTemplateCatalog.CategoryFor(item.Id)),
-            UiText.Get(item.Name), UiText.Get(item.Focus), UiText.Get(item.Description),
-            UiText.Get(item.LearningGoal), TemplateLearningPreview.FollowUp(item.Id),
-            string.Join("\n", TemplateLearningPreview.Steps(item.Id))));
+            UiText.Get(item.Name), UiText.Get(item.Focus), UiText.Get(item.Description)));
 
     private string _query = string.Empty;
     private bool _reveal;
@@ -37,7 +35,7 @@ internal sealed class TemplatePicker
         var clear = UiText.Get("清空搜索");
         var clearWidth = ImGui.CalcTextSize(clear).X + 2 * ImGui.GetStyle().FramePadding.X;
         ImGui.SetNextItemWidth(Math.Max(font * 4, available - clearWidth - gap.X));
-        var changed = ImGui.InputTextWithHint("##TemplateSearch", UiText.Get("搜索模板、功能或练习…"), ref _query, 128);
+        var changed = ImGui.InputTextWithHint("##TemplateSearch", UiText.Get("搜索模板或功能…"), ref _query, 128);
         ImGui.SameLine();
         ImGui.BeginDisabled(_query.Length == 0);
         if (ImGui.Button(clear)) Reset();
@@ -74,7 +72,7 @@ internal sealed class TemplatePicker
         var item = ProjectTemplateCatalog.Get(selected);
         ImGui.TextWrapped($"{UiText.Get("项目模板")}  ·  {UiText.Get(item.Name)}  ·  {UiText.Get(item.Scale)}");
         ImGui.TextWrapped(UiText.Get(item.Focus));
-        TemplateLearningPreview.Draw(selected);
+        TemplatePreview.Draw(selected);
         ImGui.Separator();
         ImGui.TextWrapped(UiText.Get(item.Description));
         ImGui.EndChild();

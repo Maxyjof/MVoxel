@@ -4921,7 +4921,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             vec3 regionOrigin = vec3(values[16], values[17], values[18]);
             #ifdef P_HW_RT
             // 从根包围盒外进入时，候选三角形可以安全筛出受射线影响的体素；
-            // 起点在内部/贴边、介质连续性查询仍走软件 BVH 的精确边界逻辑。
+            // 室内路径也可查询三角形，贴面、介质连续性、编辑和拖动仍走原边界逻辑。
             // 加速结构落后于当前工作集时（编辑笔划进行中）主射线并不整帧退回软件 BVH，
             // 而是先把笔划改动的编辑区域交给当前工作集的软件 BVH，区域外继续用加速结构
             // 区域回退与整帧硬件路径的边界精度略有差异，两种结果不混进同一次累积
@@ -4941,7 +4941,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     outside = any(lessThan(rayOrigin, rootMin - vec3(0.001))) ||
                               any(greaterThan(rayOrigin, rootMax + vec3(0.001)));
                 }
-                if (outside && maxDistance > 0.0)
+                // 静态体素盒的面都在整数网格上。远离网格面时，盒内起点可命中
+                // 出口三角形，候选仍用 IntersectBox 计算距离和法线。
+                vec3 gridOffset = abs(rayOrigin - round(rayOrigin));
+                bool interiorRay = values[86] > 0.5 && !dragInstance &&
+                    values[P_EDIT_REGION_ACTIVE] < 0.5 &&
+                    all(greaterThan(gridOffset, vec3(0.0001)));
+                if ((outside || interiorRay) && maxDistance > 0.0)
                 {
                     bool editRegion = values[P_EDIT_REGION_ACTIVE] > 0.5;
                     vec3 editMin = vec3(values[P_EDIT_REGION_MIN_X], values[P_EDIT_REGION_MIN_Y], values[P_EDIT_REGION_MIN_Z]);
@@ -5468,7 +5474,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 if (!TraceClosest(cursor, rayDirection, distance, normal, color, flags, slot, cell, extent, false))
                     return tint;
                 if (distance > maxDistance) return tint;
-                if ((flags & 1u) == 0u) return vec3(0.0);
+                // 不透明遮挡已由太阳圆盘采样计算。中心射线只累积玻璃透射色，
+                // 否则中心被挡时会把整个半影再次乘成黑色。
+                if ((flags & 1u) == 0u) return tint;
                 MaterialSlotData mat = materialSlots[int(slot)];
                 vec3 absorbColor = mat.absorption.w > 0.5
                     ? SrgbToLinear(clamp(mat.absorption.rgb, vec3(0.0), vec3(1.0)))

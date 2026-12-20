@@ -136,8 +136,7 @@ public sealed record ProjectTemplateDefinition(
     string Name,
     string Description,
     string Focus,
-    string Scale,
-    string LearningGoal);
+    string Scale);
 
 /// <summary>
 /// 内置项目模板目录和资源生成器
@@ -148,42 +147,42 @@ public static class ProjectTemplateCatalog
     /// 模板的原始登记顺序，只在规模分组相同时决定先后
     /// </summary>
     private static readonly ProjectTemplateDefinition[] Definitions =    [
-        new(ProjectTemplateId.Empty, "空", "创建没有场景对象的空项目。", "从零开始", "起步", "自行创建场景对象"),
-        new(ProjectTemplateId.SnowInn, "雪松旅店", "蓝调暮色下的山间旅店。", "灯光 · 雪景 · 景深", "中型", "调整暖窗、林间雾和焦平面"),
-        new(ProjectTemplateId.SunlitBath, "晨光浴室", "百叶窗、洗手盆、镜前灯与圆镜。", "镜面 · 水 · 体积光", "中型", "改变太阳角度，观察窗影、倒影和水流"),
-        new(ProjectTemplateId.EspressoBar, "复古咖啡吧", "双头咖啡机、手摇磨豆机与陶瓷杯。", "金属 · 陶瓷 · 景深", "中型", "改变焦平面，比较杯沿与后排咖啡罐"),
-        new(ProjectTemplateId.TidalPoint, "海岸灯塔", "岩石海岸、灯塔、守塔人小屋与浪花。", "海岸 · 暮光 · 远雾", "中型", "调节雾起点，分离海崖与远礁"),
-        new(ProjectTemplateId.DefaultRoom, "默认模板", "在有家具的房间里练习选择、绘制和父子层级。", "室内 · 材质 · 家具", "起步", "选择并编辑独立物件"),
-        new(ProjectTemplateId.CornellBox, "康奈尔盒光照", "红绿墙、顶灯、漫反射方块与镜面球构成经典间接光实验。", "间接光 · 颜色溢出 · 软阴影", "小型", "观察彩色墙面对中性物体的间接照明"),
-        new(ProjectTemplateId.SphereOptics, "玻璃球与棋盘", "玻璃球、金属球和棋盘背景展示透射、折射与反射。", "玻璃 · 金属 · 反射 · 折射", "小型", "比较玻璃球与金属球的光线响应"),
-        new(ProjectTemplateId.GlassStudy, "玻璃透射对照", "在棋盘背景前比较透明玻璃、有色玻璃和毛玻璃。", "透射 · 折射 · 毛玻璃", "小型", "观察不同玻璃对背景的影响"),
-        new(ProjectTemplateId.GlassShowcase, "玻璃与镜面综合展台", "同一展厅并排展示 15 种玻璃与镜面案例：薄板、毛玻璃、厚玻璃砖、透镜球、玻璃柱、完美镜面、拉丝金属、半透明、发光玻璃、双层玻璃、棱镜阶梯与四色吸收玻璃。", "玻璃 · 镜面 · 折射 · 透射阴影", "中型", "同场景对比不同玻璃、镜面与反射的组合表现"),
-        new(ProjectTemplateId.CloudAndFog, "云雾与散射", "在山景中观察漂浮云朵、薄雾和浓雾的体积效果。", "云朵 · 雾气 · 体积散射", "小型", "调整雾化密度、散射色和不透明度"),
-        new(ProjectTemplateId.WaterStudy, "水面与池底", "用浅水池、池底棋盘和水中物件观察水体透射与折射。", "水面 · 吸收 · 折射", "小型", "比较水深及吸收对池底的影响"),
-        new(ProjectTemplateId.WorldOcean, "晴海灯塔", "晴空海面环绕灯塔岛，展示细密水波与海天。", "世界环境 · 海面 · 灯塔", "小型", "调整水位、波长与水面粗糙度"),
-        new(ProjectTemplateId.WorldMist, "雾海群岛", "冷色雾气笼罩群岛与航标，展示距离雾层次。", "世界环境 · 海雾 · 群岛", "小型", "调整雾浓度、起始距离和颜色"),
-        new(ProjectTemplateId.WorldSunset, "晚霞海岸", "暖色天空下的海岛与灯塔，展示低角度日光和海面。", "世界环境 · 晚霞 · 水面", "小型", "组合天空、太阳与水面参数"),
-        new(ProjectTemplateId.WeatherRain, "季风暴雨", "强风推动的暴雨海岸，展示降雨、风向与雾气联动。", "天气 · 降雨 · 风", "小型", "调整风强度与降雨密度"),
-        new(ProjectTemplateId.WeatherSnow, "雪原微光", "低温雪原与冷色天空，展示降雪和微风效果。", "天气 · 降雪 · 冷光", "小型", "调整降雪强度和风向"),
-        new(ProjectTemplateId.WeatherStorm, "雷暴海湾", "雷云压境的海湾灯塔，展示风暴、闪电和海面动画。", "天气 · 雷暴 · 闪电", "小型", "调整雷暴强度与闪电频率"),
-        new(ProjectTemplateId.WeatherHeatHaze, "灼热荒岸", "高温荒岸与远方热浪，展示热浪扰动和稀薄雾气。", "天气 · 高温 · 热浪", "小型", "调整热浪折射散射强度"),
-        new(ProjectTemplateId.ProbeGiAtrium, "探针 GI 中庭", "两层回廊围出天井，顶层只留一个方形天窗，室内不点灯：打开后自动探针会自动烘焙一次，先靠实时体素间接光、再靠探针 GI 把天光带到回廊底部。", "非光追 · 体素间接光 · 探针体积 GI", "中型", "对比实时体素间接光与探针 GI 在室内的差别"),
-        new(ProjectTemplateId.ProbeGiCave, "间接光洞穴", "只有洞口进光与一个洞顶竖井，主洞室、连接隧道与内室层层加深：不点灯也不用路径追踪，打开后自动探针自动烘焙一次，靠间接光显示明暗衰减。", "非光追 · 体素间接光 · 遮蔽衰减", "中型", "观察体素间接光在深洞与洞口附近的衰减差异"),
-        new(ProjectTemplateId.XianxiaContinent, "仙域大陆", "1024×1024 的整块修仙大陆：天柱峰、五方地脉、青云剑宗、长乐坊市、三座浮空仙岛与锁妖塔、剑冢、传送大阵等古迹共同组成可漫游的世界。", "超大型世界 · 地理 · 建筑群 · 浮空岛 · 多层叙事", "超大型", "理解分区分件、世界坐标与镜头组织"),
-        new(ProjectTemplateId.Showcase, "小屋与花园", "一座有生活痕迹的小屋、井台、花圃、林木与夜间提灯。打开即可理解场景组织。", "基础建模 · 材质 · 自发光", "小型", "学习对象、体素数据和相机的关系"),
-        new(ProjectTemplateId.MaterialLab, "材质实验室", "把粗糙度、金属、玻璃、水和自发光样品放在同一间可比较的展厅。", "材质 · 透明 · 发光", "小型", "比较材质参数如何改变画面"),
-        new(ProjectTemplateId.PaletteWorkshop, "调色盘工坊", "用色卡墙、螺旋看台和中央发光展台演示颜色层级，而不是堆叠孤立色块。", "调色盘 · JS / Lua 生成器", "小型", "建立可复用的颜色系统"),
-        new(ProjectTemplateId.SparseWorld, "灯塔与远方", "一座灯塔岛连接悬索桥与远处信号塔，地标分散在负坐标和远距离位置。", "大世界 · 稀疏存储 · 负坐标", "大型", "理解稀疏世界和远距离编辑"),
-        new(ProjectTemplateId.LodPlayground, "建筑细节展示场", "同一座建筑从完整细节到块状轮廓排列成渐变展廊，距离变化一眼可见。", "LOD · 场景性能 · 批量对象", "中型", "验证距离 LOD 的视觉与性能取舍"),
-        new(ProjectTemplateId.ProceduralTerrain, "山地湖泊", "从沙滩、湖盆、雪线到针叶林逐层过渡的山地剖面，适合观察生成结果。", "程序化 · 地形 · 大量体素", "大型", "理解噪声地形和分层材质"),
-        new(ProjectTemplateId.MinecraftValley, "Minecraft 山谷", "湖盆、瀑布、灯笼小径和混交林组成可漫游的山谷，树木作为独立层保存。", "MC 风格 · 分层结构 · 水面 · 发光", "中型", "学习分层世界和对象所有权"),
-        new(ProjectTemplateId.Architecture, "柱廊庭院", "围绕镜水池组织的柱廊、圆拱、台阶和铜皮穹顶，强调比例和轴线。", "建筑 · 对称 · 曲线", "中型", "练习模块化建筑和对称构图"),
-        new(ProjectTemplateId.CameraGallery, "摄影构图室", "螺旋雕塑、参照柱和三条不同视线组成小型摄影棚，每台相机都有明确任务。", "相机 · 构图 · 景深 · 关键帧动画", "中型", "学习相机、构图和景深"),
-        new(ProjectTemplateId.LargeWorld, "巨塔与圣坛", "阶梯圣坛、空心巨塔、悬链拱桥与环带街区组成真正用于性能验证的远景建筑群。", "大世界 · LOD · 建筑 · 性能压力", "超大型", "验证大坐标、LOD 和 GPU 工作集"),
-        new(ProjectTemplateId.RenderingGallery, "海湾小镇", "从近处玻璃凉亭、码头船队到远处灯塔和塔楼，形成有前景、中景、远景的海湾小镇。", "小中大规模 · 光照 · AO · 透明 · 发光 · 路径追踪", "小—大型", "用一个完整场景体验最终渲染链路"),
-        new(ProjectTemplateId.MoonbaseOutpost, "月球科研站", "玄武岩环形坑、气密穹舱、太阳能阵列、月面车与导航信标构成一座可拆解的月球科研站。", "科幻建模 · 玻璃 · 金属 · 发光 · 分层", "中型", "练习复杂硬表面结构与多材质场景组织"),
-        new(ProjectTemplateId.ClockworkConservatory, "机械温室", "黄铜肋骨托起玻璃穹顶，中央古树、环形水渠、花床与机械钟芯形成冷暖交织的展示庭园。", "有机造型 · 玻璃 · 金属 · 自发光 · 剖切", "中型", "组合曲面、规则结构与可独立编辑的场景部件"),
-        new(ProjectTemplateId.DesertCaravanserai, "沙漠绿洲驿站", "风蚀岩台上的拱门驿站围绕水池展开，棕榈、织棚、驮队与暖色灯笼铺出一段商路故事。", "建筑 · 地形 · 水体 · 场景叙事 · 发光", "中型", "练习建筑构图、重复模块和地形材质过渡"),
+        new(ProjectTemplateId.Empty, "空", "创建没有场景对象的空项目。", "从零开始", "起步"),
+        new(ProjectTemplateId.SnowInn, "雪松旅店", "蓝调暮色下的山间旅店。", "灯光 · 雪景 · 景深", "中型"),
+        new(ProjectTemplateId.SunlitBath, "晨光浴室", "百叶窗、洗手盆、镜前灯与圆镜。", "镜面 · 水 · 体积光", "中型"),
+        new(ProjectTemplateId.EspressoBar, "复古咖啡吧", "双头咖啡机、手摇磨豆机与陶瓷杯。", "金属 · 陶瓷 · 景深", "中型"),
+        new(ProjectTemplateId.TidalPoint, "海岸灯塔", "岩石海岸、灯塔、守塔人小屋与浪花。", "海岸 · 暮光 · 远雾", "中型"),
+        new(ProjectTemplateId.DefaultRoom, "默认模板", "带有桌椅、纸杯、壁画和风扇的房间。", "室内 · 材质 · 家具", "起步"),
+        new(ProjectTemplateId.CornellBox, "康奈尔盒光照", "红绿墙、顶灯、漫反射方块与镜面球构成经典间接光实验。", "间接光 · 颜色溢出 · 软阴影", "小型"),
+        new(ProjectTemplateId.SphereOptics, "玻璃球与棋盘", "玻璃球、金属球和棋盘背景展示透射、折射与反射。", "玻璃 · 金属 · 反射 · 折射", "小型"),
+        new(ProjectTemplateId.GlassStudy, "玻璃透射对照", "在棋盘背景前比较透明玻璃、有色玻璃和毛玻璃。", "透射 · 折射 · 毛玻璃", "小型"),
+        new(ProjectTemplateId.GlassShowcase, "玻璃与镜面综合展台", "同一展厅并排展示 15 种玻璃与镜面案例：薄板、毛玻璃、厚玻璃砖、透镜球、玻璃柱、完美镜面、拉丝金属、半透明、发光玻璃、双层玻璃、棱镜阶梯与四色吸收玻璃。", "玻璃 · 镜面 · 折射 · 透射阴影", "中型"),
+        new(ProjectTemplateId.CloudAndFog, "云雾与散射", "在山景中观察漂浮云朵、薄雾和浓雾的体积效果。", "云朵 · 雾气 · 体积散射", "小型"),
+        new(ProjectTemplateId.WaterStudy, "水面与池底", "用浅水池、池底棋盘和水中物件观察水体透射与折射。", "水面 · 吸收 · 折射", "小型"),
+        new(ProjectTemplateId.WorldOcean, "晴海灯塔", "晴空海面环绕灯塔岛，展示细密水波与海天。", "世界环境 · 海面 · 灯塔", "小型"),
+        new(ProjectTemplateId.WorldMist, "雾海群岛", "冷色雾气笼罩群岛与航标，展示距离雾层次。", "世界环境 · 海雾 · 群岛", "小型"),
+        new(ProjectTemplateId.WorldSunset, "晚霞海岸", "暖色天空下的海岛与灯塔，展示低角度日光和海面。", "世界环境 · 晚霞 · 水面", "小型"),
+        new(ProjectTemplateId.WeatherRain, "季风暴雨", "强风推动的暴雨海岸，展示降雨、风向与雾气联动。", "天气 · 降雨 · 风", "小型"),
+        new(ProjectTemplateId.WeatherSnow, "雪原微光", "低温雪原与冷色天空，展示降雪和微风效果。", "天气 · 降雪 · 冷光", "小型"),
+        new(ProjectTemplateId.WeatherStorm, "雷暴海湾", "雷云压境的海湾灯塔，展示风暴、闪电和海面动画。", "天气 · 雷暴 · 闪电", "小型"),
+        new(ProjectTemplateId.WeatherHeatHaze, "灼热荒岸", "高温荒岸与远方热浪，展示热浪扰动和稀薄雾气。", "天气 · 高温 · 热浪", "小型"),
+        new(ProjectTemplateId.ProbeGiAtrium, "探针 GI 中庭", "两层回廊围出天井，顶层只留一个方形天窗，室内不点灯：打开后自动探针会自动烘焙一次，先靠实时体素间接光、再靠探针 GI 把天光带到回廊底部。", "非光追 · 体素间接光 · 探针体积 GI", "中型"),
+        new(ProjectTemplateId.ProbeGiCave, "间接光洞穴", "只有洞口进光与一个洞顶竖井，主洞室、连接隧道与内室层层加深：不点灯也不用路径追踪，打开后自动探针自动烘焙一次，靠间接光显示明暗衰减。", "非光追 · 体素间接光 · 遮蔽衰减", "中型"),
+        new(ProjectTemplateId.XianxiaContinent, "仙域大陆", "1024×1024 的整块修仙大陆：天柱峰、五方地脉、青云剑宗、长乐坊市、三座浮空仙岛与锁妖塔、剑冢、传送大阵等古迹共同组成可漫游的世界。", "超大型世界 · 地理 · 建筑群 · 浮空岛 · 多层叙事", "超大型"),
+        new(ProjectTemplateId.Showcase, "小屋与花园", "一座有生活痕迹的小屋、井台、花圃、林木与夜间提灯。打开即可理解场景组织。", "基础建模 · 材质 · 自发光", "小型"),
+        new(ProjectTemplateId.MaterialLab, "材质实验室", "把粗糙度、金属、玻璃、水和自发光样品放在同一间可比较的展厅。", "材质 · 透明 · 发光", "小型"),
+        new(ProjectTemplateId.PaletteWorkshop, "调色盘工坊", "用色卡墙、螺旋看台和中央发光展台演示颜色层级，而不是堆叠孤立色块。", "调色盘 · JS / Lua 生成器", "小型"),
+        new(ProjectTemplateId.SparseWorld, "灯塔与远方", "一座灯塔岛连接悬索桥与远处信号塔，地标分散在负坐标和远距离位置。", "大世界 · 稀疏存储 · 负坐标", "大型"),
+        new(ProjectTemplateId.LodPlayground, "建筑细节展示场", "同一座建筑从完整细节到块状轮廓排列成渐变展廊，距离变化一眼可见。", "LOD · 场景性能 · 批量对象", "中型"),
+        new(ProjectTemplateId.ProceduralTerrain, "山地湖泊", "从沙滩、湖盆、雪线到针叶林逐层过渡的山地剖面，适合观察生成结果。", "程序化 · 地形 · 大量体素", "大型"),
+        new(ProjectTemplateId.MinecraftValley, "Minecraft 山谷", "湖盆、瀑布、灯笼小径和混交林组成可漫游的山谷，树木作为独立层保存。", "MC 风格 · 分层结构 · 水面 · 发光", "中型"),
+        new(ProjectTemplateId.Architecture, "柱廊庭院", "围绕镜水池组织的柱廊、圆拱、台阶和铜皮穹顶，强调比例和轴线。", "建筑 · 对称 · 曲线", "中型"),
+        new(ProjectTemplateId.CameraGallery, "摄影构图室", "螺旋雕塑、参照柱和三条不同视线组成小型摄影棚，每台相机都有明确任务。", "相机 · 构图 · 景深 · 关键帧动画", "中型"),
+        new(ProjectTemplateId.LargeWorld, "巨塔与圣坛", "阶梯圣坛、空心巨塔、悬链拱桥与环带街区组成真正用于性能验证的远景建筑群。", "大世界 · LOD · 建筑 · 性能压力", "超大型"),
+        new(ProjectTemplateId.RenderingGallery, "海湾小镇", "从近处玻璃凉亭、码头船队到远处灯塔和塔楼，形成有前景、中景、远景的海湾小镇。", "小中大规模 · 光照 · AO · 透明 · 发光 · 路径追踪", "小—大型"),
+        new(ProjectTemplateId.MoonbaseOutpost, "月球科研站", "玄武岩环形坑、气密穹舱、太阳能阵列、月面车与导航信标构成一座可拆解的月球科研站。", "科幻建模 · 玻璃 · 金属 · 发光 · 分层", "中型"),
+        new(ProjectTemplateId.ClockworkConservatory, "机械温室", "黄铜肋骨托起玻璃穹顶，中央古树、环形水渠、花床与机械钟芯形成冷暖交织的展示庭园。", "有机造型 · 玻璃 · 金属 · 自发光 · 剖切", "中型"),
+        new(ProjectTemplateId.DesertCaravanserai, "沙漠绿洲驿站", "风蚀岩台上的拱门驿站围绕水池展开，棕榈、织棚、驮队与暖色灯笼铺出一段商路故事。", "建筑 · 地形 · 水体 · 场景叙事 · 发光", "中型"),
     ];
 
     /// <summary>
@@ -438,7 +437,7 @@ public static class ProjectTemplateCatalog
             : document.Layers.Select(layer => (layer.Name, layer.Hidden)).ToList();
         var definition = new ProjectTemplateDefinition(ProjectTemplateId.Empty, modelName,
             "由 MagicaVoxel 文件创建", "MagicaVoxel 兼容导入",
-            multiple ? $"{parts.Count} 个对象" : "单模型", "继续在原生格式上编辑");
+            multiple ? $"{parts.Count} 个对象" : "单模型");
         WriteScene(project, definition, (int)Math.Min(totalVoxels, int.MaxValue), baked.Values.First().Asset, cameraCount: 1,
             modelParts: parts, framingBounds: bounds, layers: layers,
             materialSlots: materialSlots);
@@ -1016,7 +1015,7 @@ public static class ProjectTemplateCatalog
                 settings.RenderSettings.Exposure = .12F;
                 break;
             case ProjectTemplateId.LodPlayground:
-                settings.DefaultRenderPreset = "LOD 练习";
+                settings.DefaultRenderPreset = Get(id).Name;
                 break;
             case ProjectTemplateId.SunlitBath:
             case ProjectTemplateId.EspressoBar:

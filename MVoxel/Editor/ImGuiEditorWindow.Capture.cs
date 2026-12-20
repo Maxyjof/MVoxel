@@ -77,7 +77,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         if (samples is < 1 or > 16384) throw new ArgumentException(UiText.Get("截图样本数必须在 1–16384 之间"));
         var timeout = arguments.TryGetProperty("timeoutSeconds", out var timeoutValue) ? timeoutValue.GetInt32() : 300;
-        if (timeout is < 1 or > 600) throw new ArgumentException(UiText.Get("截图超时必须在 1–600 秒之间"));
+        if (timeout is < 1 or > 7200) throw new ArgumentException(UiText.Get("截图超时必须在 1–7200 秒之间"));
         bool? direct = arguments.TryGetProperty("directSampling", out var directValue) ? directValue.GetBoolean() : null;
         bool? tree = arguments.TryGetProperty("lightTree", out var treeValue) ? treeValue.GetBoolean() : null;
         bool? denoise = arguments.TryGetProperty("denoise", out var denoiseValue) ? denoiseValue.GetBoolean() : null;

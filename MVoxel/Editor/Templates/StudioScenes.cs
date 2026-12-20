@@ -40,32 +40,40 @@ internal sealed class StudioScenes
         r.ShowGround = false;
         r.PathTracingEnabled = true;
         r.PathMaxAccumulatedSamples = 2048;
-        r.MaxBounces = bath ? 6 : 4;
+        r.MaxBounces = bath ? 9 : 4;
         r.PathDenoising = true;
-        r.ShadowSoftness = coast ? .075F : .035F;
-        r.SunElevationDegrees = coast ? 15 : bath ? 26 : 38;
-        r.SunAzimuthDegrees = coast ? 307 : bath ? 303 : 320;
-        r.SunIntensity = coast ? 3 : bath ? 5 : 3.6F;
+        r.ShadowSoftness = bath ? .036F : coast ? .075F : .035F;
+        r.SunElevationDegrees = coast ? 15 : bath ? 18 : 38;
+        r.SunAzimuthDegrees = coast ? 307 : bath ? 295 : 320;
+        r.SunIntensity = coast ? 3 : bath ? 4.1F : 3.6F;
         r.SunColor = coast ? new(1, .69F, .42F) : new(1, .86F, .68F);
         r.SkyTop = new(.21F, .47F, .74F);
         r.SkyHorizon = coast ? new(1, .67F, .47F) : new(.88F, .94F, 1);
         r.SkyAmbient = coast ? .56F : .83F;
-        r.EmissiveIntensity = 1.4F;
+        r.EmissiveIntensity = bath ? .95F : 1.4F;
+        if (bath)
+        {
+            r.SkyAmbient = 1.2F;
+            r.PathDenoiseStrength = .48F;
+            r.ShadowSamples = 8;
+            r.EmissiveDirectSampling = true;
+            r.EmissiveLightTree = true;
+        }
         r.RadianceClamp = 24;
         r.Tone = ToneCurve.AcesNarkowicz;
-        r.Exposure = bath ? -.85F : -.55F;
+        r.Exposure = bath ? -.14F : -.55F;
         r.BloomEnabled = true;
         r.BloomThreshold = 1.25F;
-        r.BloomIntensity = .32F;
+        r.BloomIntensity = bath ? .16F : .32F;
         r.BloomRadius = 18;
-        r.Vignette = .31F;
+        r.Vignette = bath ? .18F : .31F;
         r.DepthOfField = !coast;
         r.ApertureRadius = bath ? .28F : 1.1F;
         r.FocusDistance = bath ? 203 : 161;
-        r.FogDensity = coast ? .0043F : bath ? .0017F : 0;
+        r.FogDensity = coast ? .0043F : bath ? .00032F : 0;
         r.FogStart = coast ? 265 : 83;
         r.FogColor = coast ? new(.6F, .72F, .85F) : new(.92F, .84F, .69F);
-        r.FogSunScatterStrength = bath ? 1.5F : .24F;
+        r.FogSunScatterStrength = bath ? .55F : .24F;
         r.FogSkyFogStrength = coast ? .27F : .55F;
         r.FogSkyBlend = coast ? .26F : .55F;
         r.FogNoiseStrength = coast ? .29F : 0;
@@ -129,14 +137,28 @@ internal sealed class StudioScenes
         for (int x = -77; x < 84; x += 12)
             for (int z = -13; z < 193; z += 12)
                 Block(x, 1, z, x + 10, 1, z + 10, Hash(x, 2, z, 5) % 3 == 0 ? 0xe6d4bc : 0xf2e4cc);
-        Block(-76, 1, -12, 84, 142, -12, 0x8faba0);
+        Block(-76, 1, -12, 84, 142, -12, 0x627d76);
         int[] tile = [0x387675, 0x508b86, 0x367473, 0x538c83, 0x48807e];
         for (int y = 2; y < 140; y += 9)
             for (int x = -84 + (y / 9 % 2) * 9; x < 84; x += 18)
-                Block(x, y, -11, x + 16, y + 7, -11, tile[Hash(x, y, 0, 13) % 5], Porcelain);
-        Block(84, 1, -11, 84, 140, 180, 0xe6d4bc);
+                Block(Math.Max(-74, x), y, -11, Math.Min(x + 16, 83), y + 7, -11, tile[Hash(x, y, 0, 13) % 5], Porcelain);
+        Block(84, 1, -11, 84, 140, 191, 0xe6d4bc);
+        // 封闭外壳，仅保留百叶窗洞口。独立顶板可在层级中隐藏，便于从上方编辑。
+        Part("天花板与檐口");
+        Block(-76, 141, -12, 84, 142, 192, 0xeee5da);
+        Block(-73, 136, -10, 83, 140, -5, 0xf2e1c4);
+        Block(-73, 135, -10, 83, 135, -7, 0xad7955);
+        Block(-73, 136, -4, -70, 140, 191, 0xe6d8bf);
+        Block(80, 136, -4, 83, 140, 191, 0xe6d8bf);
+        Part("间接照明");
+        // 灯带向顶板出光，挡板遮住直接可见的发光面。
+        Block(-68, 132, -6, 78, 132, 2, 0x825038);
+        Block(-68, 133, 2, 78, 135, 2, 0xa76d48);
+        Block(-66, 133, -3, 76, 133, -2, 0xffbf83, SlotGlow);
+        Block(-48, 140, 46, 48, 140, 78, 0x636973);
+        Block(-46, 139, 48, 46, 139, 76, 0xb5cdef, SlotGlow);
         Part("窗框与遮阳叶片");
-        for (int z = -11; z < 180; z++)
+        for (int z = -11; z < 192; z++)
         {
             int top = z is >= 3 and <= 100 ? 39 : 140;
             Block(-75, 1, z, -74, top, z, 0xf1dfbb);
@@ -189,7 +211,19 @@ internal sealed class StudioScenes
         {
             Block(x - 2, 89, -10, x + 2, 93, -4, Brass, SlotMetal);
             Round(x, 77, -3, 3, 28, Brass, SlotMetal);
-            Round(x, 80, -3, 3, 22, 0xffcf86, SlotGlow);
+            Round(x, 80, -3, 3, 22, 0xffbc74, SlotGlow);
+        }
+        Part("置物架与小物");
+        Block(52, 71, -10, 82, 73, 2, Oak);
+        Block(52, 73, 3, 82, 73, 3, Brass, SlotMetal);
+        foreach (int x in new[] { 56, 77 })
+            Block(x, 64, -10, x + 1, 70, -8, Brass, SlotMetal);
+        foreach (int x in new[] { 58, 69 })
+        {
+            int h = x == 58 ? 9 : 13;
+            Round(x, 74, -4, 4, h, x == 58 ? 0xeac892 : 0x154754, Porcelain);
+            Round(x, 74 + h, -4, 4, 2, Brass, SlotMetal);
+            Block(x - 2, 76, 0, x + 2, 80, 0, Cream);
         }
         Part("窗边绿植");
         Plant(-44, 46, 12, 14);
@@ -208,13 +242,15 @@ internal sealed class StudioScenes
             int y = 46 + i * 4;
             Block(30 + i, y, 18, 53 - i, y + 3, 32, i == 1 ? 0xb76849 : Cream);
             Block(34, y, 18, 35, y + 3, 32, 0x275961);
+            Block(37, y, 18, 37, y + 3, 32, 0x427783);
+            Block(30 + i, y, 33, 53 - i, y, 33, i == 1 ? 0x793d35 : 0xc0b299);
         }
         Part("浴室地毯");
         for (int x = -46; x <= 46; x++)
             for (int z = 49; z < 97; z++)
                 Dot(x, 2, z, (Math.Abs(x) + z) % 16 < 3 ? Cream : 0xbc6951);
         Part("对墙与挂巾");
-        Block(-76, 0, 192, 84, 145, 192, 0xe7dbc1);
+        Block(-76, 0, 192, 84, 140, 192, 0xe7dbc1);
         Block(-69, 77, 186, 63, 79, 188, Brass, SlotMetal);
         for (int x = -60; x < 50; x += 42)
             Block(x, 30, 184, x + 23, 80, 187, x == -18 ? 0xb45b42 : 0x296865);

@@ -1492,7 +1492,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         mark = PerformanceMark();
         if (inputBlocked) ImGui.EndDisabled();
         DrawAboutDialog();
-        DrawTemplateLesson();
         DrawProjectPathDialog();
         DrawLayoutNameDialog();
         DrawCloseProjectDialog();
@@ -1775,8 +1774,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
         if (ImGui.BeginMenu(UiText.Get("帮助")))
         {
-            if (TryGetLesson(out _) && ImGui.MenuItem(UiText.Get("模板练习"), "", _showTemplateLesson))
-                _showTemplateLesson = !_showTemplateLesson;
             if (ImGui.MenuItem(UiText.Get("教学文档"))) OpenGuide(0);
             ImGui.Separator();
             if (ImGui.MenuItem(UiText.Get("快捷键方案"))) OpenSettings(0, 2, "editor.input.shortcuts");
@@ -1789,26 +1786,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     }
 
     private bool _openAbout;
-    private bool _showTemplateLesson;
-    private bool TryGetLesson(out ProjectTemplateId id) =>
-        Enum.TryParse(_projectSettings?.TemplateId, out id) && Enum.IsDefined(id) && _project is not null;
-
-    private void DrawTemplateLesson()
-    {
-        if (!_showTemplateLesson || !TryGetLesson(out var id)) return;
-        var font = ImGui.GetFontSize();
-        ImGui.SetNextWindowSize(new Vector2(font * 24, font * 16), ImGuiCond.FirstUseEver);
-        if (ImGui.Begin(UiText.Get("模板练习"), ref _showTemplateLesson))
-        {
-            var item = ProjectTemplateCatalog.Get(id);
-            ImGui.TextWrapped(UiText.Get(item.Name));
-            ImGui.TextWrapped(UiText.Get(item.LearningGoal));
-            TemplateLearningPreview.DrawSteps(id);
-            ImGui.Separator();
-            if (ImGui.Button(UiText.Get("教学文档"))) OpenGuide(0);
-        }
-        ImGui.End();
-    }
     private nint _bannerTexture;
 
     public void DrawBrandBanner(float width)
