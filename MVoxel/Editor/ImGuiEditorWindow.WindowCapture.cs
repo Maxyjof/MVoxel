@@ -30,7 +30,8 @@ internal sealed partial class ImGuiEditorWindow
             var now = Environment.TickCount64;
             var gpuFrameAtMs = _centerTab == 1 ? _lastRenderGpuSubmitMs : _sceneGpuRenderedAtMs;
             var gpuHealthy = gpuFrameAtMs > 0 && now - gpuFrameAtMs <= 500;
-            if (!gpuHealthy)
+            // 无项目的欢迎页只有编辑器 UI，没有场景 GPU 帧。
+            if (!gpuHealthy && !(_project is null && _welcomeWindow?.IsOpen == true))
             {
                 if (now - requestedAtMs >= WindowCaptureGpuWaitMs)
                 {

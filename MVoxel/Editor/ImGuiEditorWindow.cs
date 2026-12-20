@@ -445,6 +445,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         base.OnUpdateFrame(args);
         var desiredTitle = _project is null ? UiText.Get("MVoxel 体素建模") :
             UiText.Format($"MVoxel 体素建模 - {(_sceneDocumentDirty || _generatorDirty || HasSuspendedSceneChanges ? "*" : "")}{_project.Manifest.Name} - {ActiveEditingName}");
+        desiredTitle += $"  ·  v{AppVersion.Current}";
         if (!string.Equals(Title, desiredTitle, StringComparison.Ordinal)) Title = desiredTitle;
         if (!IsFocused || !IsCapsLockEnabled())
         {
@@ -816,6 +817,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             "editor.openProject" => QueueOpenProject(request),
             "editor.captureView" => QueueCaptureView(request),
             "editor.captureWindow" => CaptureEditorWindow(request),
+            "editor.showAbout" => RequestAbout(),
             "editor.showWindowMenu" => RequestWindowMenu(),
             "editor.showPanelMenu" => RequestInspectorPanelMenu(),
             "editor.captureStatus" => CaptureStatus(request),
@@ -1218,7 +1220,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         _welcomeWindow?.Dispose();
         _showWelcomeRequested = false;
         _welcomeWindow = new ImGuiWelcomeContent(this);
-        _welcomeWindow.Initialize(_imguiRenderer!, _fonts);
+        _welcomeWindow.Initialize(_fonts);
     }
 
     private static NativeWindowSettings CreateWindowSettings(string[] args)
@@ -1226,7 +1228,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         AppBranding.ConfigureWindowsApplicationId();
         return new NativeWindowSettings
         {
-            Title = UiText.Get("MVoxel 体素建模"),
+            Title = UiText.Get("MVoxel 体素建模") + $"  ·  v{AppVersion.Current}",
             ClientSize = new Vector2i(1440, 900),
             MinimumClientSize = new Vector2i(1000, 680),
             StartVisible = false,
@@ -1484,6 +1486,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
         mark = PerformanceMark();
         if (inputBlocked) ImGui.EndDisabled();
+        DrawAboutDialog();
         DrawProjectPathDialog();
         DrawLayoutNameDialog();
         DrawCloseProjectDialog();
@@ -1514,11 +1517,22 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         }
     }
 
+    private nint _menuLogo;
+
     private void DrawMenuBar()
     {
         if (!ImGui.BeginMainMenuBar())
         {
             return;
+        }
+
+        if (ImGui.GetIO().DisplaySize.X > ImGui.GetFontSize() * 42)
+        {
+            if (_menuLogo == 0 && _imguiRenderer is not null && AppBranding.TryLoadLogoPixels(out var pixels, out var w, out var h))
+                _menuLogo = _imguiRenderer.RegisterTexture(pixels, w, h);
+            if (_menuLogo != 0) ImGui.Image(_menuLogo, new Vector2(ImGui.GetFrameHeight() * .9F));
+            ImGui.TextColored(ToColor(EditorPalette.Accent), "MVoxel");
+            ImGui.Separator();
         }
 
         //菜单栏按“文件 → 编辑 → 对象 → 工具 → 扩展 → 视图 → 帮助”组织：
@@ -1758,10 +1772,82 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (ImGui.MenuItem(UiText.Get("教学文档"))) OpenGuide(0);
             ImGui.Separator();
             if (ImGui.MenuItem(UiText.Get("快捷键方案"))) OpenSettings(0, 2, "editor.input.shortcuts");
+            ImGui.Separator();
+            if (ImGui.MenuItem(UiText.Get("关于 MVoxel"))) _openAbout = true;
             ImGui.EndMenu();
         }
 
         ImGui.EndMainMenuBar();
+    }
+
+    private bool _openAbout;
+    private nint _bannerTexture;
+
+    public void DrawBrandBanner(float width)
+    {
+        if (_bannerTexture == 0 && _imguiRenderer is not null &&
+            AppBranding.TryLoadPngPixels(Path.Combine(AppContext.BaseDirectory, "Editor", "Brand", "MVoxelBanner.png"),
+                out var pixels, out var w, out var h))
+            _bannerTexture = _imguiRenderer.RegisterTexture(pixels, w, h);
+        if (_bannerTexture != 0) ImGui.Image(_bannerTexture, new Vector2(width, width * 420F / 1920F));
+        else ImGui.TextUnformatted("MVoxel");
+    }
+
+    private object RequestAbout()
+    {
+        _openAbout = true;
+        return new { queued = true };
+    }
+
+    private void DrawAboutDialog()
+    {
+        var title = UiText.Get("关于 MVoxel");
+        if (_openAbout)
+        {
+            _openAbout = false;
+            ImGui.OpenPopup(title);
+        }
+        ImGui.PushStyleColor(ImGuiCol.PopupBg, new Vector4(.09F, .17F, .26F, 1));
+        ImGui.PushStyleColor(ImGuiCol.TitleBgActive, new Vector4(.055F, .105F, .18F, 1));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(.95F, .97F, 1, 1));
+        ImGui.PushStyleColor(ImGuiCol.TextDisabled, new Vector4(.68F, .79F, .9F, 1));
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(.14F, .35F, .55F, 1));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(.18F, .46F, .69F, 1));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(.1F, .26F, .44F, 1));
+        if (!CenteredModal.Begin(title, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.PopStyleColor(7);
+            return;
+        }
+        var version = $"MVoxel v{AppVersion.Current}";
+        var gpu = _pipeline?.DeviceName ?? _vulkan?.DeviceName ?? UiText.Get("未知");
+        var runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
+        var platform = $"Windows {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · {runtime}";
+        var width = Math.Min(ImGui.GetFontSize() * 36, ImGui.GetIO().DisplaySize.X * .85F);
+        DrawBrandBanner(width);
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+        ImGui.Spacing();
+        ImGui.TextColored(new Vector4(.46F, .84F, 1, 1), UiText.Get("用小方块，创造大世界"));
+        ImGui.SameLine(width + ImGui.GetStyle().WindowPadding.X - ImGui.CalcTextSize(version).X);
+        ImGui.TextUnformatted(version);
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.TextWrapped($"Vulkan · {gpu}");
+        ImGui.TextWrapped(platform);
+        ImGui.Spacing();
+        ImGui.TextDisabled("Copyright (c) 2026 Maxyjof · MIT License");
+        ImGui.PopTextWrapPos();
+        ImGui.Separator();
+        if (ImGui.Button(UiText.Get("复制版本信息")))
+        {
+            ImGui.SetClipboardText($"{version}\nVulkan · {gpu}\n{platform}");
+            SetStatus(UiText.Get("版本信息已复制"));
+        }
+        ImGui.SameLine();
+        if (ImGui.Button(UiText.Get("关闭")) || ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+            ImGui.CloseCurrentPopup();
+        ImGui.EndPopup();
+        ImGui.PopStyleColor(7);
     }
 
     private static string PluginLabel(string id, string text) =>
@@ -6313,13 +6399,34 @@ DockId=0x6A3C3007,0
         var saveState = _project is null ? UiText.Get("未打开项目") : IsAssetStage
             ? UiText.Format($"资产{(_sceneDocumentDirty ? UiText.Get("未保存") : UiText.Get("已保存"))}{(HasSuspendedSceneChanges ? UiText.Get(" · 场景未保存") : "")}")
             : _sceneDocumentDirty ? UiText.Get("未保存") : UiText.Get("已保存");
-        var status = string.IsNullOrWhiteSpace(_statusText) ? saveState : $"{saveState} · {_statusText}";
-        var statusWidth = Math.Max(1F, ImGui.GetContentRegionAvail().X - (exportCount > 0 ? 360F : 0F));
+        var font = ImGui.GetFontSize();
+        var draw = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        var indicator = _project is null ? EditorPalette.MutedText :
+            _sceneDocumentDirty || HasSuspendedSceneChanges ? EditorPalette.Error : EditorPalette.Success;
+        draw.AddCircleFilled(start + new Vector2(font * .45F, font * .5F), font * .27F, ToPackedColor(indicator));
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + font * 1.2F);
+        ImGui.TextUnformatted(saveState);
+        ImGui.SameLine();
         var statusPosition = ImGui.GetCursorScreenPos();
-        ImGui.GetWindowDrawList().PushClipRect(statusPosition, statusPosition + new Vector2(statusWidth, ImGui.GetTextLineHeight()), true);
-        ImGui.TextUnformatted(status);
-        ImGui.GetWindowDrawList().PopClipRect();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(status);
+        var right = ImGui.GetContentRegionAvail().X;
+        if (exportCount == 0 && _voxelEditTargetId is { } target && _objectVoxels.TryGetWorld(target, out var world))
+        {
+            var context = UiText.Get("绘制模式") + "   ·   " + UiText.Format($"体素数 {world.OccupiedVoxelCount:N0}");
+            var length = ImGui.CalcTextSize(context).X;
+            if (right > length + font * 10)
+            {
+                draw.AddText(statusPosition + new Vector2(right - length, 0), ToPackedColor(EditorPalette.Accent), context);
+                right -= length + font;
+            }
+        }
+        var statusWidth = Math.Max(1F, right - (exportCount > 0 ? 360F : 0F));
+        draw.PushClipRect(statusPosition, statusPosition + new Vector2(statusWidth, font), true);
+        ImGui.PushStyleColor(ImGuiCol.Text, ToColor(EditorPalette.MutedText));
+        ImGui.TextUnformatted(_statusText);
+        ImGui.PopStyleColor();
+        draw.PopClipRect();
+        if (ImGui.IsItemHovered() && ImGui.CalcTextSize(_statusText).X > statusWidth) ImGui.SetTooltip(_statusText);
         if (exportCount > 0)
         {
             ImGui.SameLine();

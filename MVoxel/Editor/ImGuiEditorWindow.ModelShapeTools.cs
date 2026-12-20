@@ -92,25 +92,17 @@ internal sealed partial class ImGuiEditorWindow
 
     private void DrawVoxelToolRow()
     {
-        var tools = DrawingTools.Select(t => (Label: ShortcutLabel(UiText.Get(t.Label), t.Id), t.Tool)).ToArray();
-        var style = ImGui.GetStyle();
-        float available = ImGui.GetContentRegionAvail().X, gap = style.ItemSpacing.X;
-        float min = tools.Max(t => ImGui.CalcTextSize(t.Label).X) + style.FramePadding.X * 2;
-        int columns = Math.Clamp((int)((available + gap) / (min + gap)), 1, 3);
+        var bindings = _editorSettings.ActiveScheme().Bindings;
+        float available = ImGui.GetContentRegionAvail().X, gap = ImGui.GetStyle().ItemSpacing.X;
+        float min = DrawingTools.Max(t => ImGui.CalcTextSize(UiText.Get(t.Label)).X) + ImGui.GetFontSize() * 4F;
+        int columns = available >= min * 2 + gap ? 2 : 1;
         float width = Math.Max(1, MathF.Floor((available + gap) / columns - gap));
         ImGui.PushID("ModelToolbox");
-        for (int i = 0; i < tools.Length; i++)
+        for (int i = 0; i < DrawingTools.Length; i++)
         {
             if (i % columns != 0) ImGui.SameLine();
-            bool active = _activeTool == tools[i].Tool;
-            if (active)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.Accent));
-                var accent = EditorPalette.Accent;
-                ImGui.PushStyleColor(ImGuiCol.Text, accent.GetBrightness() < .59f ? Vector4.One : new Vector4(0,0,0,1));
-            }
-            if (ImGui.Button(tools[i].Label, new Vector2(width, 0))) SelectDrawingTool(tools[i].Tool);
-            if (active) ImGui.PopStyleColor(2);
+            var (id, label, tool) = DrawingTools[i];
+            DrawToolButton(id, UiText.Get(label), tool, bindings.GetValueOrDefault(id) ?? "", width);
         }
         if (ImGui.Button(ShortcutLabel(UiText.Get("快捷键方案"), "viewport.shortcuts"), new Vector2(-1, 0)))
         {

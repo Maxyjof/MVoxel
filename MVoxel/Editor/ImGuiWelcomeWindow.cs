@@ -27,6 +27,7 @@ internal interface IEditorWelcomeHost
     void OpenRecentProject(string path);
     void CancelProjectOperation();
     void CloseEditor();
+    void DrawBrandBanner(float width);
 }
 
 internal sealed class ProjectOperationFailedEventArgs : EventArgs
@@ -46,9 +47,7 @@ internal sealed class ImGuiWelcomeContent
 {
     private const float TitleBarHeight = 34F;
     private readonly IEditorWelcomeHost _editor;
-    private VulkanImGuiRenderer? _imguiRenderer;
     private EditorFontCatalog? _fonts;
-    private nint _logoTextureId;
     private string _pathText = string.Empty;
     private string _browserPath = string.Empty;
     private string? _browserSelectedPath;
@@ -72,13 +71,7 @@ internal sealed class ImGuiWelcomeContent
 
     internal bool IsOpen => Volatile.Read(ref _closeRequested) == 0;
 
-    internal void Initialize(VulkanImGuiRenderer renderer, EditorFontCatalog fonts)
-    {
-        _imguiRenderer = renderer;
-        _fonts = fonts;
-        if (AppBranding.TryLoadLogoPixels(out var logoPixels, out var logoWidth, out var logoHeight))
-            _logoTextureId = renderer.RegisterTexture(logoPixels, logoWidth, logoHeight);
-    }
+    internal void Initialize(EditorFontCatalog fonts) => _fonts = fonts;
 
     internal void ConfigureForHost(VulkanImGuiController controller, float dpi)
     {
@@ -118,8 +111,6 @@ internal sealed class ImGuiWelcomeContent
     {
         _editor.ProjectOpened -= OnProjectOpened;
         _editor.ProjectOperationFailed -= OnProjectOperationFailed;
-        if (_logoTextureId != 0) _imguiRenderer?.UnregisterTexture(_logoTextureId);
-        _logoTextureId = 0;
     }
 
     /// <summary>
@@ -129,8 +120,6 @@ internal sealed class ImGuiWelcomeContent
     {
         _editor.ProjectOpened -= OnProjectOpened;
         _editor.ProjectOperationFailed -= OnProjectOperationFailed;
-        _imguiRenderer = null;
-        _logoTextureId = 0;
     }
 
     internal void Draw()
@@ -147,8 +136,9 @@ internal sealed class ImGuiWelcomeContent
             : recent.Count * (recentRowHeight + recentRowGap + ImGui.GetStyle().ItemSpacing.Y * 2F) + 8F +
               ImGui.GetStyle().WindowPadding.Y * 2F + 4F;
         var crashNoticeHeight = MeasureCrashNoticeHeight(new Vector2(panelWidth, screen.Y));
+        var bannerWidth = Math.Min(660F, panelWidth - 68F);
         var contentHeight = ImGui.GetStyle().WindowPadding.Y * 2F + titleBarHeight + crashNoticeHeight +
-                            8F + 80F + 16F + 40F + 12F + ImGui.GetTextLineHeightWithSpacing() +
+                            8F + bannerWidth * 420F / 1920F + ImGui.GetFrameHeightWithSpacing() + 16F + 40F + 12F + ImGui.GetTextLineHeightWithSpacing() +
                             5F + recentContentHeight + ImGui.GetTextLineHeightWithSpacing() * 2F + 16F +
                             ImGui.GetStyle().ItemSpacing.Y * 6F;
         var panelSize = new Vector2(panelWidth, Math.Min(contentHeight, Math.Max(320F, screen.Y - 48F)));
@@ -185,19 +175,12 @@ internal sealed class ImGuiWelcomeContent
         ImGui.SetCursorPosX(Math.Max(34F, (display.X - contentWidth) / 2F));
         ImGui.BeginGroup();
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 8F);
-        if (_logoTextureId != IntPtr.Zero)
-        {
-            ImGui.Image(_logoTextureId, new Vector2(80F, 80F));
-            ImGui.SameLine(0F, 14F);
-        }
-
+        _editor.DrawBrandBanner(contentWidth);
         ImGui.BeginGroup();
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 10F);
-        if (_fonts is not null) ImGui.PushFont(_fonts.Title);
-        ImGui.TextColored(ToColor(EditorPalette.Text), "MVoxel");
-        if (_fonts is not null) ImGui.PopFont();
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(ToColor(EditorPalette.Accent), UiText.Get("用小方块，创造大世界"));
-        ImGui.TextDisabled(UiText.Get("欢迎使用 MVoxel 体素建模软件"));
+        ImGui.SameLine();
+        ImGui.TextDisabled($"v{AppVersion.Current}");
         ImGui.SameLine();
         if (ImGui.SmallButton(UiText.NextEnglish ? "简体中文" : "English"))
             UiText.Select(!UiText.NextEnglish);

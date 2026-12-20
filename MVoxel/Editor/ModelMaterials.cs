@@ -147,14 +147,15 @@ internal sealed partial class ImGuiEditorWindow
         if (component is null) return;
         var data = SceneComponentTypes.ReadVoxelModel(component);
         var bindings = (data.MaterialSlots ?? []).ToDictionary(item => item.Slot);
-        var usage = _objectVoxels.TryGetWorld(modelObject.Id, out var world)
-            ? world.EnumerateOccupied().GroupBy(item => (int)item.Value.MaterialSlot).ToDictionary(group => group.Key, group => group.Count())
-            : new Dictionary<int, int>();
+        _objectVoxels.TryGetWorld(modelObject.Id, out var world);
+        var usage = MaterialUsage(world);
+        var requestBatch = false;
         ImGui.PushID($"model-materials-{modelObject.Id}");
         ImGui.TextUnformatted(UiText.Get("槽0 · 默认材质"));
         var defaultCount = UiText.Format($"{usage.GetValueOrDefault(0):N0}个方块");
         ContinueMaterialControl(ImGui.CalcTextSize(defaultCount).X);
         ImGui.TextDisabled(defaultCount);
+        DrawBatchButton(modelObject, world, 0, ref requestBatch);
         var requestDelete = false;
         var slots = usage.Keys.Concat(bindings.Keys).Where(slot => slot is > 0 and <= ushort.MaxValue).Distinct().Order().ToArray();
         foreach (var slot in slots)
@@ -168,6 +169,7 @@ internal sealed partial class ImGuiEditorWindow
             var countLabel = UiText.Format($"{count:N0}个方块");
             ContinueMaterialControl(ImGui.CalcTextSize(countLabel).X);
             ImGui.TextDisabled(countLabel);
+            DrawBatchButton(modelObject, world, slot, ref requestBatch);
             ImGui.SetNextItemWidth(StableContentWidth());
             var slotLabel = material is null && bound ? UiText.Get("资产缺失 · 诊断外观") : material?.Name ?? (bound ? UiText.Get("资产缺失") : UiText.Get("未绑定"));
             if (ImGui.BeginCombo("##slot-asset", slotLabel))
@@ -220,6 +222,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("添加槽位时会跳过仍被体素占用的编号"));
+        DrawSlotBatch(modelObject, world, bindings, requestBatch);
         if (requestDelete) ImGui.OpenPopup(UiText.Get("删除材质槽位"));
         DrawDeleteMaterialSlotConfirmation(modelObject, component, usage);
         ImGui.PopID();

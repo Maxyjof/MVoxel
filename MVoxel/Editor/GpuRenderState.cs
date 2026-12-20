@@ -573,6 +573,8 @@ internal sealed partial class ImGuiEditorWindow
             if (reopen) RequestWelcomeWindow();
         }
         // 旧设备的ImGui渲染器与缩略图纹理只在故障设备上使用，不逐个销毁，直接丢弃引用
+        _menuLogo = 0;
+        _bannerTexture = 0;
         _imguiRenderer = null;
         _thumbnailCache = null;
         _assetBrowser.Thumbnails = null;

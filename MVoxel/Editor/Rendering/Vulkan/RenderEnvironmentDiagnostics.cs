@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using MVoxel.Core;
 using OpenTK.Windowing.Desktop;
@@ -134,14 +133,7 @@ internal static class RenderEnvironmentDiagnostics
     /// 描述应用程序集版本
     /// </summary>
     /// <returns>版本号文本</returns>
-    private static string DescribeApplicationVersion()
-    {
-        var assembly = typeof(RenderEnvironmentDiagnostics).Assembly;
-        var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        var version = assembly.GetName().Version?.ToString() ?? UiText.Get("未知");
-        if (!string.IsNullOrWhiteSpace(informational)) return UiText.Format($"{informational}（程序集 {version}）");
-        return version;
-    }
+    private static string DescribeApplicationVersion() => AppVersion.Current;
 
     /// <summary>
     /// 输出设备厂商名称

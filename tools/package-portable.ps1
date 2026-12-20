@@ -10,7 +10,13 @@ $latest = Join-Path $build '最新版'
 $archiveDir = Join-Path $build '绿色版'
 $stage = Join-Path $build '.stage'
 $package = Join-Path $stage 'MVoxel'
-$archive = Join-Path $archiveDir ('MVoxel-portable-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip')
+$props = [xml][IO.File]::ReadAllText((Join-Path $repo 'Directory.Build.props'))
+$version = [string]$props.Project.PropertyGroup.Version
+$versionPattern = '(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}'
+if ($version -notmatch "^$versionPattern$" -or ($version.Split('.') | Where-Object { [int]$_ -gt 65534 })) {
+    throw "Version 必须为 X.X.X，每段取值 0 到 65534。"
+}
+$archive = Join-Path $archiveDir "MVoxel-v$version-win-x64.zip"
 $archiveTemporary = Join-Path $stage 'MVoxel-portable.zip'
 
 if ($PlanOnly) {
@@ -31,7 +37,6 @@ foreach ($process in Get-Process -Name MVoxel -ErrorAction SilentlyContinue) {
 }
 
 New-Item -ItemType Directory -Path $archiveDir -Force | Out-Null
-if (Test-Path -LiteralPath $archive) { throw "Package already exists: $archive" }
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 try {
     # 自包含发布：包内自带 .NET 运行时，用户解压后不用另装 .NET
@@ -41,6 +46,9 @@ try {
         -p:DebugType=None -p:DebugSymbols=false --output $package
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
     $exe = Join-Path $package 'MVoxel.exe'
+    if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ne $version) {
+        throw "发布程序的产品版本与 $version 不一致。"
+    }
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw "Self-contained publish output missing MVoxel.exe: $package"
     }
@@ -83,7 +91,7 @@ try {
     }
     Get-ChildItem -LiteralPath $package -Recurse -File -Filter '*.pdb' | Remove-Item -Force
     $readme = @"
-MVoxel Windows x64 绿色版
+MVoxel v$version Windows x64 绿色版
 
 请先解压整个文件夹，再双击 MVoxel.exe；请保留文件夹内的全部文件，不要只单独拖出 exe。
 程序已自带 .NET 运行时，不需要安装 .NET。
@@ -108,18 +116,25 @@ MVoxel Windows x64 绿色版
     New-Item -ItemType Directory -Path $latest -Force | Out-Null
     Get-ChildItem -LiteralPath $package -Force | Copy-Item -Destination $latest -Recurse -Force
     Write-Host "直接启动：$latest\MVoxel.exe"
-    Move-Item -LiteralPath $archiveTemporary -Destination $archive -ErrorAction Stop
+    if (Test-Path -LiteralPath $archive -PathType Leaf) {
+        [IO.File]::Replace($archiveTemporary, $archive, (Join-Path $stage 'previous.zip'))
+    } else {
+        Move-Item -LiteralPath $archiveTemporary -Destination $archive -ErrorAction Stop
+    }
     $packageMb = (Get-ChildItem -LiteralPath $package -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
     Write-Host ("发布输出 {0:N1} MB，已打包为：{1}" -f $packageMb, $archive)
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
 
-# 只轮换由本脚本命名的成品，按文件名中的构建时间排序。
-$archives = @(Get-ChildItem -LiteralPath $archiveDir -File |
+# 三段版本按数字比较，旧时间戳包排在版本包后。
+$files = Get-ChildItem -LiteralPath $archiveDir -File
+$archives = @($files | Where-Object { $_.Name -match "^MVoxel-v$versionPattern-win-x64\.zip$" } |
+    Sort-Object { [version]($_.BaseName -replace '^MVoxel-v|-win-x64$', '') } -Descending)
+$archives += @($files |
     Where-Object { $_.Name -match '^MVoxel-portable-[0-9]{8}-[0-9]{6}\.zip$' } |
     Sort-Object Name -Descending)
-# 即使系统时钟回拨，也始终保住刚完成的包。
+# 始终保留本次生成的包。
 $expired = @($archives | Where-Object { $_.FullName -ne $archive } | Select-Object -Skip ($KeepArchives - 1))
 foreach ($old in $expired) {
     Write-Host "删除较旧的便携包：$($old.Name)"
