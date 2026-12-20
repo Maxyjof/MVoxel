@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json;
 using ImGuiNET;
 using MVoxel.Core;
+using MVoxel.Editor.Templates;
 using MVoxel.Project;
 using MVoxel.Scene;
 using MVoxel.Voxels;
@@ -736,7 +737,44 @@ internal partial class ImGuiEditorWindow
             return;
         }
 
-        ImportVoxFromPath(path);
+        if (!path.EndsWith(".vox", StringComparison.OrdinalIgnoreCase))
+        {
+            ImportVoxFromPath(path);
+            return;
+        }
+
+        var project = _project;
+        if (!_projectOperation.TryStart(UiText.Get("导入 MagicaVoxel 模型"), Path.GetFileName(path),
+            (token, report) => PrepareVoxImport(path, token, report),
+            prepared =>
+            {
+                if (ReferenceEquals(project, _project)) ImportVoxFromPath(path, prepared);
+            },
+            error => SetStatus(UiText.Format($"导入 .vox 失败：{error.Message}")),
+            () => SetStatus(UiText.Get("已取消导入"))))
+            SetStatus(UiText.Get("请等待当前项目操作完成后再导入"));
+    }
+
+    private sealed record PreparedVoxImport(VoxelWorld World, MaterialExchangeMetadata? Materials);
+
+    private static PreparedVoxImport PrepareVoxImport(string path, CancellationToken token,
+        Action<BlockingOperationProgress>? report = null)
+    {
+        report?.Invoke(new BlockingOperationProgress(UiText.Get("正在读取 MagicaVoxel 文件…"), .1F, true));
+        var document = VoxFormat.ReadDocument(path);
+        token.ThrowIfCancellationRequested();
+        report?.Invoke(new BlockingOperationProgress(UiText.Get("正在合并模型实例…"), .4F, true));
+        var world = VoxFormat.Compose(document);
+        token.ThrowIfCancellationRequested();
+        report?.Invoke(new BlockingOperationProgress(UiText.Get("正在整理材质…"), .8F, true));
+        // 重叠实例可能覆盖材质，只保留最终世界中实际使用的槽。
+        var usedSlots = new HashSet<ushort>();
+        foreach (var (_, value) in world.EnumerateOccupied())
+            if (value.MaterialSlot != 0) usedSlots.Add(value.MaterialSlot);
+        var materials = VoxMaterialExchange.BuildImportMetadata(document,
+            Path.GetFileNameWithoutExtension(path), usedSlots);
+        token.ThrowIfCancellationRequested();
+        return new PreparedVoxImport(world, materials);
     }
 
     /// <summary>
@@ -746,8 +784,9 @@ internal partial class ImGuiEditorWindow
     /// 从导入菜单抽出，让自动化与命令行能不经文件对话框直接导入
     /// </remarks>
     /// <param name="path">体素模型路径</param>
+    /// <param name="prepared">菜单导入时已在后台准备的模型和材质</param>
     /// <returns>导入结果，失败时带 error</returns>
-    private object? ImportVoxFromPath(string path)
+    private object? ImportVoxFromPath(string path, PreparedVoxImport? prepared = null)
     {
         if (_project is null) return new { error = UiText.Get("没有打开项目") };
         var extension = Path.GetExtension(path).ToLowerInvariant();
@@ -757,19 +796,7 @@ internal partial class ImGuiEditorWindow
             MaterialExchangeMetadata? materials = null;
             if (extension == ".vox")
             {
-                // .vox 的材质写在 MATL 里（金属、玻璃、发光），必须随体素一起转成项目材质，
-                // 否则镜面数据在导入这一步就丢了
-                var document = VoxFormat.ReadDocument(path);
-                world = VoxFormat.Compose(document);
-                // 只导入体素真正用到的材质槽，避免把整张色板的空白 MATL 全建成项目材质
-                var usedSlots = new HashSet<ushort>();
-                foreach (var (_, value) in world.EnumerateOccupied())
-                {
-                    if (value.MaterialSlot != 0) usedSlots.Add(value.MaterialSlot);
-                }
-
-                materials = VoxMaterialExchange.BuildImportMetadata(document,
-                    Path.GetFileNameWithoutExtension(path), usedSlots);
+                (world, materials) = prepared ?? PrepareVoxImport(path, CancellationToken.None);
             }
             else
             {
@@ -998,7 +1025,8 @@ internal partial class ImGuiEditorWindow
             "Assets/Worlds/" + worldFile, voxelCount, "Empty", UiText.Get("MagicaVoxel 导入")));
 
         // 相机按导入模型的包围盒重新取景，避免沿用旧场景机位而看不到新模型
-        if (world.TryGetBounds(out var minimum, out var maximum))
+        var hasBounds = world.TryGetBounds(out var minimum, out var maximum);
+        if (hasBounds)
         {
             // 单模型资产读取时以包围盒最小点重新定基，再叠加资产的原点偏移。
             // 相机必须对准场景实际加载的坐标，而不是导入前的 VOX 坐标。
@@ -1027,7 +1055,14 @@ internal partial class ImGuiEditorWindow
         SceneSerializer.Save(Path.Combine(scenesDirectory, fileName), scene);
 
         _activeSceneRelativePath = "Scenes/" + fileName;
-        LoadWorldForProject(project);
+        // 复用刚写出的世界，按资产加载规则重新定基，省去读盘、解压与解码。
+        Dictionary<string, ProjectTemplateCatalog.TemplateWorldHandoff>? handoff = null;
+        if (hasBounds && worldFile.EndsWith(".mvmodel", StringComparison.OrdinalIgnoreCase))
+        {
+            var assetPath = Path.GetFullPath(Path.Combine(project.AssetsPath, "Worlds", worldFile));
+            handoff = new(StringComparer.OrdinalIgnoreCase) { [assetPath] = new(world, minimum) };
+        }
+        LoadWorldForProject(project, handoff: handoff);
         FrameCameraOnWorld();
         _sceneDocumentDirty = false;
         return _activeSceneRelativePath;

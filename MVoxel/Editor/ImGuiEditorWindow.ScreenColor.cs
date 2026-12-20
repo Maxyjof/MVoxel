@@ -33,13 +33,13 @@ internal sealed partial class ImGuiEditorWindow
             {
                 if (TrySampleSceneVoxel(ImGui.GetIO().MousePos))
                 {
-                    _activeTool = EditorTool.Draw;
+                    if (_activeTool is EditorTool.Pick or EditorTool.Erase or EditorTool.Eyedropper) _activeTool = EditorTool.Draw;
                     _screenColorSampling = false;
                 }
                 else if (EditorScreenColorSampler.TrySample(out var color))
                 {
                     _sampledBrushColor = color;
-                    _activeTool = EditorTool.Draw;
+                    if (_activeTool is EditorTool.Pick or EditorTool.Erase or EditorTool.Eyedropper) _activeTool = EditorTool.Draw;
                     _screenColorSampling = false;
                     SetStatus(UiText.Format($"已取显示颜色：RGB({color.R}, {color.G}, {color.B})"));
                 }
@@ -60,17 +60,15 @@ internal sealed partial class ImGuiEditorWindow
         var gizmoRadius = Math.Clamp(Math.Min(size.X, size.Y) * .07F, 28F, 36F);
         if (Vector2.Distance(mouse, gizmoCenter) <= gizmoRadius + 8F) return false;
         var hit = PickVoxel(mouse, origin, size, GetSceneCamera());
-        if (hit is not { } voxel || !GetRenderWorld(uint.MaxValue, true).TryGet(voxel.Coordinate, out var value) ||
+        if (hit is not { } voxel ||
             _sceneDocument is null || !_objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true,
-                voxel.Coordinate, out var owner, out _)) return false;
-        _sampledBrushColor = value.Color;
-        _selectedSceneObjectId = owner;
-        // 曲线渲染器生成的体素只用于取样颜色，不会成为绘制目标
-        _voxelEditTargetId = IsVoxelEditableObject(owner) ? owner : null;
-        EnsureModelBrushMaterialTarget();
-        SetModelBrushMaterialSlot(value.MaterialSlot);
-        _brushEmissive = (value.Flags & (byte)MVoxel.Voxels.VoxelFlags.Emissive) != 0;
-        SetStatus(UiText.Format($"已取体素原色：RGB({value.Color.R}, {value.Color.G}, {value.Color.B})，并取样材质与发光标记"));
+                voxel.Coordinate, out var owner, out var value)) return false;
+        if (_voxelEditTargetId is null)
+        {
+            _selectedSceneObjectId = owner;
+            _voxelEditTargetId = IsVoxelEditableObject(owner) ? owner : null;
+        }
+        SampleModelBrush(owner, value);
         return true;
     }
 }

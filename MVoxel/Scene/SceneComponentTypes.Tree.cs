@@ -83,7 +83,7 @@ public static partial class SceneComponentTypes
     /// <param name="component">组件记录</param>
     /// <returns>曲线渲染器、树生成器或瓷砖铺设时为真</returns>
     public static bool IsGeneratedVoxelComponent(ComponentRecord? component) =>
-        IsCurveRenderer(component) || IsTreeGenerator(component) || IsTileLayer(component);
+        IsGeometryRenderer(component) || IsCurveRenderer(component) || IsTreeGenerator(component) || IsTileLayer(component);
 
     /// <summary>
     /// 场景对象上第一个启用的程序化体素组件
@@ -102,7 +102,7 @@ public static partial class SceneComponentTypes
     /// <returns>是否读取成功</returns>
     public static bool TryReadGeneratedVoxels(ComponentRecord component, out VoxelWorld world, out ulong signature)
     {
-        var fallback = IsCurveRenderer(component)
+        var fallback = IsGeometryRenderer(component) ? ReadGeometryRenderer(component).Value : IsCurveRenderer(component)
             ? ReadCurveRenderer(component).VoxelValue
             : IsTreeGenerator(component)
                 ? ReadTreeGenerator(component).BarkValue
@@ -136,11 +136,25 @@ public static partial class SceneComponentTypes
     /// <param name="truncated">是否因达到上限而截断</param>
     /// <returns>局部坐标的体素世界</returns>
     public static VoxelWorld BuildGeneratedVoxels(ComponentRecord component, int maximumVoxels,
-        GeneratedVoxelContext? context, out bool truncated)
+        GeneratedVoxelContext? context, out bool truncated) =>
+        GenerateAndStore(component, maximumVoxels, context, out truncated, automatic: false);
+
+    internal const int AutoVoxelLimit = 100_000;
+
+    internal static VoxelWorld AutoGenerate(ComponentRecord component, GeneratedVoxelContext? context) =>
+        GenerateAndStore(component, AutoVoxelLimit + 1, context, out _, automatic: true);
+
+    private static VoxelWorld GenerateAndStore(ComponentRecord component, int maximumVoxels,
+        GeneratedVoxelContext? context, out bool truncated, bool automatic)
     {
         truncated = false;
         VoxelWorld world;
-        if (IsCurveRenderer(component))
+        if (IsGeometryRenderer(component))
+        {
+            world = ReadGeometryRenderer(component).Generate(maximumVoxels, out truncated);
+            if (truncated && !automatic) return world;
+        }
+        else if (IsCurveRenderer(component))
         {
             var curve = ReadCurveRenderer(component);
             if (curve.Output == CurveOutputMode.Scatter)
@@ -150,7 +164,9 @@ public static partial class SceneComponentTypes
                     : context?.ResolveSource?.Invoke(curve.ScatterSource)
                       ?? new VoxelSource { Error = UiText.Get("无法读取体素源资产") };
                 world = SplineScatter.Generate(curve, source, context, maximumVoxels, out truncated,
-                    out var message, out var stationCount, out var placedCount);
+                    out var message, out var stationCount, out var placedCount, out var voxelLimitReached);
+                // 站点上限与体素预算独立，站点过多时仍可自动更新小模型。
+                if (automatic && !voxelLimitReached) truncated = false;
                 LastScatterMessage = message;
                 LastScatterStations = stationCount;
                 LastScatterPlaced = placedCount;
@@ -169,18 +185,19 @@ public static partial class SceneComponentTypes
         }
         else if (IsTileLayer(component))
         {
-            world = BuildTileLayerVoxels(component, maximumVoxels, context);
+            world = BuildTileLayerVoxels(component, maximumVoxels, context, out truncated);
         }
         else
         {
             return new VoxelWorld();
         }
 
-        var signature = ComputeGeneratedSignature(component);
-        // 曲线散布与树、瓷砖的结果可能逐格不同，必须保存颜色、材质与标记
-        GeneratedVoxelData.Write(component, world, signature,
-            includeValues: IsTreeGenerator(component) || IsTileLayer(component) ||
-                           IsCurveRenderer(component) && ReadCurveRenderer(component).Output == CurveOutputMode.Scatter);
+        if (automatic && (world.OccupiedVoxelCount > AutoVoxelLimit || truncated))
+        {
+            GeneratedVoxelData.Pause(component);
+            return new VoxelWorld();
+        }
+        WriteGeneratedVoxels(component, world, ComputeGeneratedSignature(component));
         return world;
     }
 
@@ -236,6 +253,7 @@ public static partial class SceneComponentTypes
     /// <returns>64 位指纹；不是程序化组件时为 0</returns>
     public static ulong ComputeGeneratedSignature(ComponentRecord component)
     {
+        if (IsGeometryRenderer(component)) return ReadGeometryRenderer(component).Signature();
         if (IsCurveRenderer(component)) return ReadCurveRenderer(component).GenerationSignature();
         if (IsTreeGenerator(component)) return ReadTreeGenerator(component).GenerationSignature();
         if (IsTileLayer(component)) return ReadTileLayer(component).GenerationSignature(component);
@@ -276,15 +294,26 @@ public static partial class SceneComponentTypes
         regenerated = false;
         truncated = false;
         if (!IsGeneratedVoxelComponent(component)) return false;
+        if (GeneratedVoxelData.Pending(component))
+        {
+            TryReadGeneratedVoxels(component, out world, out _);
+            return true;
+        }
         if (TryReadGeneratedVoxels(component, out var stored, out var storedSignature) &&
-            !IsTileLayer(component) &&
-            (IsTreeGenerator(component) || storedSignature == ComputeGeneratedSignature(component)))
+            storedSignature == ComputeGeneratedSignature(component) &&
+            (!IsTileLayer(component) || GeneratedVoxelData.Cleared(component) || GeneratedVoxelData.Exceeds(component, AutoVoxelLimit)))
         {
             world = stored;
             return true;
         }
 
-        world = BuildGeneratedVoxels(component, maximumVoxels, context, out truncated);
+        world = GenerateAndStore(component, Math.Min(maximumVoxels, AutoVoxelLimit + 1), context,
+            out truncated, automatic: true);
+        if (GeneratedVoxelData.Pending(component))
+        {
+            truncated = false;
+            TryReadGeneratedVoxels(component, out world, out _);
+        }
         regenerated = true;
         return true;
     }

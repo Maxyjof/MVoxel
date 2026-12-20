@@ -48,16 +48,36 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawPaletteContentsCore()
     {
         EnsureModelBrushMaterialTarget();
+        if (!ImGui.BeginTabBar("##brushTabs")) return;
+        var libraryOpen = true;
+        if (ImGui.BeginTabItem(UiText.Get("笔刷库"), ref libraryOpen,
+                _selectBrushLibrary ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+        {
+            DrawBrushLibrary();
+            ImGui.EndTabItem();
+        }
+        if (ImGui.BeginTabItem(UiText.Get("完整色板")))
+        {
+            DrawFullBrushPalette();
+            ImGui.EndTabItem();
+        }
+        _selectBrushLibrary = false;
+        ImGui.EndTabBar();
+    }
+
+    private void DrawFullBrushPalette()
+    {
         ImGui.SeparatorText(UiText.Get("画笔颜色"));
         var color = _sampledBrushColor ?? _palette[Math.Clamp(_paletteIndex, 0, VoxelPalette.EntryCount - 1)];
-        ImGui.ColorButton(UiText.Get("当前画笔颜色"), new Vector4(color.R / 255F, color.G / 255F, color.B / 255F, color.A / 255F),
-            ImGuiColorEditFlags.NoTooltip, new Vector2(ImGui.GetFrameHeight() * 2F, ImGui.GetFrameHeight()));
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Format($"新方块基础色：RGB({color.R}, {color.G}, {color.B})，Alpha {color.A}"));
+        var rgba = BrushVector(color);
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
+        if (DrawColorField("##current", ref rgba))
+            _sampledBrushColor = new Rgba32(ToByte(rgba.X), ToByte(rgba.Y), ToByte(rgba.Z), ToByte(rgba.W));
         var label = _sampledBrushColor.HasValue ? UiText.Get("取样色") : UiText.Format($"色板 {_paletteIndex + 1}");
         ContinueMaterialControl(ImGui.CalcTextSize(label).X);
         ImGui.TextUnformatted(label);
         var sampling = _screenColorSampling;
-        var sampleLabel = sampling ? UiText.Get("取消取色") : UiText.Get("取色");
+        var sampleLabel = sampling ? UiText.Get("取消取色") : ShortcutLabel(UiText.Get("取色"), "viewport.sample");
         ContinueMaterialControl(MaterialButtonWidth(sampleLabel));
         if (ImGui.Button(sampleLabel))
         {
@@ -75,7 +95,7 @@ internal sealed partial class ImGuiEditorWindow
         DrawBrushProperties();
     }
 
-    private void DrawBrushMaterialSelectorCore()
+    private void DrawBrushMaterialSelectorCore(bool compact = false)
     {
         EnsureModelBrushMaterialTarget();
         var component = FindBrushModelComponent();
@@ -88,7 +108,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         var selected = FindCurrentBrushMaterial();
         var display = _brushMaterialSlot == 0 ? UiText.Get("槽0 · 默认材质") : UiText.Format($"槽{_brushMaterialSlot} · {selected?.Name}");
-        ImGui.SetNextItemWidth(StableContentWidth());
+        ImGui.SetNextItemWidth(compact ? -1F : StableContentWidth());
         if (ImGui.BeginCombo("##绘制材质", display))
         {
             if (ImGui.Selectable(UiText.Get("槽0 · 默认材质"), _brushMaterialSlot == 0)) SetModelBrushMaterialSlot(0);
@@ -103,9 +123,19 @@ internal sealed partial class ImGuiEditorWindow
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(binding.MaterialAsset);
                 ImGui.PopID();
             }
+            if (_project is not null && _brushMaterials.Count > 0)
+            {
+                ImGui.SeparatorText(UiText.Get("项目材质"));
+                DrawMaterialAssetChoices(asset =>
+                {
+                    if (!SelectBrushAsset(RelativeMaterialAssetPath(asset)))
+                        SetStatus(UiText.Get("无法使用该材质，请检查资产或模型槽位。"));
+                }, selected is null || IsEmbeddedStageMaterial(selected) ? null : RelativeMaterialAssetPath(selected));
+            }
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("本模型的本地槽位，仅用于新方块；切换模型后恢复槽0"));
+        if (compact) return;
         selected = FindCurrentBrushMaterial();
         if (selected is not null && !IsEmbeddedStageMaterial(selected) && ImGui.Button(UiText.Get("打开材质检查器"))) OpenMaterialInspector(selected);
     }

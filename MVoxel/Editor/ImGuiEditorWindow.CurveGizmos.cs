@@ -470,6 +470,7 @@ internal sealed partial class ImGuiEditorWindow
             if (Vector2.Distance(mouse, screen) > 8F) continue;
             var candidateUnits = MathF.Max(0.0001F,
                 candidateDepth / MathF.Max(1F, SceneProjection.FocalLength(size, camera)));
+            _curvePage = CurvePage.Points;
             _curvePointIndex = candidate;
             _curveActiveHandle = CurveHandleKind.Point;
             // 其他工具下点一下只切换当前控制点，拖动仍由对应工具的手柄负责

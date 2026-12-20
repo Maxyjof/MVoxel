@@ -114,14 +114,13 @@ public static partial class SceneComponentTypes
     /// <param name="context">生成上下文，缺少时返回空结果</param>
     /// <returns>局部坐标的体素世界</returns>
     internal static VoxelWorld BuildTileLayerVoxels(ComponentRecord component, int maximumVoxels,
-        GeneratedVoxelContext? context)
+        GeneratedVoxelContext? context, out bool truncated)
     {
         var data = ReadTileLayer(component);
         var source = ResolveTileSource(component, data, context);
         var result = TileProjector.Build(component, data, source, context, maximumVoxels);
         LastTileStats = result.Stats;
-        var signature = data.GenerationSignature(component);
-        GeneratedVoxelData.Write(component, result.World, signature, includeValues: true);
+        truncated = result.Stats.Truncated;
         return result.World;
     }
 

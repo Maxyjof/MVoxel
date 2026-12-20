@@ -401,6 +401,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         //只写组件映射，不改体素内容或本地编号
         SceneComponentTypes.WriteVoxelModel(component, data with { MaterialSlots = bindings.Values.OrderBy(item => item.Slot).ToArray() });
+        _runtimeMaterialRefreshAt = 0;
         EnsureModelBrushMaterialTarget();
         MarkSceneDocumentDirty();
         InvalidateComposedWorldCache();

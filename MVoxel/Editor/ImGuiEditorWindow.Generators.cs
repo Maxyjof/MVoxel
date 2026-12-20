@@ -419,7 +419,7 @@ internal sealed partial class ImGuiEditorWindow
                     ((packed >> 16) & 255) / 255F,
                     ((packed >> 8) & 255) / 255F,
                     (packed & 255) / 255F);
-                if (ImGui.ColorEdit3(label, ref color))
+                if (DrawColorField(label, ref color))
                 {
                     var r = (long)Math.Round(Math.Clamp(color.X, 0F, 1F) * 255F);
                     var g = (long)Math.Round(Math.Clamp(color.Y, 0F, 1F) * 255F);

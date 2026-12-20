@@ -557,13 +557,11 @@ public static class SceneValidation
                 errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的曲线渲染器组件"));
             if (sceneObject.Components.Count(SceneComponentTypes.IsTreeGenerator) > 1)
                 errors.Add(UiText.Format($"对象“{sceneObject.Name}”包含重复的树生成器组件"));
-            if (sceneObject.Components.Any(component =>
-                    SceneComponentTypes.IsCurveRenderer(component) || SceneComponentTypes.IsTreeGenerator(component)) &&
-                sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel))
+            var generators = sceneObject.Components.Count(SceneComponentTypes.IsGeneratedVoxelComponent);
+            if (generators > 0 && sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel))
                 errors.Add(UiText.Format($"对象“{sceneObject.Name}”不能同时挂载程序化生成组件与模型组件"));
-            if (sceneObject.Components.Any(SceneComponentTypes.IsCurveRenderer) &&
-                sceneObject.Components.Any(SceneComponentTypes.IsTreeGenerator))
-                errors.Add(UiText.Format($"对象“{sceneObject.Name}”不能同时挂载曲线渲染器与树生成器"));
+            if (generators > 1)
+                errors.Add(UiText.Format($"对象“{sceneObject.Name}”只能挂载一个体素生成组件"));
         }
 
         return errors;

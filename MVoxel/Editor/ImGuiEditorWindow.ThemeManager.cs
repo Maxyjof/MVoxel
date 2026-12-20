@@ -63,7 +63,7 @@ internal sealed partial class ImGuiEditorWindow
             var color = System.Drawing.Color.FromArgb(colors[i]);
             var value = new Vector3(color.R / 255F, color.G / 255F, color.B / 255F);
             ImGui.SetNextItemWidth(Math.Max(120F, ImGui.GetContentRegionAvail().X * .55F));
-            if (!ImGui.ColorEdit3(ThemeColorLabels[i], ref value)) continue;
+            if (!DrawColorField(ThemeColorLabels[i], ref value)) continue;
             colors[i] = System.Drawing.Color.FromArgb(255, (int)(value.X * 255F), (int)(value.Y * 255F), (int)(value.Z * 255F)).ToArgb();
             try { EditorPalette.SaveTheme(name, colors); EditorPalette.ApplyTheme(name); ApplyImGuiStyle(); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

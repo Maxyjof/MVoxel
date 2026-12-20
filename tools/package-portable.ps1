@@ -94,6 +94,16 @@ MVoxel Windows x64 绿色版
         [Text.UTF8Encoding]::new($false))
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory($package, $archiveTemporary, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    # 确认压缩包可打开且启动文件完整，再更新最新版并轮换旧包。
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($archiveTemporary)
+    try {
+        $entry = $zip.GetEntry('MVoxel.exe')
+        if (!$entry -or $entry.Length -ne (Get-Item -LiteralPath $exe).Length) {
+            throw 'Portable ZIP has a missing or incomplete MVoxel.exe.'
+        }
+    } finally {
+        $zip.Dispose()
+    }
     # 只从干净的发布目录压缩，避免把用户的便携数据带入 ZIP。更新时保留用户额外文件。
     New-Item -ItemType Directory -Path $latest -Force | Out-Null
     Get-ChildItem -LiteralPath $package -Force | Copy-Item -Destination $latest -Recurse -Force
@@ -109,7 +119,10 @@ MVoxel Windows x64 绿色版
 $archives = @(Get-ChildItem -LiteralPath $archiveDir -File |
     Where-Object { $_.Name -match '^MVoxel-portable-[0-9]{8}-[0-9]{6}\.zip$' } |
     Sort-Object Name -Descending)
-$archives | Select-Object -Skip $KeepArchives | ForEach-Object {
-    Write-Host "删除较旧的便携包：$($_.Name)"
-    Remove-Item -LiteralPath $_.FullName -Force
+# 即使系统时钟回拨，也始终保住刚完成的包。
+$expired = @($archives | Where-Object { $_.FullName -ne $archive } | Select-Object -Skip ($KeepArchives - 1))
+foreach ($old in $expired) {
+    Write-Host "删除较旧的便携包：$($old.Name)"
+    Remove-Item -LiteralPath $old.FullName -Force
 }
+Write-Host ("绿色版整理完成，保留 {0} 个，删除 {1} 个。" -f ($archives.Count - $expired.Count), $expired.Count)

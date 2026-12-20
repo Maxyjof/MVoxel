@@ -22,6 +22,7 @@ internal sealed partial class ImGuiEditorWindow
     private int _editorSettingsCategory;
     private int _projectSettingsCategory;
     private int _selectedShortcutScheme;
+    private string _shortcutNotice = string.Empty;
     private string _newShortcutSchemeName = string.Empty;
     private string _renameShortcutScheme = string.Empty;
     private string _shortcutSearch = string.Empty;
@@ -516,6 +517,17 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (BeginSettingsSubTab(UiText.Get("基本"), "editor.general.basic"))
             {
+                ImGui.TextUnformatted("Language / 语言");
+                ImGui.SetNextItemWidth(-1F);
+                if (ImGui.BeginCombo("##EditorLanguage", UiText.NextEnglish ? "English" : "简体中文"))
+                {
+                    if (ImGui.Selectable("简体中文", !UiText.NextEnglish)) UiText.Select(false);
+                    if (ImGui.Selectable("English", UiText.NextEnglish)) UiText.Select(true);
+                    ImGui.EndCombo();
+                }
+                if (UiText.SaveError is not null || UiText.English != UiText.NextEnglish)
+                    ImGui.TextWrapped(UiText.SaveError ?? (UiText.NextEnglish ? "Restart to apply" : "重启后生效"));
+                ImGui.Spacing();
                 ImGui.SetNextItemWidth(-1F);
                 ImGui.InputText(UiText.Get("项目根目录"), ref _editorSettings.ProjectRootPath, 2048, ImGuiInputTextFlags.AutoSelectAll);
                 if (ImGui.IsItemHovered())
@@ -890,6 +902,8 @@ internal sealed partial class ImGuiEditorWindow
                 unique = $"{name} {suffix++}";
             schemes.Add(scheme.Clone(unique));
             _selectedShortcutScheme = schemes.Count - 1;
+            scheme = schemes[_selectedShortcutScheme];
+            _renameShortcutScheme = scheme.Name;
             _newShortcutSchemeName = string.Empty;
             SaveEditorSettings();
         }
@@ -911,21 +925,61 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.SameLine();
         if (ImGui.Button(UiText.Get("恢复默认绑定")))
         {
-            foreach (var command in ShortcutCommands.All) scheme.Bindings[command.Id] = command.DefaultBinding;
-            SaveEditorSettings();
+            if (_shortcutNotice.Length > 0) ImGui.TextWrapped(_shortcutNotice);
+        foreach (var group in ShortcutCommands.All.GroupBy(c => c.Category))
+        {
+            bool heading = false;
+            foreach (var command in group)
+            {
+                var binding = scheme.Bindings.GetValueOrDefault(command.Id) ?? "";
+                if (_shortcutSearch.Length > 0 &&
+                    !command.DisplayName.Contains(_shortcutSearch, StringComparison.OrdinalIgnoreCase) &&
+                    !command.Category.Contains(_shortcutSearch, StringComparison.OrdinalIgnoreCase) &&
+                    !binding.Contains(_shortcutSearch, StringComparison.OrdinalIgnoreCase) &&
+                    !command.Id.Contains(_shortcutSearch, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!heading) ImGui.SeparatorText(group.Key);
+                heading = true;
+                ImGui.PushID(command.Id);
+                var clear = UiText.Get("清除");
+                var reset = UiText.Get("恢复默认");
+                var caption = binding.Length == 0 ? UiText.Get("未绑定") : binding;
+                var width = Math.Max(MaterialButtonWidth(caption), ImGui.GetFontSize() * 8);
+                float room = ImGui.GetContentRegionAvail().X;
+                float controls = width + MaterialButtonWidth(clear) + MaterialButtonWidth(reset) + 2 * ImGui.GetStyle().ItemSpacing.X;
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(command.DisplayName);
+                if (room - controls > ImGui.CalcTextSize(command.DisplayName).X + ImGui.GetStyle().ItemSpacing.X)
+                    ImGui.SameLine(ImGui.GetCursorPosX() + room - controls - 1);
+                if (ImGui.Button(caption, new Vector2(Math.Min(room, width), 0)))
+                {
+                    _shortcutNotice = string.Empty;
+                    ImGui.OpenPopup("##record");
+                }
+                if (ImGui.BeginPopup("##record"))
+                {
+                    ImGui.TextUnformatted(command.DisplayName);
+                    ImGui.TextUnformatted(UiText.Get("按下组合键，Esc 取消"));
+                    if (ShortcutBindingRouter.Capture() is { } chord)
+                    {
+                        if (!ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+                            SetShortcut(scheme, command, chord);
+                        ImGui.CloseCurrentPopup();
+                    }
+                    ImGui.EndPopup();
+                }
+                if (room >= controls) ImGui.SameLine();
+                if (ImGui.Button(clear)) SetShortcut(scheme, command, "");
+                if (room >= MaterialButtonWidth(clear) + MaterialButtonWidth(reset) + ImGui.GetStyle().ItemSpacing.X) ImGui.SameLine();
+                if (ImGui.Button(reset)) SetShortcut(scheme, command, command.DefaultBinding);
+                if (binding.Length > 0 && !ShortcutBindingRouter.Valid(binding))
+                    ImGui.TextWrapped(UiText.Get("无效键位，请重新绑定"));
+                else if (ShortcutBindingRouter.Conflict(scheme, command.Id, binding) is { } other)
+                    ImGui.TextWrapped(UiText.Format($"与「{other.DisplayName}」冲突"));
+                ImGui.PopID();
+            }
         }
 
-        ImGui.SameLine();
-        ImGui.BeginDisabled(schemes.Count <= 1);
-        if (ImGui.Button(UiText.Get("删除方案")))
-        {
-            schemes.RemoveAt(_selectedShortcutScheme);
-            _selectedShortcutScheme = Math.Clamp(_selectedShortcutScheme, 0, schemes.Count - 1);
-            if (!schemes.Any(item => string.Equals(item.Name, _editorSettings.ActiveShortcutScheme, StringComparison.OrdinalIgnoreCase)))
-                _editorSettings.ActiveShortcutScheme = schemes[_selectedShortcutScheme].Name;
-            SaveEditorSettings();
-            ImGui.EndDisabled();
-            ImGui.EndChild();
+        ImGui.EndChild();
             return;
         }
         ImGui.EndDisabled();
@@ -944,7 +998,7 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
 
-        DrawSettingsSectionHeader(UiText.Get("按命令修改绑定"), UiText.Get("使用 Ctrl/Shift/Alt + 按键格式，例如 Ctrl+Z"));
+        DrawSettingsSectionHeader(UiText.Get("按命令修改绑定"), UiText.Get("点击键位后按下组合键，Esc 取消。绘制工具和场景变换可共用键位。"));
         ImGui.SetNextItemWidth(-1F);
         ImGui.InputTextWithHint("##快捷键搜索", UiText.Get("搜索命令、分类或按键"), ref _shortcutSearch, 128, ImGuiInputTextFlags.AutoSelectAll);
         foreach (var command in ShortcutCommands.All)
@@ -969,6 +1023,21 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.EndChild();
+    }
+
+    private void SetShortcut(ShortcutScheme scheme, ShortcutCommandDefinition command, string binding)
+    {
+        if (ShortcutBindingRouter.Conflict(scheme, command.Id, binding) is { } other)
+            _shortcutNotice = UiText.Format($"{binding} 已用于「{other.DisplayName}」，请先清除原绑定。");
+        else if (binding is "Enter" or "Escape" or "Tab" or "Alt+F4")
+            _shortcutNotice = UiText.Get("该按键由界面或系统保留。");
+        else
+        {
+            _shortcutNotice = string.Empty;
+            scheme.Bindings[command.Id] = binding;
+            SaveEditorSettings();
+        }
+        if (_shortcutNotice.Length > 0) SetStatus(_shortcutNotice);
     }
 
     private void DrawEditorAppearanceSettings()
@@ -1362,8 +1431,7 @@ internal sealed partial class ImGuiEditorWindow
         var editableColor = new Vector4(
             paletteColor.R / 255F, paletteColor.G / 255F,
             paletteColor.B / 255F, paletteColor.A / 255F);
-        if (ImGui.ColorEdit4(UiText.Format($"编辑颜色 #{_paletteIndex}"), ref editableColor,
-                ImGuiColorEditFlags.DisplayRGB | ImGuiColorEditFlags.Uint8))
+        if (DrawColorField(UiText.Format($"编辑颜色 #{_paletteIndex}"), ref editableColor))
         {
             _palette[_paletteIndex] = new Rgba32(
                 (byte)Math.Clamp((int)MathF.Round(editableColor.X * 255F), 0, 255),

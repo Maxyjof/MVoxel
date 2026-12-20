@@ -181,11 +181,7 @@ internal sealed partial class ImGuiEditorWindow
 
         BeginInspectorField(UiText.Get("目标颜色"), UiText.Get("要挑选的体素颜色；透明度也参与匹配。"));
         var color = new Vector4(data.ColorR / 255F, data.ColorG / 255F, data.ColorB / 255F, data.ColorA / 255F);
-        var pickerWidth = MathF.Max(ImGui.GetFontSize() * 4F, ImGui.GetContentRegionAvail().X -
-            ImGui.CalcTextSize(UiText.Get("取笔刷色")).X - ImGui.GetStyle().FramePadding.X * 2F - ImGui.GetStyle().ItemSpacing.X);
-        ImGui.SetNextItemWidth(pickerWidth);
-        if (ImGui.ColorEdit4("##VoxelSelectionColor", ref color,
-                ImGuiColorEditFlags.Float | ImGuiColorEditFlags.AlphaBar))
+        if (DrawBrushColorField("##VoxelSelectionColor", ref color))
         {
             data = data with
             {
@@ -194,15 +190,7 @@ internal sealed partial class ImGuiEditorWindow
             changed = true;
         }
 
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(UiText.Get("点开色条取任意颜色"));
-        ImGui.SameLine();
-        if (ImGui.SmallButton(UiText.Get("取笔刷色")))
-        {
-            var brush = _sampledBrushColor ?? _palette[Math.Clamp(_paletteIndex, 0, VoxelPalette.EntryCount - 1)];
-            data = data with { ColorR = brush.R, ColorG = brush.G, ColorB = brush.B, ColorA = brush.A };
-            changed = true;
-        }
+
 
         var tolerance = data.ColorTolerance;
         if (InspectorDragFloatField(UiText.Get("颜色容差"), UiText.Get("逐通道允许的最大差值。0 只匹配完全相同的颜色；调大可容忍相近色，255 等于不按颜色筛选。"), ref tolerance, .5F, 0F, 255F, "%.0f"))
@@ -351,8 +339,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         BeginInspectorField(UiText.Get("换成颜色"), UiText.Get("选中体素统一换成这个颜色；透明度小于 255 会自动加上半透明标记。"));
-        ImGui.ColorEdit4("##VoxelSelectionPaintColor", ref _voxelSelectionPaintColor,
-            ImGuiColorEditFlags.Float | ImGuiColorEditFlags.AlphaBar);
+        DrawColorField("##VoxelSelectionPaintColor", ref _voxelSelectionPaintColor);
         ImGui.Checkbox(UiText.Get("保留自发光标记"), ref _voxelSelectionKeepEmissive);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("关闭后换色的体素不再发光"));
         ImGui.Checkbox(UiText.Get("保留材质槽"), ref _voxelSelectionKeepMaterial);

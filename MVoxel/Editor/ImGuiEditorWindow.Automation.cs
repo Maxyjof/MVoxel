@@ -202,7 +202,7 @@ internal sealed partial class ImGuiEditorWindow
         new("voxel.stroke", UiText.Get("编辑动作"), UiText.Get("模拟体素笔画"),
             UiText.Get("按屏幕点列复现一次绘制，默认只计算落格不写入；返回平面法线、层值与格子明细，便于验证一笔是否锁在同一平面"),
             [Param("points", "number[][]", true, UiText.Get("屏幕坐标点列，相对场景视口左上角")),
-             Param("tool", "string", false, UiText.Get("draw、erase、recolor 或 box，默认 draw")),
+             Param("tool", "string", false, UiText.Get("draw、erase、recolor、box、geometry 或 curve，默认 draw")),
              Param("shift", "boolean", false, UiText.Get("按住 Shift，画笔与橡皮擦互换")),
              Param("commit", "boolean", false, UiText.Get("是否真正写入，默认 false 只计算")),
              Param("radius", "integer", false, UiText.Get("笔刷半径，默认用当前笔刷设置")),
@@ -305,6 +305,8 @@ internal sealed partial class ImGuiEditorWindow
             [Param("path", "string", true, UiText.Get("输出 PNG 路径"))]),
         new("ui.setCenterTab", UiText.Get("界面"), UiText.Get("切换中央页面"), UiText.Get("把中央区域切到场景或渲染页面，等同点击页签"),
             [Param("tab", "string", true, UiText.Get("scene 或 render"))]),
+        new("ui.curvePage", UiText.Get("界面"), UiText.Get("曲线渲染器"), UiText.Get("切换曲线检查器页面"),
+            [Param("page", "string", true, "Shape / Points / Output")]),
         new("ui.status", UiText.Get("界面"), UiText.Get("读取状态栏"), UiText.Get("读取编辑器状态栏文本"), []),
         new("project.info", UiText.Get("项目"), UiText.Get("读取项目信息"), UiText.Get("读取当前项目的路径、场景与统计"), []),
         new("scene.components.list", UiText.Get("场景"), UiText.Get("列出对象组件"), UiText.Get("列出对象上全部组件的类型、启用状态、体素数量与生成器待更新状态"),
@@ -386,6 +388,17 @@ internal sealed partial class ImGuiEditorWindow
              Param("generate", "boolean", false, UiText.Get("是否立即生成新树，默认 true"))]),
         new("tree.generate", UiText.Get("程序化体素"), UiText.Get("生成树体素"), UiText.Get("按当前参数重新生成一棵树，替换组件里的体素数据"),
             [.. TargetIdOrName]),
+        new("generator.bake", UiText.Get("程序化体素"), UiText.Get("烘焙为可编辑模型"), UiText.Get("将选中对象的生成结果转换为可绘制体素"),
+            [.. TargetIdOrName]),
+        new("model.boolean", UiText.Get("模型"), UiText.Get("布尔运算"), UiText.Get("按模型格坐标执行布尔运算"),
+            [.. TargetIdOrName, Param("operand", "string", true, UiText.Get("运算对象")),
+             Param("operation", "string", true, "Union / Difference / Intersection"),
+             Param("hide", "boolean", false, UiText.Get("应用后隐藏运算对象"))]),
+        new("model.extrude", UiText.Get("模型"), UiText.Get("展开"), UiText.Get("从指定格的外露面向外展开"),
+            [.. TargetIdOrName, Param("cell", "integer[3]", true, "XYZ"), Param("normal", "integer[3]", true, "XYZ"),
+             Param("depth", "integer", true, UiText.Get("深度"))]),
+        new("model.tool", UiText.Get("模型"), UiText.Get("选择绘制工具"), UiText.Get("进入指定模型的绘制模式并选择工具"),
+            [.. TargetIdOrName, Param("tool", "string", true, "Draw / Erase / Recolor / Eyedropper / Line / Box / Fill / Geometry / Curve / Extrude")]),
         new("tree.instantiate", UiText.Get("程序化体素"), UiText.Get("实例化树为模型"), UiText.Get("把树生成器替换成体素模型组件：之后可以进入绘制模式，撤销可恢复生成器"),
             [.. TargetIdOrName]),
         new("tree.create", UiText.Get("程序化体素"), UiText.Get("新建树对象"), UiText.Get("新建带树生成器的对象并生成一棵树"),
@@ -638,6 +651,16 @@ internal sealed partial class ImGuiEditorWindow
                 return new { returned = !IsAssetStage, saved = save && wasDirty, discarded = discard && wasDirty, status = _statusText };
             }),
             "ui.openRenderSection" => OpenRenderSection(payload),
+            "ui.curvePage" => RunOnUi(() =>
+            {
+                var selected = GetSelectedSceneObject();
+                if (selected is null || !selected.Components.Any(SceneComponentTypes.IsCurveRenderer) ||
+                    !Enum.TryParse<CurvePage>(ReadString(payload, "page"), true, out var page) || !Enum.IsDefined(page))
+                    throw new ArgumentException(UiText.Get("请选中曲线并指定有效页面"));
+                _curvePageOwner = selected.Id;
+                _curvePage = page;
+                return new { page = page.ToString() };
+            }),
             "ui.status" => new { status = _statusText },
             "project.info" => DescribeProject(),
             "scene.components.list" => DescribeSceneComponents(payload),
@@ -648,6 +671,50 @@ internal sealed partial class ImGuiEditorWindow
             "tree.get" => DescribeTreeGenerator(payload),
             "tree.set" => SetTreeGenerator(payload),
             "tree.generate" => GenerateTreeGenerator(payload),
+            "generator.bake" => RunOnUi(() =>
+            {
+                var target = RequireObject(payload);
+                var component = GetGeneratedVoxelComponent(target);
+                if (component is null || !_objectVoxels.TryGetWorld(target.Id, out var world) || world.OccupiedVoxelCount == 0)
+                    throw new InvalidOperationException(UiText.Get("启用组件并生成体素后才能烘焙。"));
+                InstantiateGeneratedVoxels(target, component, UiText.Get("体素模型"));
+                return new { baked = target.Components.Any(SceneComponentTypes.IsVoxelModel), count = world.OccupiedVoxelCount };
+            }),
+            "model.boolean" => RunOnUi(() =>
+            {
+                var target = RequireObject(payload);
+                var other = FindSceneObject(RequireScene(), ReadString(payload, "operand") ?? "");
+                if (other is null || !Enum.TryParse<ModelOperation>(ReadString(payload, "operation"), true, out var op) || !Enum.IsDefined(op))
+                    throw new ArgumentException(UiText.Get("布尔运算参数无效"));
+                return new { changed = ApplyBoolean(target, other, op, ReadBoolean(payload, "hide") ?? true) };
+            }),
+            "model.extrude" => RunOnUi(() =>
+            {
+                var target = RequireObject(payload);
+                VoxelCoord64 Coord(string key)
+                {
+                    var v = payload.GetProperty(key);
+                    return new VoxelCoord64(v[0].GetInt64(), v[1].GetInt64(), v[2].GetInt64());
+                }
+                var normal = Coord("normal");
+                var depth = ReadInteger(payload, "depth") ?? 0;
+                if (Math.Abs((double)normal.X) + Math.Abs((double)normal.Y) + Math.Abs((double)normal.Z) != 1 ||
+                    !_objectVoxels.TryGetWorld(target.Id, out var world) ||
+                    ModelFace.Find(world, Coord("cell"), normal) is not { } face || depth < 1 ||
+                    depth > ProceduralVoxelBudget / face.Cells.Count) throw new ArgumentException(UiText.Get("展开参数无效"));
+                return new { area = face.Cells.Count, changed = ApplyModelChanges(target, UiText.Get("展开"), face.Extrude(depth)) };
+            }),
+            "model.tool" => RunOnUi(() =>
+            {
+                var target = RequireObject(payload);
+                if (!target.Components.Any(c => SceneComponentTypes.IsVoxelModel(c) && c.Enabled) ||
+                    !Enum.TryParse<EditorTool>(ReadString(payload, "tool"), true, out var tool) ||
+                    !Enum.IsDefined(tool) || tool is EditorTool.Camera or EditorTool.Pick)
+                    throw new InvalidOperationException(UiText.Get("请选择启用的模型和有效的绘制工具。"));
+                RequestEnterVoxelDrawMode(target);
+                if (_voxelEditTargetId == target.Id) _activeTool = tool;
+                return new { active = _voxelEditTargetId == target.Id, tool = _activeTool.ToString() };
+            }),
             "tree.instantiate" => InstantiateTreeGenerator(payload),
             "tree.create" => CreateTreeObject(payload),
             "tilelayer.create" => CreateTileObject(payload),

@@ -11,7 +11,7 @@ namespace MVoxel.Editor.Settings;
 /// <summary>
 /// 可重新绑定的编辑器命令，命令 ID 稳定，显示名称支持中文界面
 /// </summary>
-public sealed record ShortcutCommandDefinition(string Id, string DisplayName, string DefaultBinding, string Category);
+public sealed record ShortcutCommandDefinition(string Id, string DisplayName, string DefaultBinding, string Category, bool DrawingOnly = false);
 
 /// <summary>
 /// 一组用户可切换的快捷键方案
@@ -127,6 +127,8 @@ public sealed class EditorSettingsDocument
 
     public ShortcutScheme ActiveScheme()
     {
+        foreach (var item in ShortcutSchemes)
+            if (string.Equals(item.Name, ActiveShortcutScheme, StringComparison.OrdinalIgnoreCase)) return item;
         Normalize();
         return ShortcutSchemes.First(scheme => string.Equals(scheme.Name, ActiveShortcutScheme,
             StringComparison.OrdinalIgnoreCase));
@@ -160,7 +162,10 @@ public sealed class EditorSettingsDocument
             scheme.Bindings ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var command in ShortcutCommands.All)
             {
-                if (!scheme.Bindings.ContainsKey(command.Id)) scheme.Bindings[command.Id] = command.DefaultBinding;
+                if (scheme.Bindings.ContainsKey(command.Id)) continue;
+                // 已有方案升级时，用户自定义的键位优先。
+                scheme.Bindings[command.Id] = ShortcutBindingRouter.Conflict(scheme, command.Id, command.DefaultBinding)
+                    is null ? command.DefaultBinding : string.Empty;
             }
         }
 
@@ -374,6 +379,14 @@ public sealed class ProjectSettingsDocument
 /// </summary>
 public static class ShortcutCommands
 {
+    public static bool Drawing(string id) => All.Any(c => c.Id == id && c.DrawingOnly);
+
+    public static bool Overlap(string a, string b)
+    {
+        static bool Scene(string id) => id.StartsWith("gizmo.", StringComparison.Ordinal) || id == "edit.delete";
+        return !(Scene(a) && Drawing(b) || Scene(b) && Drawing(a));
+    }
+
     public static readonly IReadOnlyList<ShortcutCommandDefinition> All = new ShortcutCommandDefinition[]
     {
         new("edit.undo", UiText.Get("撤销"), "Ctrl+Z", UiText.Get("编辑")),
@@ -384,8 +397,24 @@ public static class ShortcutCommands
         new("project.open", UiText.Get("打开项目"), "Ctrl+O", UiText.Get("项目")),
         new("project.save", UiText.Get("保存项目"), "Ctrl+S", UiText.Get("项目")),
         new("viewport.camera", UiText.Get("相机工具"), "C", UiText.Get("视口")),
-        new("viewport.draw", UiText.Get("绘制工具"), "B", UiText.Get("视口")),
-        new("viewport.erase", UiText.Get("擦除工具"), "E", UiText.Get("视口")),
+        new("viewport.sample", UiText.Get("屏幕取色"), "Shift+I", UiText.Get("视口")),
+        new("viewport.shortcuts", UiText.Get("快捷键方案"), "Ctrl+K", UiText.Get("视口")),
+        new("viewport.draw", UiText.Get("画笔"), "B", UiText.Get("绘制模式"), true),
+        new("viewport.erase", UiText.Get("橡皮擦"), "E", UiText.Get("绘制模式"), true),
+        new("viewport.recolor", UiText.Get("换色"), "R", UiText.Get("绘制模式"), true),
+        new("viewport.eyedropper", UiText.Get("吸管"), "I", UiText.Get("绘制模式"), true),
+        new("viewport.line", UiText.Get("直线"), "L", UiText.Get("绘制模式"), true),
+        new("viewport.box", UiText.Get("框选填充"), "X", UiText.Get("绘制模式"), true),
+        new("viewport.fill", UiText.Get("填充"), "K", UiText.Get("绘制模式"), true),
+        new("viewport.geometry", UiText.Get("几何体"), "H", UiText.Get("绘制模式"), true),
+        new("viewport.curve", UiText.Get("曲线"), "P", UiText.Get("绘制模式"), true),
+        new("viewport.extrude", UiText.Get("展开"), "T", UiText.Get("绘制模式"), true),
+        new("viewport.smaller", UiText.Get("减小笔刷半径"), "[", UiText.Get("绘制模式"), true),
+        new("viewport.larger", UiText.Get("增大笔刷半径"), "]", UiText.Get("绘制模式"), true),
+        new("viewport.emission", UiText.Get("切换自发光"), "M", UiText.Get("绘制模式"), true),
+        new("viewport.shape", UiText.Get("切换笔刷形状"), "V", UiText.Get("绘制模式"), true),
+        new("viewport.colorOnly", UiText.Get("切换只换颜色"), "Shift+R", UiText.Get("绘制模式"), true),
+        new("viewport.library", UiText.Get("笔刷库"), "Shift+B", UiText.Get("绘制模式"), true),
         new("viewport.focus", UiText.Get("聚焦选中体素"), "F", UiText.Get("视口")),
         new("viewport.toggleGrid", UiText.Get("显示/隐藏网格"), "G", UiText.Get("视口")),
         new("viewport.togglePanels", UiText.Get("显示/隐藏面板"), "Shift+Space", UiText.Get("视口")),
@@ -518,12 +547,61 @@ public static class ShortcutBindingRouter
         shift = false;
         alt = false;
         if (!scheme.Bindings.TryGetValue(commandId, out var binding)) return false;
-        var parts = binding.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0 || !TryGetImGuiKey(parts[^1], out imguiKey)) return false;
-        ctrl = parts.Any(part => part.Equals("Ctrl", StringComparison.OrdinalIgnoreCase));
-        shift = parts.Any(part => part.Equals("Shift", StringComparison.OrdinalIgnoreCase));
-        alt = parts.Any(part => part.Equals("Alt", StringComparison.OrdinalIgnoreCase));
-        return true;
+        if (string.IsNullOrWhiteSpace(binding)) return false;
+        var chord = Parse(binding);
+        (imguiKey, ctrl, shift, alt) = chord;
+        return imguiKey != ImGuiKey.None;
+    }
+
+    private readonly record struct Chord(ImGuiKey Key, bool Ctrl, bool Shift, bool Alt);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Chord> Parsed = new();
+
+    private static Chord Parse(string binding) => Parsed.GetOrAdd(binding, static text =>
+    {
+        var parts = text.ToUpperInvariant().Split('+', StringSplitOptions.TrimEntries);
+        if (!TryGetImGuiKey(parts[^1], out var key)) return default;
+        bool ctrl = false, shift = false, alt = false;
+        foreach (var part in parts.AsSpan(0, parts.Length - 1))
+        {
+            switch (part)
+            {
+                case "CTRL" when !ctrl: ctrl = true; break;
+                case "SHIFT" when !shift: shift = true; break;
+                case "ALT" when !alt: alt = true; break;
+                default: return default;
+            }
+        }
+        return new Chord(key, ctrl, shift, alt);
+    });
+
+    public static ShortcutCommandDefinition? Conflict(ShortcutScheme scheme, string id, string binding)
+    {
+        if (string.IsNullOrEmpty(binding) || Parse(binding).Key == ImGuiKey.None) return null;
+        return ShortcutCommands.All.FirstOrDefault(c => c.Id != id &&
+            scheme.Bindings.TryGetValue(c.Id, out var other) && !string.IsNullOrEmpty(other) &&
+            Parse(other) == Parse(binding) && ShortcutCommands.Overlap(id, c.Id));
+    }
+
+    public static bool Valid(string binding) => !string.IsNullOrEmpty(binding) && Parse(binding).Key != ImGuiKey.None;
+
+    public static string? Capture()
+    {
+        var io = ImGui.GetIO();
+        if (io.KeySuper) return null;
+        for (var key = ImGuiKey.Tab; key <= ImGuiKey.GraveAccent; key++)
+        {
+            if (!ImGui.IsKeyPressed(key, false)) continue;
+            var name = key switch
+            {
+                ImGuiKey.LeftBracket => "[", ImGuiKey.RightBracket => "]",
+                ImGuiKey.LeftArrow => "Left", ImGuiKey.RightArrow => "Right",
+                ImGuiKey.UpArrow => "Up", ImGuiKey.DownArrow => "Down",
+                _ => key.ToString().TrimStart('_')
+            };
+            if (!TryGetImGuiKey(name, out _)) continue;
+            return (io.KeyCtrl ? "Ctrl+" : "") + (io.KeyShift ? "Shift+" : "") + (io.KeyAlt ? "Alt+" : "") + name;
+        }
+        return null;
     }
 
     /// <summary>
@@ -539,6 +617,7 @@ public static class ShortcutBindingRouter
     {
         key = text.ToUpperInvariant() switch
         {
+            "[" => ImGuiKey.LeftBracket, "]" => ImGuiKey.RightBracket,
             "A" => ImGuiKey.A, "B" => ImGuiKey.B, "C" => ImGuiKey.C, "D" => ImGuiKey.D,
             "E" => ImGuiKey.E, "F" => ImGuiKey.F, "G" => ImGuiKey.G, "H" => ImGuiKey.H,
             "I" => ImGuiKey.I, "J" => ImGuiKey.J, "K" => ImGuiKey.K, "L" => ImGuiKey.L,

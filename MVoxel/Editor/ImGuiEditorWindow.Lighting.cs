@@ -30,7 +30,7 @@ internal sealed partial class ImGuiEditorWindow
 
         BeginInspectorField(UiText.Get("颜色"), UiText.Get("灯光颜色。"));
         var color = new NumVector3(data.ColorR, data.ColorG, data.ColorB);
-        if (ImGui.ColorEdit3("##LightColor", ref color, ImGuiColorEditFlags.Float))
+        if (DrawColorField("##LightColor", ref color))
         {
             data = data with { ColorR = color.X, ColorG = color.Y, ColorB = color.Z };
             changed = true;

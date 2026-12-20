@@ -30,8 +30,9 @@ internal sealed partial class ImGuiEditorWindow
             CaptureTileSourceInto(item, component, sourceText);
         if (ReadString(arguments, "fitObjectId") is { Length: > 0 } wallText)
             FitTileBoxToObject(item, component, wallText);
-        if (ReadBoolean(arguments, "generate") ?? true)
-            RebuildGeneratedVoxels(item, component, string.Empty);
+        var generate = ReadBoolean(arguments, "generate");
+        if (generate != false)
+            RebuildGeneratedVoxels(item, component, string.Empty, automatic: generate is null);
         MarkSceneDocumentDirty();
         return BuildTileResult(item, component);
     });
@@ -65,8 +66,9 @@ internal sealed partial class ImGuiEditorWindow
             CaptureTileSourceInto(target, component, sourceText);
         if (ReadString(arguments, "fitObjectId") is { Length: > 0 } wallText)
             FitTileBoxToObject(target, component, wallText);
-        if (ReadBoolean(arguments, "generate") ?? true)
-            RebuildGeneratedVoxels(target, component, string.Empty);
+        var generate = ReadBoolean(arguments, "generate");
+        if (generate != false)
+            RebuildGeneratedVoxels(target, component, string.Empty, automatic: generate is null);
         else
         {
             RebuildObjectVoxelWorld();
@@ -87,7 +89,7 @@ internal sealed partial class ImGuiEditorWindow
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTileLayer)
                         ?? throw new InvalidOperationException(UiText.Get("对象上没有瓷砖铺设组件"));
-        RebuildGeneratedVoxels(target, component, string.Empty);
+        RebuildGeneratedVoxels(target, component, string.Empty, automatic: false);
         return BuildTileResult(target, component);
     });
 
@@ -124,7 +126,7 @@ internal sealed partial class ImGuiEditorWindow
         var sourceText = ReadString(arguments, "sourceId")
                          ?? throw new ArgumentException(UiText.Get("缺少 sourceId：提供体素的模型对象标识或名称"));
         var captured = CaptureTileSourceInto(target, component, sourceText);
-        RebuildGeneratedVoxels(target, component, string.Empty);
+        RebuildGeneratedVoxels(target, component, string.Empty, automatic: false);
         return new
         {
             sourceObjectId = captured.Id,

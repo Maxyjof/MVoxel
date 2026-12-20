@@ -37,8 +37,9 @@ public static class SplineScatter
     /// <returns>生成结果</returns>
     public static VoxelWorld Generate(CurveRendererComponentData data, VoxelSource? source,
         GeneratedVoxelContext? context, int maximumVoxels, out bool truncated, out string message,
-        out int stationCount, out int placedCount)
+        out int stationCount, out int placedCount, out bool voxelLimitReached)
     {
+        voxelLimitReached = false;
         truncated = false;
         message = string.Empty;
         stationCount = 0;
@@ -169,6 +170,7 @@ public static class SplineScatter
                     maximumVoxels, ref cellCount, out _)) continue;
             placedCount++;
             if (cellCount < maximumVoxels) continue;
+            voxelLimitReached = true;
             truncated = true;
             message = $"超过 {maximumVoxels:N0} 格上限，结果已截断";
             break;

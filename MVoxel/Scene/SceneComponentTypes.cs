@@ -56,6 +56,7 @@ public static partial class SceneComponentTypes
         new(Transform, UiText.Get("变换"), UiText.Get("基础"), true),
         new(VoxelModel, UiText.Get("模型"), UiText.Get("体素"), true),
         new(VoxelSelection, UiText.Get("体素框选"), UiText.Get("体素"), true),
+        new(GeometryRenderer, UiText.Get("几何体绘制器"), UiText.Get("体素"), true),
         new(CurveRenderer, UiText.Get("曲线渲染器"), UiText.Get("体素"), true),
         new(TreeGenerator, UiText.Get("树生成器"), UiText.Get("体素"), true),
         new(TileLayer, UiText.Get("瓷砖铺设"), UiText.Get("体素"), true),

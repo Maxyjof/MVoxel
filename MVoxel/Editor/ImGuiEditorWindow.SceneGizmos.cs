@@ -1129,7 +1129,7 @@ internal sealed partial class ImGuiEditorWindow
 
         foreach (var sceneObject in _sceneDocument.Objects)
         {
-            if (_voxelEditTargetId is not null && _activeTool == EditorTool.Draw) break;
+            if (IsVoxelDrawingMode) break;
             if (IsSceneSelectionLockedAgainst(sceneObject.Id) || !IsSceneObjectVisible(sceneObject) || !_sceneDocument.IsLayerVisible(sceneObject.LayerIndex) ||
                 sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel)) continue;
             var markers = sceneObject.Components.Where(component => component.Enabled &&
@@ -1838,7 +1838,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 _voxelEditTargetId = null;
                 if (_activeTool is EditorTool.Draw or EditorTool.Erase or EditorTool.Recolor
-                    or EditorTool.Line or EditorTool.Box or EditorTool.Fill)
+                    or EditorTool.Line or EditorTool.Box or EditorTool.Fill or EditorTool.Geometry or EditorTool.Curve or EditorTool.Extrude)
                     _activeTool = EditorTool.Pick;
             }
             _pendingDrawModeObjectId = sceneObject.Id;
@@ -1857,6 +1857,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="objectId">目标对象标识</param>
     private void ApplyEnterVoxelDrawMode(StableId objectId)
     {
+        _pathPoints.Clear();
         _voxelEditTargetId = objectId;
         _activeTool = EditorTool.Draw;
         MarkComponentEditingOwner(objectId);

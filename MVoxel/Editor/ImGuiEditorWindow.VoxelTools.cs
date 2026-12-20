@@ -32,6 +32,9 @@ internal enum EditorTool
     Eyedropper,
     /// <summary>换色：把点中的已有方块改成当前笔刷色，不增删方块</summary>
     Recolor,
+    Geometry,
+    Curve,
+    Extrude,
 }
 
 /// <summary>
@@ -89,7 +92,7 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private bool IsVoxelDrawingMode => _voxelEditTargetId is not null &&
         _activeTool is EditorTool.Draw or EditorTool.Erase or EditorTool.Line or EditorTool.Box
-            or EditorTool.Fill or EditorTool.Recolor;
+            or EditorTool.Fill or EditorTool.Recolor or EditorTool.Eyedropper or EditorTool.Geometry or EditorTool.Curve or EditorTool.Extrude;
 
     /// <summary>
     /// 是否处于体素编辑模式：已绑定编辑目标即可，具体工具（选择/相机等）不影响体素描边显示。
@@ -612,6 +615,8 @@ internal sealed partial class ImGuiEditorWindow
                         project, GetObjectGridOrigin(item));
                     if (!SceneComponentTypes.TryPrepareGeneratedVoxels(generatedComponent, ProceduralVoxelBudget,
                             context, out var local, out var regenerated, out var truncated)) continue;
+                    if (!SceneComponentTypes.IsTileLayer(generatedComponent))
+                        local = ApplyGeneratedRenderTransform(generatedComponent, local);
                     var origin = GetObjectGridOrigin(item);
                     worlds[item.Id] = origin == VoxelCoord64.Zero
                         ? local
@@ -723,7 +728,8 @@ internal sealed partial class ImGuiEditorWindow
     }
 
     private void LoadWorldForProject(ProjectHandle project,
-        PreloadedModels? preload = null)
+        PreloadedModels? preload = null,
+        IReadOnlyDictionary<string, ProjectTemplateCatalog.TemplateWorldHandoff>? handoff = null)
     {
         using var loadPhase = StartupTimeline.Begin(UiText.Get("打开·装载工作世界"));
         _voxelHistory.Clear();
@@ -794,7 +800,7 @@ internal sealed partial class ImGuiEditorWindow
                         _sceneDocument, preload.ViewChunkOwners, SceneVisibility: true));
             }
         }
-        else LoadObjectVoxelWorlds(project);
+        else LoadObjectVoxelWorlds(project, handoff);
         ClearPersistedComponentEditingStates();
         _activeTool = EditorTool.Pick;
         _voxelEditTargetId = null;
@@ -916,8 +922,10 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>最小观察距离：允许相机一路推进到模型内部，只保留一个很小的正数下限</summary>
     private const float MinimumOrbitDistance = 0.05F;
 
-    /// <summary>超过这个占用体素数才在场景视口按视角区块剔除；更小的场景整份常驻更稳</summary>
-    private const int SceneFrustumCullingThreshold = 500_000;
+    // 紧凑模型整份常驻，避免相机跨过量化边界时重建工作集、BVH 和硬件加速结构。
+    // 同时限制区块数和体素数，分散的大世界仍按视角加载。
+    private static bool KeepFullWorldResident(VoxelWorld world) =>
+        world.LoadedChunkCount <= 1024 && world.OccupiedVoxelCount <= 2_000_000;
 
     private static float ClampSceneDistance(float distance)
     {
@@ -2191,7 +2199,7 @@ internal sealed partial class ImGuiEditorWindow
             // 小中型场景整份常驻即可：按视角区块剔除会让每次转动相机都重建工作集，
             // 反而把稳定的帧率拖到三四十帧。只有超大世界才值得付出这个重建代价。
             var frustumCulling = !dragInstance && showGeometry &&
-                sceneWorld is { OccupiedVoxelCount: > SceneFrustumCullingThreshold };
+                sceneWorld is { OccupiedVoxelCount: > 500_000 } && !KeepFullWorldResident(sceneWorld);
             var sceneChunkFilter = frustumCulling ? SceneProjection.CreateChunkFilter(camera, size) : null;
             var sceneVisibilitySignature = frustumCulling
                 ? SceneProjection.ChunkVisibilitySignature(camera, size)
@@ -2477,19 +2485,23 @@ internal sealed partial class ImGuiEditorWindow
             }
             // 导出/截图按完整世界渲染：输出分辨率与视口比例可能不同，
             // 不能沿用交互视口基于窗口尺寸的保守裁剪
+            var renderWorld = GetRenderWorld(GetActiveRenderCullingMask());
             var renderChunkFilter = effective.PathTracingEnabled || renderCullCamera is null ||
+                KeepFullWorldResident(renderWorld) ||
                 _capturePath is not null
                 ? null
                 : SceneProjection.CreateRenderChunkFilter(renderCullCamera.Value, size);
             var renderVisibilitySignature = renderCullCamera is { } culling && renderChunkFilter is not null
                 ? SceneProjection.ChunkVisibilitySignature(culling, size)
                 : 0L;
-            var renderWorld = GetRenderWorld(GetActiveRenderCullingMask());
+            // 渲染视图优先硬件 ray query；遵循项目设置，本会话一旦因驱动问题回退就保持软件
+            pipeline.HardwareRayTracingPreferred = !_pathViewForceSoftware && !effective.ForceComputePath &&
+                (effective.HardwareRayTracingAuto || effective.UseHardwareRayTracing);
             var renderModelLod = BuildModelLodView(effective.RenderLod, camera, renderWorld);
             VulkanVoxelRenderPipeline.PreparedWorkset? initialPrepared = null;
             if (!pipeline.HasCurrentWorld(renderWorld) && renderWorld.OccupiedVoxelCount > 100_000 &&
                 renderChunkFilter is null && !effective.RenderLod.Enabled && renderModelLod is null &&
-                GetChunkOwners(renderWorld) is not null)
+                !pipeline.CanUseBrickResidency(renderWorld, filtered: false) && GetChunkOwners(renderWorld) is not null)
             {
                 if (_initialRenderWorksetTask is null || !ReferenceEquals(_initialRenderWorksetWorld, renderWorld) ||
                     _initialRenderWorksetVersion != renderWorld.ContentVersion)
@@ -2530,9 +2542,6 @@ internal sealed partial class ImGuiEditorWindow
                 _initialRenderWorksetTask = null;
                 _initialRenderWorksetWorld = null;
             }
-            // 渲染视图优先硬件 ray query；遵循项目设置，本会话一旦因驱动问题回退就保持软件
-            pipeline.HardwareRayTracingPreferred = !_pathViewForceSoftware && !effective.ForceComputePath &&
-                (effective.HardwareRayTracingAuto || effective.UseHardwareRayTracing);
             pipeline.SyncWorld(renderWorld, 0, effective.RenderLod,
                 new System.Numerics.Vector3(camera.Position.X, camera.Position.Y, camera.Position.Z),
                 chunkFilter: renderChunkFilter, visibilitySignature: renderVisibilitySignature,
@@ -2865,20 +2874,23 @@ internal sealed partial class ImGuiEditorWindow
         var io = ImGui.GetIO();
         if (_welcomeWindow?.IsOpen == true || _projectOperation.IsRunning || !IsFocused)
         {
+            CancelPull();
             _brushPreview = null;
             return;
         }
 
         var mouse = io.MousePos;
-        if (_toolDragAnchor is null && (!ImGui.IsWindowHovered() || mouse.X < origin.X || mouse.X > origin.X + size.X ||
+        if (_activeTool != EditorTool.Extrude && _face is not null) CancelPull();
+        if (!_pulling && _toolDragAnchor is null && (!ImGui.IsWindowHovered() || mouse.X < origin.X || mouse.X > origin.X + size.X ||
             mouse.Y < origin.Y || mouse.Y > origin.Y + size.Y))
         {
+            CancelPull();
             _brushPreview = null;
             return;
         }
 
         var capsLockMode = IsCapsLockEnabled();
-        if (capsLockMode && _activeTool is EditorTool.Pick or EditorTool.Eyedropper)
+        if (capsLockMode && _activeTool == EditorTool.Pick)
         {
             // 锁定模式下选择工具不能吞掉游戏式左右键：直接按左放置、右破坏处理
             var lockedLeftAction = ViewportInputPolicy.Resolve(EditorMouseButton.Left, false, true,
@@ -2932,14 +2944,15 @@ internal sealed partial class ImGuiEditorWindow
                 _selectedVoxel = PickVoxel(mouse, origin, size, camera);
                 if (_selectedVoxel is { } pickedVoxel)
                 {
-                    _ = ResolveVoxelEditTarget(pickedVoxel.Coordinate);
-                    if (_activeTool == EditorTool.Eyedropper && GetRenderWorld(uint.MaxValue, true).TryGet(pickedVoxel.Coordinate, out var value))
+                    if (_activeTool == EditorTool.Eyedropper && _sceneDocument is not null &&
+                        _objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, pickedVoxel.Coordinate,
+                            out var owner, out var value))
                     {
-                        _sampledBrushColor = value.Color;
-                        _brushMaterialSlot = value.MaterialSlot;
-                        _brushEmissive = (value.Flags & (byte)VoxelFlags.Emissive) != 0;
-                        _activeTool = EditorTool.Draw;
+                        SampleModelBrush(owner, value);
+                        _activeTool = _toolBeforeSample;
+                        return;
                     }
+                    if (_activeTool == EditorTool.Pick) _ = ResolveVoxelEditTarget(pickedVoxel.Coordinate);
                 }
                 SetStatus(_selectedVoxel is { } picked
                     ? UiText.Format($"已选择体素 ({picked.Coordinate.X}, {picked.Coordinate.Y}, {picked.Coordinate.Z})")
@@ -2953,6 +2966,17 @@ internal sealed partial class ImGuiEditorWindow
             _editorSettings.McMode);
         var rightAction = ViewportInputPolicy.Resolve(EditorMouseButton.Right, shiftPressed, capsLockMode,
             _editorSettings.McMode);
+
+        if (_activeTool == EditorTool.Extrude)
+        {
+            HandleFacePull(mouse, origin, size, camera);
+            return;
+        }
+        if (_activeTool is EditorTool.Geometry or EditorTool.Curve)
+        {
+            HandleModelShapeInput(mouse, origin, size, camera);
+            return;
+        }
 
         // 大小写锁定是游戏式操作：右键（默认破坏、MC 模式放置）必须独立派发。
         // 绘制/擦除/直线/长方体/填充工具的拖拽状态机会把右键当作“取消拖拽”或直接吞掉，
@@ -3020,36 +3044,6 @@ internal sealed partial class ImGuiEditorWindow
 
         _ = ApplyMouseVoxelAction(leftAction, ImGuiMouseButton.Left, mouse, origin, size, camera);
         _ = ApplyMouseVoxelAction(rightAction, ImGuiMouseButton.Right, mouse, origin, size, camera);
-    }
-
-    /// <summary>
-    /// 绘制模式内的工具切换行：画笔、橡皮擦、换色、框选填充，同一时间只选中一个
-    /// </summary>
-    private void DrawVoxelToolRow()
-    {
-        var tools = new (string Label, EditorTool Tool)[]
-        {
-            (UiText.Get("画笔"), EditorTool.Draw),
-            (UiText.Get("橡皮擦"), EditorTool.Erase),
-            (UiText.Get("换色"), EditorTool.Recolor),
-            (UiText.Get("框选填充"), EditorTool.Box),
-        };
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var width = MathF.Max(ImGui.GetFontSize() * 3.1F,
-            MathF.Floor((ImGui.GetContentRegionAvail().X - spacing * (tools.Length - 1)) / tools.Length));
-        for (var index = 0; index < tools.Length; index++)
-        {
-            var active = _activeTool == tools[index].Tool;
-            if (active)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.Accent));
-                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ToColor(EditorPalette.Accent));
-            }
-
-            if (ImGui.Button(tools[index].Label, new Vector2(width, 0F))) _activeTool = tools[index].Tool;
-            if (active) ImGui.PopStyleColor(2);
-            if (index < tools.Length - 1) ImGui.SameLine();
-        }
     }
 
     /// <summary>
@@ -3158,7 +3152,26 @@ internal sealed partial class ImGuiEditorWindow
             _brushPreview = recolorHit;
             _brushPreviewErase = erase;
             var recolorRadius = erase ? Math.Max(1, (_brushRadius + 1) / 2) : Math.Clamp(_brushRadius, 1, 8);
-            CommitStroke(VoxelBrush.CellsAround(recolorHit.Coordinate, _brushShape, recolorRadius), erase, targetId);
+            if (targetId is { } model && _objectVoxels.TryGetWorld(model, out var world) &&
+                world.TryGet(recolorHit.Coordinate, out _))
+            {
+                var occupied = VoxelBrush.CellsAround(recolorHit.Coordinate, _brushShape, recolorRadius)
+                    .Where(cell => world.TryGet(cell, out _)).ToArray();
+                if (!erase && _onlyPaintColor && _sceneDocument?.Objects.FirstOrDefault(o => o.Id == model) is { } target)
+                {
+                    var brush = CurrentBrushValue(false);
+                    var changes = new List<(VoxelCoord64, VoxelValue)>(occupied.Length);
+                    foreach (var coordinate in occupied)
+                    {
+                        if (!world.TryGet(coordinate, out var old)) continue;
+                        var flags = (byte)((old.Flags & ~VoxelFlags.Translucent) | (brush.Flags & VoxelFlags.Translucent));
+                        changes.Add((coordinate, old with { Color = brush.Color, Flags = flags }));
+                    }
+                    if (ApplyModelChanges(target, UiText.Get("换色"), changes) > 0)
+                        RememberBrush(target, brush with { MaterialSlot = 0, Flags = (byte)(brush.Flags & ~VoxelFlags.Emissive) });
+                }
+                else CommitStroke(occupied, erase, targetId);
+            }
             return true;
         }
 
@@ -3568,6 +3581,7 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
         _voxelHistory.Execute(command);
+        RememberBrush(target, value);
         SetStatus(UiText.Format($"{name} · {target.Name} · {command.ChangedCellCount:N0} 格（可撤销）"));
 
         _pipeline?.ResetAccumulation();
@@ -3743,8 +3757,15 @@ internal sealed partial class ImGuiEditorWindow
             return true;
         }
 
-        var targetId = ResolveVoxelEditTarget(hit.Value.Coordinate);
-        var cells = VoxelEditingTools.FloodFillCells(_world, hit.Value.Coordinate, MaximumFloodCells, out var truncated);
+        // 合成世界中的槽号是渲染索引，填充只能比较目标模型自己的颜色、材质槽和标记。
+        if (_voxelEditTargetId is not { } targetId || _sceneDocument is null ||
+            !_objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, hit.Value.Coordinate, out var owner, out _) ||
+            owner != targetId || !_objectVoxels.TryGetWorld(targetId, out var targetWorld))
+        {
+            SetStatus(UiText.Get("请点中当前模型的体素"));
+            return true;
+        }
+        var cells = VoxelEditingTools.FloodFillCells(targetWorld, hit.Value.Coordinate, MaximumFloodCells, out var truncated);
         var value = CurrentBrushValue(destroy);
         if (truncated)
         {
@@ -3847,7 +3868,7 @@ internal sealed partial class ImGuiEditorWindow
         if (ImGui.Checkbox(UiText.Get("散射色跟随体素基础色"), ref followScatter))
             material.ScatteringColor = followScatter ? null : scatterBase;
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("雾体受光后的颜色，需配合体积散射与雾化密度才明显"));
-        if (!followScatter && ImGui.ColorEdit3(UiText.Get("散射色"), ref scatterColor))
+        if (!followScatter && DrawColorField(UiText.Get("散射色"), ref scatterColor))
             material.ScatteringColor = new Rgba32(
                 (byte)Math.Round(Math.Clamp(scatterColor.X, 0F, 1F) * 255F),
                 (byte)Math.Round(Math.Clamp(scatterColor.Y, 0F, 1F) * 255F),
@@ -3865,7 +3886,7 @@ internal sealed partial class ImGuiEditorWindow
         var followAbsorption = material.AbsorptionColor is null;
         if (ImGui.Checkbox(UiText.Get("吸收色跟随体素基础色"), ref followAbsorption))
             material.AbsorptionColor = followAbsorption ? null : absorption;
-        if (!followAbsorption && ImGui.ColorEdit3(UiText.Get("吸收色"), ref absorptionColor))
+        if (!followAbsorption && DrawColorField(UiText.Get("吸收色"), ref absorptionColor))
             material.AbsorptionColor = new Rgba32(
                 (byte)Math.Round(Math.Clamp(absorptionColor.X, 0F, 1F) * 255F),
                 (byte)Math.Round(Math.Clamp(absorptionColor.Y, 0F, 1F) * 255F),
@@ -3988,7 +4009,9 @@ internal sealed partial class ImGuiEditorWindow
     {
         var io = ImGui.GetIO();
         var scheme = _editorSettings.ActiveScheme();
-        if (io.WantTextInput || !IsFocused || _historyConfirmation is not null)
+        if (io.WantTextInput || !IsFocused || _historyConfirmation is not null || _freeFlyActive ||
+            _showSettingsWindow || ImGui.IsAnyItemActive() || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup) ||
+            ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseDown(ImGuiMouseButton.Right))
         {
             _historyRepeatDirection = 0;
             _undoHeldSeconds = _undoRepeatAccumulator = 0F;
@@ -4034,8 +4057,19 @@ internal sealed partial class ImGuiEditorWindow
             GetSelectedSceneObject() is { } deleteTarget && !IsCurveEditing(deleteTarget))
             DeleteSelectedObject();
         if (ShortcutBindingRouter.IsPressed(scheme, "viewport.camera")) _activeTool = EditorTool.Camera;
-        if (_voxelEditTargetId is not null && ShortcutBindingRouter.IsPressed(scheme, "viewport.draw")) _activeTool = EditorTool.Draw;
-        if (_voxelEditTargetId is not null && ShortcutBindingRouter.IsPressed(scheme, "viewport.erase")) _activeTool = EditorTool.Erase;
+        if (ShortcutBindingRouter.IsPressed(scheme, "viewport.shortcuts"))
+        {
+            _shortcutSearch = string.Empty;
+            OpenSettings(0, 2, "editor.input.shortcuts");
+            return;
+        }
+        if (ShortcutBindingRouter.IsPressed(scheme, "viewport.sample"))
+        {
+            _screenColorSampling = true;
+            _screenColorSamplingArmed = false;
+            return;
+        }
+        if (_voxelEditTargetId is not null) HandleDrawingShortcut(scheme);
         if (ShortcutBindingRouter.IsPressed(scheme, "viewport.toggleGrid")) _showGrid = !_showGrid;
         // 左侧变换工具（选择/移动/旋转/缩放/全部）用 Q/W/E/R/T 切换。
         // 第一人称飞行时 Q/E/W 用于升降与前进，体素编辑模式下 E 是擦除，因此这两类状态不抢键
@@ -4118,6 +4152,16 @@ internal sealed partial class ImGuiEditorWindow
 
     private void DrawVoxelBrushPreview(ImDrawListPtr drawList, Vector2 origin, Vector2 size, SceneCamera camera)
     {
+        if (_activeTool == EditorTool.Extrude)
+        {
+            DrawPullPreview(drawList, origin, size, camera);
+            return;
+        }
+        if (_activeTool is EditorTool.Geometry or EditorTool.Curve)
+        {
+            DrawModelShapePreview(drawList, origin, size, camera);
+            return;
+        }
         if (_toolDragAnchor is { } anchor)
         {
             var end = _toolDragCurrent ?? anchor;
@@ -4307,7 +4351,15 @@ internal sealed partial class ImGuiEditorWindow
         }
     }
 
-    private void DrawPaletteSelector()
+    private void PickPaletteColor(int index)
+    {
+        _paletteIndex = index;
+        _sampledBrushColor = null;
+        var picked = _palette[index];
+        SetStatus(UiText.Format($"画笔颜色 #{index} · RGB({picked.R},{picked.G},{picked.B}) · A{picked.A}"));
+    }
+
+    private void DrawPaletteSelector(bool closeOnPick = false)
     {
         //列数按扣掉滚动条后的稳定宽度计算：滚动条出现与否不再改变列数，色板高度因此不抖
         var available = StableContentWidth();
@@ -4321,11 +4373,8 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.PushID(index);
             if (ImGui.InvisibleButton("##色板格", new Vector2(cellSize, cellSize)))
             {
-                _paletteIndex = index;
-                _sampledBrushColor = null;
-                var picked = _palette[index];
-                _brushEmissive = false;
-                SetStatus(UiText.Format($"画笔颜色 #{index} · RGB({picked.R},{picked.G},{picked.B}) · A{picked.A}"));
+                PickPaletteColor(index);
+                if (closeOnPick) ImGui.CloseCurrentPopup();
             }
 
             ImGui.PopID();
@@ -4338,7 +4387,7 @@ internal sealed partial class ImGuiEditorWindow
             var color = _palette[index];
             var min = position + new Vector2(1F, 1F);
             var max = position + new Vector2(cellSize - 1F, cellSize - 1F);
-            if (index == _paletteIndex)
+            if (index == _paletteIndex && !_sampledBrushColor.HasValue)
             {
                 draw.AddRectFilled(position, position + new Vector2(cellSize, cellSize), ToPackedColor(EditorPalette.Accent), 3F);
             }
@@ -4442,7 +4491,7 @@ internal sealed partial class ImGuiEditorWindow
     private static void DrawColorSlider(string label, ref NumVector3 linearColor)
     {
         var display = ToSrgbVector(linearColor);
-        if (ImGui.ColorEdit3(label, ref display, ImGuiColorEditFlags.Float))
+        if (DrawColorField(label, ref display))
         {
             linearColor = ToLinearVector(display);
         }
@@ -4554,10 +4603,10 @@ internal sealed partial class ImGuiEditorWindow
         SliderFloat(UiText.Get("色相环速度##cycle"), ref settings.HueCycleSpeed, 0F, 90F, UiText.Get("%.0f°/秒"));
     }
 
-    private void DrawBrushProperties()
+    private void DrawBrushShape(bool compact = true)
     {
         var shape = _brushShape == VoxelBrushShape.Cube ? UiText.Get("立方") : UiText.Get("球");
-        if (ImGui.BeginCombo(UiText.Get("形状"), shape))
+        if (ImGui.BeginCombo(compact ? "##shape" : UiText.Get("形状"), shape))
         {
             foreach (var (label, value) in new[] { (UiText.Get("立方"), VoxelBrushShape.Cube), (UiText.Get("球"), VoxelBrushShape.Sphere) })
             {
@@ -4567,6 +4616,11 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.EndCombo();
         }
 
+    }
+
+    private void DrawBrushProperties()
+    {
+        DrawBrushShape(false);
         SliderInt(UiText.Get("半径（1=单格）"), ref _brushRadius, 1, 8);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Format($"当前笔刷包围尺寸：{_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} 格；轮廓只标出中心格"));

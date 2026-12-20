@@ -1,5 +1,6 @@
 using ImGuiNET;
 using MVoxel.Core;
+using MVoxel.Editor.Templates;
 using MVoxel.Project;
 using MVoxel.Scene;
 using MVoxel.Voxels;
@@ -23,7 +24,8 @@ internal sealed partial class ImGuiEditorWindow
         }
     }
 
-    private void LoadObjectVoxelWorlds(ProjectHandle project)
+    private void LoadObjectVoxelWorlds(ProjectHandle project,
+        IReadOnlyDictionary<string, ProjectTemplateCatalog.TemplateWorldHandoff>? handoff = null)
     {
         _objectVoxels.Clear();
         _objectLodChains.Clear();
@@ -53,7 +55,7 @@ internal sealed partial class ImGuiEditorWindow
                 }
                 else
                 {
-                    var world = keys.TryGetValue(item.Id, out var key) ? ResolveAssetWorld(key, null, default)
+                    var world = keys.TryGetValue(item.Id, out var key) ? ResolveAssetWorld(key, handoff, default)
                         : throw new InvalidDataException(UiText.Format($"模型资产不存在：{data.Model}"));
                     _objectVoxels.SetWorld(item.Id, world);
                 }

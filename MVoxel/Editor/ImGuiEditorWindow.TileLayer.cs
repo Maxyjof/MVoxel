@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using ImGuiNET;
 using MVoxel.Core;
 using MVoxel.Project;
@@ -16,16 +15,10 @@ namespace MVoxel.Editor;
 /// </summary>
 /// <remarks>
 /// 组件只保存参数与生成结果，不能进入绘制模式；要编辑体素必须先点“实例化”。
-/// 参数改动后按固定延迟自动重算，避免拖动数值时每帧重建整面墙
+/// 与其他生成器共用自动更新上限
 /// </remarks>
 internal sealed partial class ImGuiEditorWindow
 {
-    /// <summary>参数改动后等待重算的毫秒数</summary>
-    private const double TileRebuildDelayMs = 150.0;
-
-    /// <summary>等待自动重算的对象与时间戳</summary>
-    private readonly Dictionary<StableId, long> _tileRebuildPending = new();
-
     /// <summary>瓷砖源候选资产缓存，按项目路径与刷新标记失效</summary>
     private List<string> _tileSourceAssetCache = [];
     private string _tileSourceAssetCacheKey = string.Empty;
@@ -60,7 +53,7 @@ internal sealed partial class ImGuiEditorWindow
         DrawTileSourceRow(selectedObject, component, ref data, ref changed);
         if (ImGui.Button(UiText.Get("从场景对象抓取…"), new Vector2(-1F, 0F)))
             ImGui.OpenPopup("##TileCaptureSource");
-        DrawTileCapturePopup(selectedObject, component, ref changed);
+        DrawTileCapturePopup(selectedObject, component, ref data, ref changed);
         var sourceOffsetX = (int)data.SourceOffset.X;
         var sourceOffsetY = (int)data.SourceOffset.Y;
         var sourceOffsetZ = (int)data.SourceOffset.Z;
@@ -154,6 +147,7 @@ internal sealed partial class ImGuiEditorWindow
         if (ImGui.Combo(UiText.Get("边界"), ref edgeIndex, UiText.Get("裁剪\0跳过整块\0")))
             data = data with { Edge = (TileEdgeMode)edgeIndex };
 
+        bool regenerate = changed || data != original;
         ImGui.SeparatorText(UiText.Get("排序与生成"));
         SceneComponentTypes.ReadTileSorting(component, out var sortingLayer, out var sortingOrder);
         ImGui.SetNextItemWidth(-1F);
@@ -166,25 +160,23 @@ internal sealed partial class ImGuiEditorWindow
             changed = true;
         }
 
-        var autoRebuild = data.AutoRebuild;
-        if (ImGui.Checkbox(UiText.Get("参数改动后自动重算"), ref autoRebuild)) data = data with { AutoRebuild = autoRebuild };
-        var half = MathF.Max(80F, ImGui.GetContentRegionAvail().X * 0.5F - 4F);
-        if (ImGui.Button(UiText.Get("重新生成"), new Vector2(half, 0F))) RebuildTileLayer(selectedObject, component, UiText.Get("已重新生成瓷砖"));
-        ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("清空"), new Vector2(-1F, 0F)))
+        if (regenerate || changed)
         {
-            SceneComponentTypes.RemoveGeneratedVoxels(component);
-            _objectVoxels.Remove(selectedObject.Id);
-            RebuildObjectVoxelWorld();
-            MarkSceneDocumentDirty();
-            SetStatus(UiText.Get("已清空瓷砖生成结果，参数保留"));
+            SceneComponentTypes.WriteTileLayer(component, data);
+            SceneComponentTypes.WriteTileSorting(component, sortingLayer, sortingOrder);
+            if (regenerate) RebuildGeneratedVoxels(selectedObject, component, string.Empty);
+            else
+            {
+                RebuildObjectVoxelWorld();
+                MarkSceneDocumentDirty();
+            }
         }
 
-        if (ImGui.Button(UiText.Get("实例化"), new Vector2(-1F, 0F)))
-            InstantiateGeneratedVoxels(selectedObject, component, UiText.Get("瓷砖模型"));
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(UiText.Get("把当前生成结果变成可绘制的体素模型；之后不能再改参数，按 Ctrl+Z 可退回组件形态"));
-
+        DrawGenerationMode(selectedObject, component);
+        DrawClearGenerated(selectedObject, component, _objectVoxels.TryGetWorld(selectedObject.Id, out var world)
+            ? world.OccupiedVoxelCount : 0);
+        DrawGeneratorBake(selectedObject, component);
+        if (GeneratedVoxelData.Pending(component)) return;
         var stats = SceneComponentTypes.LastTileStats;
         if (stats.CellCount > 0 || stats.Message.Length > 0)
         {
@@ -195,52 +187,6 @@ internal sealed partial class ImGuiEditorWindow
             if (stats.Message.Length > 0) ImGui.TextColored(new Vector4(1F, .55F, .45F, 1F), stats.Message);
         }
 
-        changed |= data != original;
-        if (changed)
-        {
-            SceneComponentTypes.WriteTileLayer(component, data);
-            SceneComponentTypes.WriteTileSorting(component, sortingLayer, sortingOrder);
-            MarkSceneDocumentDirty();
-            if (data.AutoRebuild) _tileRebuildPending[selectedObject.Id] = Stopwatch.GetTimestamp();
-            else SetStatus(UiText.Get("参数已改，点“重新生成”才会生效"));
-        }
-
-        PumpTileLayerRebuild(selectedObject, component);
-    }
-
-    /// <summary>
-    /// 延迟自动重算：拖动数值时等手停下来再算，避免每帧重建整面墙
-    /// </summary>
-    /// <param name="sceneObject">目标对象</param>
-    /// <param name="component">瓷砖组件</param>
-    private void PumpTileLayerRebuild(SceneObject sceneObject, ComponentRecord component)
-    {
-        if (!_tileRebuildPending.TryGetValue(sceneObject.Id, out var startedAt)) return;
-        if (ImGui.IsAnyItemActive()) return;
-        var elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
-        if (elapsed < TileRebuildDelayMs) return;
-        _tileRebuildPending.Remove(sceneObject.Id);
-        if (_sceneDocument?.Objects.Any(item => item.Id == sceneObject.Id) != true) return;
-        if (!sceneObject.Components.Contains(component)) return;
-        RebuildTileLayer(sceneObject, component, UiText.Get("已按新参数重新生成瓷砖"));
-    }
-
-    /// <summary>
-    /// 重建瓷砖并报告铺设统计
-    /// </summary>
-    /// <param name="sceneObject">目标对象</param>
-    /// <param name="component">瓷砖组件</param>
-    /// <param name="action">状态栏动作名</param>
-    private void RebuildTileLayer(SceneObject sceneObject, ComponentRecord component, string action)
-    {
-        RebuildGeneratedVoxels(sceneObject, component, action);
-        var stats = SceneComponentTypes.LastTileStats;
-        if (stats.Message.Length > 0)
-            SetStatus($"{action} · {stats.Message}");
-        else if (stats.CellCount > 0)
-            SetStatus(UiText.Format($"{action} · {stats.TileCount:N0} 块 · {stats.CellCount:N0} 格") +
-                      (stats.SkippedColumns > 0 ? UiText.Format($" · 跳过 {stats.SkippedColumns:N0} 列") : string.Empty) +
-                      (stats.Truncated ? UiText.Get("（已截断）") : string.Empty));
     }
 
     /// <summary>
@@ -315,7 +261,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>
     /// 从场景里选一个模型对象抓取瓷砖源，内嵌进组件
     /// </summary>
-    private void DrawTileCapturePopup(SceneObject selectedObject, ComponentRecord component, ref bool changed)
+    private void DrawTileCapturePopup(SceneObject selectedObject, ComponentRecord component, ref TileLayerComponentData data, ref bool changed)
     {
         if (!ImGui.BeginPopup("##TileCaptureSource")) return;
         if (_sceneDocument is null)
@@ -341,13 +287,11 @@ internal sealed partial class ImGuiEditorWindow
             }
 
             TileSourcePayload.Write(component, world);
-            var data = SceneComponentTypes.ReadTileLayer(component) with
+            data = data with
             {
                 Source = new VoxelSourceRef(VoxelSourceKind.Embedded, string.Empty),
             };
-            SceneComponentTypes.WriteTileLayer(component, data);
             changed = true;
-            _tileRebuildPending[selectedObject.Id] = Stopwatch.GetTimestamp();
             SetStatus(UiText.Format($"已抓取瓷砖源：{candidate.Name} · {world.OccupiedVoxelCount:N0} 格"));
             break;
         }

@@ -157,7 +157,7 @@ internal sealed partial class ImGuiEditorWindow
         changed |= InspectorDragFloatField(UiText.Get("图案柔和度"), UiText.Get("控制随机覆盖边界的过渡宽度。"), ref data.PatternSoftness, .01F, 0F, 1F);
         changed |= InspectorDragIntField(UiText.Get("随机种子"), UiText.Get("更改局部覆盖图案；固定种子与对象变换时分布保持不变。"), ref data.Seed, 1F, 0, 65535);
         BeginInspectorField(UiText.Get("颜色"), UiText.Get("覆盖表面的颜色；颜色影响可单独调低，以保留底材外观。"));
-        changed |= ImGui.ColorEdit3("##DepositColor", ref data.Color);
+        changed |= DrawColorField("##DepositColor", ref data.Color);
         changed |= InspectorDragFloatField(UiText.Get("颜色影响"), UiText.Get("在原表面颜色与投射颜色之间混合的强度。"), ref data.ColorStrength, .01F, 0F, 1F);
         changed |= InspectorDragFloatField(UiText.Get("目标粗糙度"), UiText.Get("积水通常较低，积雪通常较高；与原材质按粗糙度影响混合。"), ref data.Roughness, .01F, .01F, 1F);
         changed |= InspectorDragFloatField(UiText.Get("粗糙度影响"), UiText.Get("独立控制投射对表面粗糙度的影响。"), ref data.RoughnessStrength, .01F, 0F, 1F);

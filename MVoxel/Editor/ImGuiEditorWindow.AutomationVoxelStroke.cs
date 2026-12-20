@@ -26,8 +26,8 @@ internal sealed partial class ImGuiEditorWindow
         var points = ReadStrokePoints(arguments);
         if (points.Count == 0) throw new ArgumentException(UiText.Get("points 至少需要一个 [x, y] 屏幕点"));
         var toolText = (ReadString(arguments, "tool") ?? "draw").Trim().ToLowerInvariant();
-        if (toolText is not ("draw" or "erase" or "recolor" or "box"))
-            throw new ArgumentException(UiText.Get("tool 只能是 draw、erase、recolor 或 box"));
+        if (toolText is not ("draw" or "erase" or "recolor" or "box" or "geometry" or "curve"))
+            throw new ArgumentException(UiText.Get("tool 只能是 draw、erase、recolor、box、geometry 或 curve"));
         var shift = ReadBoolean(arguments, "shift") ?? false;
         var commit = ReadBoolean(arguments, "commit") ?? false;
         // hold 用于验收：提交后保持笔划冻结状态，便于截图确认区域缓冲是否显示新方块
@@ -51,7 +51,7 @@ internal sealed partial class ImGuiEditorWindow
         //Shift 在画笔与橡皮擦之间互换，和界面上的左右手规则一致
         var erase = toolText switch
         {
-            "draw" or "box" => shift,
+            "draw" or "box" or "geometry" or "curve" => shift,
             "erase" => !shift,
             _ => false,
         };
@@ -67,12 +67,32 @@ internal sealed partial class ImGuiEditorWindow
         try
         {
             _voxelEditTargetId = target.Id;
-            var resolved = toolText is "recolor" or "erase" || erase
+            var resolved = toolText is "geometry" or "curve"
+                ? points.Select(point => PickShapeSurface(point, origin, size, camera, erase))
+                    .OfType<VoxelDda.Hit>().Select(hit => erase ? hit.Coordinate : hit.Coordinate + hit.Normal).ToList()
+                : toolText is "recolor" or "erase" || erase
                 ? ResolveHitCells(points, origin, size, camera)
                 : ResolvePlaneCells(points, origin, size, camera, out planeActive, out planeNormal, out planeCell);
 
             switch (toolText)
             {
+                case "geometry":
+                    EnsureStamp();
+                    if (_stampOverBudget) throw new InvalidOperationException(ShapeBudgetMessage());
+                    foreach (var anchor in resolved)
+                    foreach (var offset in _stampCells)
+                    {
+                        cells.Add(anchor + offset);
+                        if (cells.Count > ProceduralVoxelBudget) throw new InvalidOperationException(ShapeBudgetMessage());
+                    }
+                    break;
+                case "curve":
+                    if (resolved.Count < (_pathClosed ? 3 : 2) || resolved.Count > CurveRendererComponentData.MaximumPointCount)
+                        throw new ArgumentException(UiText.Get("曲线控制点数量无效"));
+                    var tube = CurveSpline.Rasterize(ModelCurve(resolved), ProceduralVoxelBudget, out var truncated);
+                    if (truncated) throw new InvalidOperationException(ShapeBudgetMessage());
+                    foreach (var cell in tube.EnumerateOccupied()) cells.Add(cell.Coordinate + resolved[0]);
+                    break;
                 case "box":
                     if (resolved.Count >= 2)
                         foreach (var cell in VoxelEditingTools.BoxCells(resolved[0], resolved[^1], hollow: false))
@@ -106,6 +126,8 @@ internal sealed partial class ImGuiEditorWindow
                     "erase" => UiText.Get("擦除体素"),
                     "recolor" => UiText.Get("换色体素"),
                     "box" => UiText.Get("填充长方体"),
+                    "geometry" => ShapeLabel(_stamp.Shape),
+                    "curve" => UiText.Get("绘制曲线"),
                     _ => erase ? UiText.Get("擦除体素") : UiText.Get("绘制体素"),
                 }, cells.ToArray(), CurrentBrushValue(erase), target.Id);
                 if (hold)

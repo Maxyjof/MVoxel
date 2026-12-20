@@ -369,7 +369,7 @@ internal sealed partial class ImGuiEditorWindow
         // 颜色不一致时仍可批量覆盖：显示首个对象的颜色作为起点，改动即写入全部
         if (!same && ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("颜色不一致，改动会覆盖全部选中对象"));
 
-        if (!ImGui.ColorEdit3("##MultiColor_" + prefix, ref value)) return;
+        if (!DrawColorField("##MultiColor_" + prefix, ref value)) return;
         foreach (var component in components)
         {
             WriteNumber(component, redName, MathF.Round(value.X * 255F));

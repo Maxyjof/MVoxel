@@ -92,11 +92,29 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="action">状态栏提示，空字符串表示不提示</param>
     /// <param name="refreshWorld">是否立即重新合成；批量加载时由调用方统一合成</param>
     private void RebuildGeneratedVoxels(SceneObject sceneObject, ComponentRecord component, string action,
-        bool refreshWorld = true)
+        bool refreshWorld = true, bool automatic = true)
     {
         if (_sceneDocument is null || !SceneComponentTypes.IsGeneratedVoxelComponent(component)) return;
-        var local = SceneComponentTypes.BuildGeneratedVoxels(component, ProceduralVoxelBudget,
-            BuildGeneratedContext(sceneObject.Id), out var truncated);
+        var context = SceneComponentTypes.IsTileLayer(component) ||
+                      SceneComponentTypes.IsCurveRenderer(component) &&
+                      SceneComponentTypes.ReadCurveRenderer(component).Output == CurveOutputMode.Scatter
+            ? BuildGeneratedContext(sceneObject.Id) : null;
+        bool truncated = false;
+        var local = automatic
+            ? SceneComponentTypes.AutoGenerate(component, context)
+            : SceneComponentTypes.BuildGeneratedVoxels(component, ProceduralVoxelBudget, context, out truncated);
+        if (automatic && GeneratedVoxelData.Pending(component))
+        {
+            _generatedVoxelTruncated.Remove(sceneObject.Id);
+            MarkSceneDocumentDirty();
+            return;
+        }
+        if (truncated && SceneComponentTypes.IsGeometryRenderer(component))
+        {
+            _generatedVoxelTruncated[sceneObject.Id] = true;
+            SetStatus(ShapeBudgetMessage());
+            return;
+        }
         _generatedVoxelTruncated[sceneObject.Id] = truncated;
         //瓷砖采样已经应用对象变换，其他生成器仍在这里套用变换
         if (!SceneComponentTypes.IsTileLayer(component))
@@ -116,6 +134,41 @@ internal sealed partial class ImGuiEditorWindow
 
         if (!string.IsNullOrEmpty(action))
             SetStatus(UiText.Format($"{action} · {local.OccupiedVoxelCount:N0} 格") + (truncated ? UiText.Get("（已截断）") : string.Empty));
+    }
+
+    private void DrawClearGenerated(SceneObject item, ComponentRecord component, int count)
+    {
+        if (GeneratedVoxelData.Pending(component)) return;
+        if (count == 0)
+        {
+            if (GeneratedVoxelData.Cleared(component) && ImGui.Button(UiText.Get("恢复体素"), new System.Numerics.Vector2(-1, 0)))
+                RebuildGeneratedVoxels(item, component, string.Empty);
+            return;
+        }
+        if (!ImGui.Button(UiText.Get("清空体素"), new System.Numerics.Vector2(-1, 0))) return;
+        GeneratedVoxelData.Write(component, new VoxelWorld(), SceneComponentTypes.ComputeGeneratedSignature(component),
+            includeValues: false, cleared: true);
+        _objectVoxels.AssignWorld(item.Id, new VoxelWorld());
+        _generatedVoxelTruncated.Remove(item.Id);
+        RebuildObjectVoxelWorld();
+        MarkSceneDocumentDirty();
+        _pipeline?.ResetAccumulation();
+    }
+
+    private void DrawGenerationMode(SceneObject item, ComponentRecord component)
+    {
+        var pending = GeneratedVoxelData.Pending(component);
+        if (!pending && !GeneratedVoxelData.Exceeds(component, SceneComponentTypes.AutoVoxelLimit)) return;
+        ImGui.PushStyleColor(ImGuiCol.Text, EditorPalette.Panel.GetBrightness() > .5F
+            ? new System.Numerics.Vector4(.60F, .28F, .02F, 1F)
+            : new System.Numerics.Vector4(1F, .73F, .35F, 1F));
+        ImGui.TextWrapped(UiText.Get("模型过大，已暂停自动更新。缩小到 10 万格以内将自动恢复。"));
+        ImGui.PopStyleColor();
+        if (pending) ImGui.TextDisabled(UiText.Get("新参数尚未应用"));
+        if (ImGui.Button(UiText.Get("重新生成体素"), new System.Numerics.Vector2(-1, 0)))
+            RebuildGeneratedVoxels(item, component, UiText.Get("重新生成体素"), automatic: false);
+        if (SceneComponentTypes.IsGeometryRenderer(component) && _generatedVoxelTruncated.GetValueOrDefault(item.Id))
+            ImGui.TextWrapped(ShapeBudgetMessage());
     }
 
     /// <summary>
@@ -270,6 +323,11 @@ internal sealed partial class ImGuiEditorWindow
     private void InstantiateGeneratedVoxels(SceneObject sceneObject, ComponentRecord component, string partName)
     {
         if (_sceneDocument is null) return;
+        if (GeneratedVoxelData.Pending(component))
+        {
+            SetStatus(UiText.Get("请先重新生成体素，再烘焙。"));
+            return;
+        }
         if (sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel))
         {
             SetStatus(UiText.Get("对象已经有模型组件，无法再实例化"));
@@ -305,6 +363,7 @@ internal sealed partial class ImGuiEditorWindow
             SortingOrder = sortingOrder,
         });
         sceneObject.Components.Add(model);
+        _expandedInspectorComponents.Add(GetInspectorComponentExpansionKey(model, sceneObject.Components.Count - 1));
         _objectVoxels.AssignWorld(sceneObject.Id, world);
         _generatedVoxelTruncated.Remove(sceneObject.Id);
         _selectedSceneObjectId = sceneObject.Id;

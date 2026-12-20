@@ -24,6 +24,28 @@ internal static class GeneratedVoxelData
     /// <summary>生成参数指纹在组件 JSON 里的字段名</summary>
     internal const string SignaturePropertyName = "generatedSignature";
 
+    private const string PendingKey = "generationPending";
+
+    internal static bool Pending(ComponentRecord component) =>
+        component.Data.ValueKind == JsonValueKind.Object &&
+        component.Data.TryGetProperty(PendingKey, out var flag) && flag.ValueKind == JsonValueKind.True;
+
+    internal static bool Cleared(ComponentRecord component) =>
+        HasData(component) && component.Data.GetProperty(DataPropertyName).TryGetProperty("cleared", out var flag) &&
+        flag.ValueKind == JsonValueKind.True;
+
+    internal static bool Exceeds(ComponentRecord component, int limit) =>
+        HasData(component) && component.Data.GetProperty(DataPropertyName).TryGetProperty("count", out var count) &&
+        count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var size) && size > limit;
+
+    internal static void Pause(ComponentRecord component)
+    {
+        if (Pending(component)) return;
+        var root = JsonNode.Parse(component.Data.GetRawText())!.AsObject();
+        root[PendingKey] = true;
+        component.Data = JsonSerializer.SerializeToElement(root, Options);
+    }
+
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     /// <summary>
@@ -56,6 +78,11 @@ internal static class GeneratedVoxelData
         var payload = component.Data.GetProperty(DataPropertyName);
         if (!payload.TryGetProperty("cells", out var cellsElement) || cellsElement.ValueKind != JsonValueKind.String)
             return false;
+        if (payload.TryGetProperty("uniform", out var uniform))
+        {
+            try { fallbackValue = uniform.Deserialize<VoxelValue>(Options); }
+            catch (JsonException) { return false; }
+        }
         return VoxelPayloadCodec.TryDecode(cellsElement.GetString() ?? string.Empty, fallbackValue, out world, out _);
     }
 
@@ -66,7 +93,7 @@ internal static class GeneratedVoxelData
     /// <param name="world">局部体素世界</param>
     /// <param name="signature">生成参数指纹</param>
     /// <param name="includeValues">是否逐格保存颜色、材质与标记</param>
-    internal static void Write(ComponentRecord component, VoxelWorld world, ulong signature, bool includeValues)
+    internal static void Write(ComponentRecord component, VoxelWorld world, ulong signature, bool includeValues, bool cleared = false)
     {
         ArgumentNullException.ThrowIfNull(world);
         var cells = world.EnumerateOccupied()
@@ -82,6 +109,11 @@ internal static class GeneratedVoxelData
             ["values"] = includeValues,
             ["cells"] = encoded,
         };
+        // 大模型等待手动更新时，当前参数可能已改色，重开仍需还原上一次的颜色和材质。
+        if (!includeValues && cells.Length > 0)
+            merged[DataPropertyName]!["uniform"] = JsonSerializer.SerializeToNode(cells[0].Value, Options);
+        if (cleared) merged[DataPropertyName]!["cleared"] = true;
+        merged.Remove(PendingKey);
         merged[SignaturePropertyName] = signature.ToString("x16");
         component.Data = JsonSerializer.SerializeToElement(merged, Options);
     }
@@ -94,7 +126,7 @@ internal static class GeneratedVoxelData
     {
         if (component.Data.ValueKind != JsonValueKind.Object) return;
         var merged = JsonNode.Parse(component.Data.GetRawText())!.AsObject();
-        if (merged.Remove(DataPropertyName) | merged.Remove(SignaturePropertyName))
+        if (merged.Remove(PendingKey) | merged.Remove(DataPropertyName) | merged.Remove(SignaturePropertyName))
             component.Data = JsonSerializer.SerializeToElement(merged, Options);
     }
 

@@ -29,7 +29,6 @@ internal sealed partial class ImGuiEditorWindow
         {
             _objectVoxels.Remove(id);
             _generatedVoxelTruncated.Remove(id);
-            _tileRebuildPending.Remove(id);
         }
 
         if (_selectedSceneObjectId is { } selected && removed.Contains(selected)) _selectedSceneObjectId = null;
@@ -54,6 +53,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_sceneDocument is null) return;
         if (ImGui.MenuItem(UiText.Get("创建空对象"))) CreateHierarchyObject(UiText.Get("空对象"), parent, false);
         if (ImGui.MenuItem(UiText.Get("创建体素模型"))) CreateHierarchyObject(UiText.Get("体素模型"), parent, true);
+        DrawGeometryMenu(parent);
         if (ImGui.MenuItem(UiText.Get("创建曲线渲染器"))) CreateCurveRendererObject(UiText.Get("曲线渲染器"), parent);
         if (ImGui.MenuItem(UiText.Get("创建树生成器"))) CreateTreeGeneratorObject(UiText.Get("树生成器"), parent);
         if (ImGui.MenuItem(UiText.Get("创建相机")))

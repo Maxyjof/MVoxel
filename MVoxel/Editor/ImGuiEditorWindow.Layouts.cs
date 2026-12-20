@@ -330,10 +330,14 @@ internal sealed partial class ImGuiEditorWindow
         _showRenderConfig = panels.Length == 6 && panels[5] == '1';
     }
 
+    // ImGui 保存时会用多个空格对齐 DockSpace 与 ID。
+    private static bool HasWorkspaceDock(string contents) =>
+        System.Text.RegularExpressions.Regex.IsMatch(contents, @"(?m)^[ \t]*DockSpace[ \t]+ID=0x6A3C3001\b");
+
     private static void ValidateLayout(string contents)
     {
         if (contents.Length > 4_000_000 || !contents.Contains("[Docking][Data]", StringComparison.Ordinal) ||
-            !contents.Contains("DockSpace ID=0x6A3C3001", StringComparison.Ordinal))
+            !HasWorkspaceDock(contents))
             throw new InvalidDataException(UiText.Get("布局文件无效或不属于 MVoxel"));
     }
 

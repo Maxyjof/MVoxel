@@ -96,8 +96,8 @@ internal sealed partial class ImGuiEditorWindow
             arguments.TryGetProperty("points", out var points) && points.ValueKind == JsonValueKind.Array)
             data = data with { Points = ReadCurvePoints(points) };
         SceneComponentTypes.WriteCurveRenderer(component, data);
-        var generate = ReadBoolean(arguments, "generate") ?? true;
-        if (generate) RebuildGeneratedVoxels(target, component, string.Empty);
+        var generate = ReadBoolean(arguments, "generate");
+        if (generate != false) RebuildGeneratedVoxels(target, component, string.Empty, automatic: generate is null);
         else
         {
             RebuildObjectVoxelWorld();
@@ -118,7 +118,7 @@ internal sealed partial class ImGuiEditorWindow
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsCurveRenderer)
                         ?? throw new InvalidOperationException(UiText.Get("对象上没有曲线渲染器组件"));
-        RebuildGeneratedVoxels(target, component, string.Empty);
+        RebuildGeneratedVoxels(target, component, string.Empty, automatic: false);
         return BuildCurveResult(target, component);
     });
 
@@ -147,7 +147,8 @@ internal sealed partial class ImGuiEditorWindow
                         ?? throw new InvalidOperationException(UiText.Get("对象上没有树生成器组件"));
         var data = ApplyTreeFields(SceneComponentTypes.ReadTreeGenerator(component), arguments);
         SceneComponentTypes.WriteTreeGenerator(component, data);
-        if (ReadBoolean(arguments, "generate") ?? true) RebuildGeneratedVoxels(target, component, string.Empty);
+        var generate = ReadBoolean(arguments, "generate");
+        if (generate != false) RebuildGeneratedVoxels(target, component, string.Empty, automatic: generate is null);
         else
         {
             RebuildObjectVoxelWorld();
@@ -168,7 +169,7 @@ internal sealed partial class ImGuiEditorWindow
         var target = RequireObject(arguments);
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsTreeGenerator)
                         ?? throw new InvalidOperationException(UiText.Get("对象上没有树生成器组件"));
-        RebuildGeneratedVoxels(target, component, string.Empty);
+        RebuildGeneratedVoxels(target, component, string.Empty, automatic: false);
         return BuildTreeResult(target, component);
     });
 
@@ -256,8 +257,9 @@ internal sealed partial class ImGuiEditorWindow
                     ? _objectVoxels.TryGetWorld(target.Id, out var world) ? world.OccupiedVoxelCount : 0
                     : 0,
                 pendingGeneration = SceneComponentTypes.IsGeneratedVoxelComponent(component) &&
-                                    SceneComponentTypes.TryReadGeneratedSignature(component, out var signature) &&
-                                    signature != SceneComponentTypes.ComputeGeneratedSignature(component),
+                                    (GeneratedVoxelData.Pending(component) ||
+                                     SceneComponentTypes.TryReadGeneratedSignature(component, out var signature) &&
+                                     signature != SceneComponentTypes.ComputeGeneratedSignature(component)),
                 editableVoxels = SceneComponentTypes.IsVoxelModel(component) && component.Enabled,
             }).ToArray(),
             voxelCount = _objectVoxels.TryGetWorld(target.Id, out var objectWorld) ? objectWorld.OccupiedVoxelCount : 0,
@@ -417,7 +419,7 @@ internal sealed partial class ImGuiEditorWindow
             voxelCount,
             payloadBytes = SceneComponentTypes.GetGeneratedVoxelPayloadLength(component) * 3 / 4,
             truncated = _generatedVoxelTruncated.TryGetValue(target.Id, out var truncated) && truncated,
-            pending = !hasSignature || stored != SceneComponentTypes.ComputeGeneratedSignature(component),
+            pending = GeneratedVoxelData.Pending(component) || !hasSignature || stored != SceneComponentTypes.ComputeGeneratedSignature(component),
         };
     }
 

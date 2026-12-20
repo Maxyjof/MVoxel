@@ -133,7 +133,8 @@ internal sealed partial class ImGuiEditorWindow
         if (_voxelEditTargetId is { } target && selected != target)
         {
             _voxelEditTargetId = null;
-            if (_activeTool == EditorTool.Draw) _activeTool = EditorTool.Pick;
+            _pathPoints.Clear();
+            _activeTool = EditorTool.Pick;
         }
     }
 }

@@ -359,6 +359,8 @@ internal sealed class VulkanImGuiController : IDisposable
 
         return key switch
         {
+            Keys.LeftBracket => ImGuiKey.LeftBracket,
+            Keys.RightBracket => ImGuiKey.RightBracket,
             Keys.Tab => ImGuiKey.Tab,
             Keys.Left => ImGuiKey.LeftArrow,
             Keys.Right => ImGuiKey.RightArrow,

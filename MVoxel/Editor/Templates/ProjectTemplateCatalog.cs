@@ -352,7 +352,7 @@ public static class ProjectTemplateCatalog
         // 一个模型写一份资产，多个实例共享同一份，和 MagicaVoxel 的 Reference 语义一致
         // 当前对象体素加载路径只平移资产，不会在加载时应用场景旋转。
         // 将每种模型/旋转组合烘焙为独立资产，实例仍共享相同组合。
-        var baked = new Dictionary<(int Model, VoxTransform Rotation), (string Asset, int Count, VoxelCoord64 Origin)>();
+        var baked = new Dictionary<(int Model, VoxTransform Rotation), (string Asset, int Count, VoxelCoord64 Origin, VoxelCoord64 Max)>();
         foreach (var instance in document.Instances)
         {
             var key = (instance.ModelIndex, instance.Rotation);
@@ -360,16 +360,22 @@ public static class ProjectTemplateCatalog
             var world = BuildModelWorld(document.Models[instance.ModelIndex], materialSlots, translucentSlots, instance.Rotation);
             var fileName = (multiple ? $"{safeName}_{baked.Count + 1}" : safeName) + ".mvmodel";
             var absolutePath = Path.Combine(project.AssetsPath, "Worlds", fileName);
-            if (world.OccupiedVoxelCount == 0) LargeWorldFormat.WriteEmpty(absolutePath);
-            else WriteWorldFile(absolutePath, world, handoff);
+            if (world.TryGetBounds(out var min, out var max))
+            {
+                LargeWorldFormat.Write(absolutePath, world);
+                if (handoff is not null) handoff[Path.GetFullPath(absolutePath)] = new TemplateWorldHandoff(world, min);
+            }
+            else LargeWorldFormat.WriteEmpty(absolutePath);
             AssetMetaStore.EnsureMeta(absolutePath);
-            baked[key] = ("Assets/Worlds/" + fileName, world.OccupiedVoxelCount, GetWorldOrigin(world));
+            baked[key] = ("Assets/Worlds/" + fileName, world.OccupiedVoxelCount, min, max);
         }
 
         report?.Invoke("正在生成主场景…", .90F, true);
         var layerIndexById = new Dictionary<int, int>();
         for (var index = 0; index < document.Layers.Count; index++) layerIndexById[document.Layers[index].Id] = index;
         var parts = new List<SceneModelPart>(document.Instances.Count);
+        // 模型已烘焙旋转，平移后的占用包围盒并集即可精确取景，无需再合成整个世界。
+        (VoxelCoord64 Min, VoxelCoord64 Max)? bounds = null;
         long totalVoxels = 0;
         foreach (var instance in document.Instances)
         {
@@ -382,6 +388,13 @@ public static class ProjectTemplateCatalog
                     .Distinct().Where(materialSlots.ContainsKey).Order()
                     .Select(slot => new MaterialSlotBinding(slot, materialSlots[slot])).ToArray()));
             totalVoxels += asset.Count;
+            if (asset.Count == 0) continue;
+            var min = instance.Offset + asset.Origin;
+            var max = instance.Offset + asset.Max;
+            bounds = bounds is { } b
+                ? (new VoxelCoord64(Math.Min(b.Min.X, min.X), Math.Min(b.Min.Y, min.Y), Math.Min(b.Min.Z, min.Z)),
+                   new VoxelCoord64(Math.Max(b.Max.X, max.X), Math.Max(b.Max.Y, max.Y), Math.Max(b.Max.Z, max.Z)))
+                : (min, max);
         }
 
         var layers = document.Layers.Count == 0
@@ -391,7 +404,7 @@ public static class ProjectTemplateCatalog
             "由 MagicaVoxel 文件创建", "MagicaVoxel 兼容导入",
             multiple ? $"{parts.Count} 个对象" : "单模型", "继续在原生格式上编辑");
         WriteScene(project, definition, (int)Math.Min(totalVoxels, int.MaxValue), baked.Values.First().Asset, cameraCount: 1,
-            modelParts: parts, framingWorld: VoxFormat.Compose(document), layers: layers,
+            modelParts: parts, framingBounds: bounds, layers: layers,
             materialSlots: materialSlots);
 
         report?.Invoke("正在写入项目设置…", .94F, false);
@@ -524,13 +537,14 @@ public static class ProjectTemplateCatalog
         IReadOnlySet<int> translucentSlots, VoxTransform rotation)
     {
         var world = new VoxelWorld();
+        var writer = world.CreateBulkWriter();
         foreach (var voxel in model.Voxels)
         {
             // MagicaVoxel 的半透明写在 MATL 的 _trans 里，调色板 alpha 基本都是 255。
             // 只按 alpha 判断会把玻璃导入成实心体素：渲染端不会走半透明分支，
             // 材质资产里的 opacity / ior 全部失效，被玻璃罩住的灯芯也就看不见了。
             var translucent = voxel.Color.A < 255 || translucentSlots.Contains(voxel.PaletteIndex);
-            world.Set(rotation.Apply(new VoxelCoord64(-voxel.X - 1L, voxel.Z, voxel.Y)), new VoxelValue(voxel.Color,
+            writer.Set(rotation.Apply(new VoxelCoord64(-voxel.X - 1L, voxel.Z, voxel.Y)), new VoxelValue(voxel.Color,
                 materialSlots.ContainsKey(voxel.PaletteIndex) ? checked((ushort)voxel.PaletteIndex) : (ushort)0,
                 translucent ? VoxelFlags.Translucent : VoxelFlags.None));
         }
@@ -1210,6 +1224,7 @@ public static class ProjectTemplateCatalog
         IReadOnlyList<(string Name, string ModelAssetPath, int VoxelCount, VoxelCoord64 Position)>? layerParts = null,
         IReadOnlyList<SceneModelPart>? modelParts = null,
         VoxelWorld? framingWorld = null,
+        (VoxelCoord64 Min, VoxelCoord64 Max)? framingBounds = null,
         IReadOnlyList<(string Name, bool Hidden)>? layers = null,
         IReadOnlyDictionary<int, string>? materialSlots = null)
     {
@@ -1278,7 +1293,9 @@ public static class ProjectTemplateCatalog
             }
         }
 
-        var (center, distance) = GetFraming(framingWorld);
+        if (framingBounds is null && framingWorld is not null && framingWorld.TryGetBounds(out var min, out var max))
+            framingBounds = (min, max);
+        var (center, distance) = GetFraming(framingBounds);
         var lightObject = graph.Add("主光照", transform: TransformComponent.FromFree(new FreeTransform(
             new Double3(center.X, center.Y + distance * .8D, center.Z), Quaternion.Identity)));
         lightObject.Components.Add(SceneComponentTypes.CreateLight(LightComponentData.Default));
@@ -1337,7 +1354,7 @@ public static class ProjectTemplateCatalog
             var spanX = 32D;
             var spanY = 32D;
             var spanZ = 32D;
-            if (framingWorld is not null && framingWorld.TryGetBounds(out var probeMin, out var probeMax))
+            if (framingBounds is (var probeMin, var probeMax))
             {
                 spanX = Math.Max(8D, probeMax.X - probeMin.X + 1D);
                 spanY = Math.Max(8D, probeMax.Y - probeMin.Y + 1D);
@@ -1445,9 +1462,9 @@ public static class ProjectTemplateCatalog
         return result;
     }
 
-    private static (Double3 Center, double Distance) GetFraming(VoxelWorld? world)
+    private static (Double3 Center, double Distance) GetFraming((VoxelCoord64 Min, VoxelCoord64 Max)? bounds)
     {
-        if (world is null || !world.TryGetBounds(out var minimum, out var maximum))
+        if (bounds is not (var minimum, var maximum))
             return (new Double3(0D, 4D, 0D), 24D);
 
         var center = new Double3(

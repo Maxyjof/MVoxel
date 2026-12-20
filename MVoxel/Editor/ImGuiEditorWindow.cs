@@ -902,7 +902,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 : new[] { (long)Math.Round(transform.Free.Position.X), (long)Math.Round(transform.Free.Position.Y), (long)Math.Round(transform.Free.Position.Z) },
             hasModel = model is not null,
             modelAsset = data.Model,
-            voxelCount = data.VoxelCount,
+            voxelCount = _objectVoxels.TryGetWorld(selected.Id, out var selectedWorld) ? selectedWorld.OccupiedVoxelCount : data.VoxelCount,
             scaleX = data.ScaleX,
             scaleY = data.ScaleY,
             scaleZ = data.ScaleZ,
@@ -1277,7 +1277,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                                       string.Equals(File.ReadAllText(layoutVersionPath).Trim(), layoutVersion,
                                           StringComparison.Ordinal);
         var hasCurrentPanelLayout = (hasCurrentLayoutVersion || _activeLayoutFile is not null) &&
-                                     savedLayout.Contains("DockSpace ID=0x6A3C3001", StringComparison.Ordinal) &&
+                                     HasWorkspaceDock(savedLayout) &&
                                      savedLayout.Contains(LocalizeLayout("[Window][场景##场景窗口]"), StringComparison.Ordinal) &&
                                      savedLayout.Contains(LocalizeLayout("[Window][渲染##渲染窗口]"), StringComparison.Ordinal) &&
                                      savedLayout.Contains(LocalizeLayout("[Window][检查器##检查器窗口]"), StringComparison.Ordinal) &&
@@ -1526,9 +1526,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         //窗口属于纯视图容器，按约定放在工具与插件之后
         if (ImGui.BeginMenu(UiText.Get("项目")))
         {
-            if (ImGui.MenuItem(UiText.Get("新建项目"), "Ctrl+N")) ShowProjectPathDialog(create: true);
-            if (ImGui.MenuItem(UiText.Get("打开项目"), "Ctrl+O")) ShowProjectPathDialog(create: false);
-            if (ImGui.MenuItem(UiText.Get("保存项目"), "Ctrl+S", false, _project is not null)) SaveProject();
+            if (ImGui.MenuItem(UiText.Get("新建项目"), _editorSettings.ActiveScheme().Bindings.GetValueOrDefault("project.new"))) ShowProjectPathDialog(create: true);
+            if (ImGui.MenuItem(UiText.Get("打开项目"), _editorSettings.ActiveScheme().Bindings.GetValueOrDefault("project.open"))) ShowProjectPathDialog(create: false);
+            if (ImGui.MenuItem(UiText.Get("保存项目"), _editorSettings.ActiveScheme().Bindings.GetValueOrDefault("project.save"), false, _project is not null)) SaveProject();
             if (ImGui.MenuItem(UiText.Get("另存项目为…"), null, false, _project is not null)) ShowSaveAsDialog();
             ImGui.Separator();
             if (ImGui.BeginMenu(UiText.Get("导入"), _project is not null))
@@ -1618,6 +1618,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (ImGui.BeginMenu(UiText.Get("对象")))
         {
             if (ImGui.MenuItem(UiText.Get("新建体素模型"), null, false, _project is not null)) CreateVoxelModel();
+            DrawGeometryMenu(null);
             ImGui.Separator();
             ImGui.TextDisabled(UiText.Get("灯光"));
             if (ImGui.MenuItem(UiText.Get("添加点光源"), enabled: _project is not null)) CreateLightObject(LightShape.Point);
@@ -1760,13 +1761,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             ImGui.EndMenu();
         }
 
-        if (ImGui.BeginMenu(UiText.English == UiText.NextEnglish ? "Language / 语言" : "Restart / 请重启"))
-        {
-            if (ImGui.MenuItem("English", null, UiText.NextEnglish)) UiText.Select(true);
-            if (ImGui.MenuItem("简体中文", null, !UiText.NextEnglish)) UiText.Select(false);
-            ImGui.TextDisabled(UiText.SaveError ?? (UiText.English ? "Applies after restart" : "重启后生效"));
-            ImGui.EndMenu();
-        }
         ImGui.EndMainMenuBar();
     }
 
@@ -2353,7 +2347,7 @@ DockId=0x6A3C3007,0
         drawList.PushClipRect(new Vector2(origin.X, floatingClipTop), origin + size, true);
         DrawSceneFloatingTools(drawList, origin, size);
         // 工具模式不再挡住场景输入：否则切到移动/旋转/缩放后点别的对象选不中
-        if (!_screenColorSampling && _project is not null && !gizmoHovered && !floatingToolsHovered && !gizmoInput &&
+        if (!_screenColorSampling && _project is not null && (_pulling || (!gizmoHovered && !floatingToolsHovered && !gizmoInput)) &&
             (showVoxelWorld || GetVoxelWorldObject() is null))
         {
             // 框选与变换模式解耦：选中对象后 SyncToolModeWithSelection 会切回上次的变换工具，
@@ -2373,7 +2367,7 @@ DockId=0x6A3C3007,0
             }
 
             // 场景里双击对象时聚焦到它：先由单击选中，再按双击触发聚焦
-            if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) &&
+            if (_voxelEditTargetId is null && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) &&
                 viewportHovered &&
                 GetSelectedSceneObject() is { } doubleClicked &&
                 TryGetObjectScreenRect(doubleClicked, origin, size, camera, out var objectMinimum,
@@ -4208,17 +4202,21 @@ DockId=0x6A3C3007,0
             DrawProgressText(origin, source);
             return;
         }
+        var gpu = (_pipeline?.DeviceName ?? _vulkan?.DeviceName ?? "GPU")
+            .Replace("NVIDIA GeForce ", "", StringComparison.OrdinalIgnoreCase)
+            .Replace(" Laptop GPU", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("AMD Radeon ", "Radeon ", StringComparison.OrdinalIgnoreCase);
         if (!settings.PathTracingEnabled)
         {
-            DrawProgressText(origin, UiText.Get("实时渲染 · 显卡"));
+            DrawProgressText(origin, UiText.Format($"实时渲染 {gpu}"));
             return;
         }
 
         var target = Math.Max(1, settings.PathMaxAccumulatedSamples);
         var samples = Math.Clamp(_pipeline?.AccumulatedSamples ?? 0, 0, target);
         DrawProgressText(origin, samples >= target
-            ? UiText.Format($"采样完成 {target} / {target} · 显卡")
-            : UiText.Format($"渲染中 {samples} / {target} · 显卡"));
+            ? UiText.Format($"采样完成 {target}/{target} {gpu}")
+            : UiText.Format($"渲染中 {samples}/{target} {gpu}"));
     }
 
     private static void DrawProgressText(Vector2 origin, string text)
@@ -4942,9 +4940,9 @@ DockId=0x6A3C3007,0
         }
 
         // 实例化会替换组件列表，放到组件循环结束后执行，避免遍历中改动集合
-        if (_pendingTreeInstantiate is { } instantiateTarget)
+        if (_pendingGeneratorBake is { } instantiateTarget)
         {
-            _pendingTreeInstantiate = null;
+            _pendingGeneratorBake = null;
             if (selectedObject.Components.Contains(instantiateTarget))
                 InstantiateGeneratedVoxels(selectedObject, instantiateTarget, UiText.Get("体素模型"));
         }
@@ -4985,10 +4983,9 @@ DockId=0x6A3C3007,0
 
                     var alreadyPresent = selectedObject.Components.Any(item => item.TypeId == definition.TypeId);
                     var hasModel = selectedObject.Components.Any(SceneComponentTypes.IsVoxelModel);
-                    var hasCurveRenderer = selectedObject.Components.Any(SceneComponentTypes.IsCurveRenderer);
-                    var hasTreeGenerator = selectedObject.Components.Any(SceneComponentTypes.IsTreeGenerator);
-                    var hasTileLayer = selectedObject.Components.Any(SceneComponentTypes.IsTileLayer);
-                    var hasGenerated = hasCurveRenderer || hasTreeGenerator || hasTileLayer;
+                    var hasGenerated = selectedObject.Components.Any(SceneComponentTypes.IsGeneratedVoxelComponent);
+                    var generator = definition.TypeId is SceneComponentTypes.CurveRenderer or SceneComponentTypes.GeometryRenderer
+                        or SceneComponentTypes.TreeGenerator or SceneComponentTypes.TileLayer;
                     var reason = alreadyPresent ? UiText.Get("同一对象不能重复添加此组件") :
                         definition.TypeId == SceneComponentTypes.VoxelModel && selectedObject.Components.Any(SceneComponentTypes.IsCamera)
                             ? UiText.Get("模型组件与相机组件不能同时挂载") :
@@ -4996,20 +4993,15 @@ DockId=0x6A3C3007,0
                             ? UiText.Get("程序化生成组件已经负责产生体素，不能再挂模型组件") :
                         definition.TypeId == SceneComponentTypes.Camera && hasModel
                             ? UiText.Get("相机组件与模型组件不能同时挂载") :
-                        definition.TypeId == SceneComponentTypes.CurveRenderer && (hasModel || hasTreeGenerator || hasTileLayer)
-                            ? UiText.Get("曲线渲染器会自己生成体素，不能和模型、树生成器或瓷砖组件同时挂载") :
-                        definition.TypeId == SceneComponentTypes.TreeGenerator && (hasModel || hasCurveRenderer || hasTileLayer)
-                            ? UiText.Get("树生成器会自己生成体素，不能和模型、曲线渲染器或瓷砖组件同时挂载") :
-                        definition.TypeId == SceneComponentTypes.TileLayer && (hasModel || hasCurveRenderer || hasTreeGenerator)
-                            ? UiText.Get("瓷砖组件会自己生成体素，不能和模型、曲线渲染器或树生成器同时挂载") : null;
+                        generator && (hasModel || hasGenerated)
+                            ? UiText.Get("一个对象只能有一个体素来源。可在模型的绘制模式中使用工具，或在新对象上添加生成组件。") : null;
                     ImGui.BeginDisabled(reason is not null);
                     var addSelected = ImGui.Selectable(definition.DisplayName);
                     ImGui.EndDisabled();
                     if (reason is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(reason);
                     if (!addSelected) continue;
                     _componentWarning = null;
-                    if (definition.TypeId is SceneComponentTypes.VoxelModel or SceneComponentTypes.CurveRenderer
-                        or SceneComponentTypes.TreeGenerator or SceneComponentTypes.TileLayer)
+                    if (definition.TypeId == SceneComponentTypes.VoxelModel || generator)
                     {
                         selectedObject.Transform.SetGrid(selectedObject.Transform.ToGrid());
                         var transform = selectedObject.Components.FirstOrDefault(SceneComponentTypes.IsTransform);
@@ -5029,6 +5021,7 @@ DockId=0x6A3C3007,0
                         SceneComponentTypes.Animation => SceneComponentTypes.CreateAnimation(new AnimationComponentData()),
                         SceneComponentTypes.VoxelModel => SceneComponentTypes.CreateVoxelModel(string.Empty, 0, UiText.Get("手动添加"), UiText.Get("模型")),
                         SceneComponentTypes.VoxelSelection => CreateVoxelSelectionForObject(selectedObject),
+                        SceneComponentTypes.GeometryRenderer => SceneComponentTypes.CreateGeometryRenderer(new()),
                         SceneComponentTypes.CurveRenderer => SceneComponentTypes.CreateCurveRenderer(
                             CurveRendererComponentData.CreateDefault()),
                         SceneComponentTypes.TreeGenerator => SceneComponentTypes.CreateTreeGenerator(
@@ -5037,7 +5030,10 @@ DockId=0x6A3C3007,0
                         _ => SceneComponentTypes.CreateTransform(selectedObject.Transform),
                     };
                     selectedObject.Components.Add(addedComponent);
-                    if (SceneComponentTypes.IsCurveRenderer(addedComponent))
+                    _expandedInspectorComponents.Add(GetInspectorComponentExpansionKey(addedComponent, selectedObject.Components.Count - 1));
+                    if (SceneComponentTypes.IsGeometryRenderer(addedComponent))
+                        RebuildGeneratedVoxels(selectedObject, addedComponent, string.Empty);
+                    else if (SceneComponentTypes.IsCurveRenderer(addedComponent))
                         InitializeCurveRendererObject(selectedObject, addedComponent);
                     else if (SceneComponentTypes.IsTreeGenerator(addedComponent))
                         InitializeTreeGeneratorObject(selectedObject, addedComponent);
@@ -5192,6 +5188,11 @@ DockId=0x6A3C3007,0
             _voxelSelectionObjectId = StableId.Empty;
             _voxelSelectionSignature = string.Empty;
         }
+        else if (SceneComponentTypes.IsGeometryRenderer(component))
+        {
+            SceneComponentTypes.WriteGeometryRenderer(component, new());
+            RebuildGeneratedVoxels(sceneObject, component, string.Empty);
+        }
         else if (SceneComponentTypes.IsCurveRenderer(component))
         {
             SceneComponentTypes.WriteCurveRenderer(component,
@@ -5222,7 +5223,12 @@ DockId=0x6A3C3007,0
     private static float BeginInspectorField(string label, string? tooltip = null, bool draggable = false)
     {
         var start = ImGui.GetCursorPosX();
-        var labelWidth = Math.Clamp(ImGui.GetContentRegionAvail().X * .31F, 94F, 158F);
+        var available = ImGui.GetContentRegionAvail().X;
+        var gap = ImGui.GetStyle().ItemSpacing.X;
+        var font = ImGui.GetFontSize();
+        var column = Math.Clamp(available * .31F, font * 6.5F, font * 12F);
+        var stacked = available - column < font * 8F || ImGui.CalcTextSize(label).X + gap > column;
+        var labelWidth = MathF.Max(1, (stacked ? available : column) - gap);
         ImGui.AlignTextToFramePadding();
         var dragPixels = 0F;
         if (draggable)
@@ -5279,8 +5285,12 @@ DockId=0x6A3C3007,0
             ImGui.TextDisabled(label);
         }
 
-        ImGui.SameLine();
-        ImGui.SetCursorPosX(Math.Max(start + labelWidth, ImGui.GetCursorPosX()));
+        if (!string.IsNullOrWhiteSpace(tooltip) && ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
+        if (!stacked)
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(start + column);
+        }
         ImGui.SetNextItemWidth(-1F);
         return dragPixels;
     }
@@ -5541,7 +5551,7 @@ DockId=0x6A3C3007,0
                     RequestEnterVoxelDrawMode(selectedObject);
                 }
             }
-            if (editing) DrawVoxelToolRow();
+            if (_voxelEditTargetId == selectedObject.Id) DrawVoxelToolRow();
             var data = SceneComponentTypes.ReadVoxelModel(component);
             BeginInspectorField(UiText.Get("镜像"), UiText.Get("勾选后绕模型局部轴、以包围盒中心翻转体素；操作可撤销，编辑共享资产时保留原始资产。请先将模型缩放恢复为 1。"));
             DrawModelMirrorChecks(selectedObject, component);
@@ -5593,6 +5603,7 @@ DockId=0x6A3C3007,0
             var voxelCount = _objectVoxels.TryGetWorld(selectedObject.Id, out var objectWorld)
                 ? objectWorld.OccupiedVoxelCount : data.VoxelCount;
             ImGui.TextDisabled($"{voxelCount:N0}");
+            DrawModelBoolean(selectedObject);
             DrawModelMaterialSlots(selectedObject);
             if (changed)
             {
@@ -5607,6 +5618,11 @@ DockId=0x6A3C3007,0
             return;
         }
 
+        if (SceneComponentTypes.IsGeometryRenderer(component))
+        {
+            DrawGeometryComponent(selectedObject, component);
+            return;
+        }
         if (SceneComponentTypes.IsCurveRenderer(component))
         {
             DrawCurveRendererComponent(selectedObject, component);
@@ -5899,10 +5915,10 @@ DockId=0x6A3C3007,0
                     {
                         var shadows = new System.Numerics.Vector3(effect.ShadowR, effect.ShadowG, effect.ShadowB);
                         BeginInspectorField(UiText.Get("暗部颜色"), UiText.Get("暗部的颜色乘数；白色不改变颜色。"));
-                        if (ImGui.ColorEdit3("##SplitShadows", ref shadows)) { effect.ShadowR = shadows.X; effect.ShadowG = shadows.Y; effect.ShadowB = shadows.Z; changed = true; }
+                        if (DrawColorField("##SplitShadows", ref shadows)) { effect.ShadowR = shadows.X; effect.ShadowG = shadows.Y; effect.ShadowB = shadows.Z; changed = true; }
                         var highlights = new System.Numerics.Vector3(effect.HighlightR, effect.HighlightG, effect.HighlightB);
                         BeginInspectorField(UiText.Get("亮部颜色"), UiText.Get("亮部的颜色乘数；白色不改变颜色。"));
-                        if (ImGui.ColorEdit3("##SplitHighlights", ref highlights)) { effect.HighlightR = highlights.X; effect.HighlightG = highlights.Y; effect.HighlightB = highlights.Z; changed = true; }
+                        if (DrawColorField("##SplitHighlights", ref highlights)) { effect.HighlightR = highlights.X; effect.HighlightG = highlights.Y; effect.HighlightB = highlights.Z; changed = true; }
                         changed |= InspectorDragFloatField(UiText.Get("明暗分界"), UiText.Get("分界越低，越多中间调使用亮部颜色。"), ref effect.ToningBalance, .01F, .05F, .95F);
                         changed |= InspectorDragFloatField(UiText.Get("混合强度"), UiText.Get("0 为原图，1 为完整染色。"), ref effect.Intensity, .01F, 0F, 1F);
                     }

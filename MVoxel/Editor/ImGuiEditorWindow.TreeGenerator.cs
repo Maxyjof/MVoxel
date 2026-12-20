@@ -12,14 +12,14 @@ namespace MVoxel.Editor;
 /// 树生成器组件：参数面板、生成体素与实例化为模型
 /// </summary>
 /// <remarks>
-/// 参数只改组件数据，不自动重建；用户点“生成体素”才会按当前参数换一棵树。
+/// 参数变化时沿用程序化组件的自动更新规则。
 /// 生成结果保存在组件内部，检查器看不到、也进不了绘制模式。
 /// 底部的实例化按钮把组件替换成模型组件，之后可以正常绘制，但只能用撤销变回生成器
 /// </remarks>
 internal sealed partial class ImGuiEditorWindow
 {
     /// <summary>等待在组件循环结束后执行的实例化目标，避免遍历组件时改动列表</summary>
-    private ComponentRecord? _pendingTreeInstantiate;
+    private ComponentRecord? _pendingGeneratorBake;
 
     /// <summary>
     /// 添加组件或创建对象时初始化树生成器：选中并立即生成第一棵树
@@ -39,7 +39,7 @@ internal sealed partial class ImGuiEditorWindow
         _voxelEditTargetId = null;
         _sceneGizmoMode = SceneGizmoMode.Select;
         RebuildGeneratedVoxels(sceneObject, component, UiText.Get("已生成树体素"));
-        SetStatus(UiText.Get("已添加树生成器：调整参数后点“生成体素”换一棵树，满意后可以实例化为体素模型"));
+        SetStatus(UiText.Get("已添加树生成器"));
     }
 
     /// <summary>
@@ -80,20 +80,25 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.Dummy(new Vector2(0F, UiScale.Px(2F)));
         }
 
-        // 参数改动只写数据，等用户点生成；排序变化只影响合成顺序，不需要重建体素
+        // 排序变化只影响合成顺序，不需要重建体素
         if (updated != data)
         {
             SceneComponentTypes.WriteTreeGenerator(component, updated);
-            MarkSceneDocumentDirty();
-            if (sortingChanged)
+            if (updated.GenerationSignature() != data.GenerationSignature())
+                RebuildGeneratedVoxels(sceneObject, component, string.Empty);
+            else if (sortingChanged)
             {
+                MarkSceneDocumentDirty();
                 RebuildObjectVoxelWorld();
                 _pipeline?.ResetAccumulation();
             }
         }
 
-        DrawTreeGenerateSection(sceneObject, component, updated);
-        DrawTreeInstantiateSection(sceneObject, component);
+        ImGui.Separator();
+        DrawGenerationMode(sceneObject, component);
+        if (_generatedVoxelTruncated.GetValueOrDefault(sceneObject.Id))
+            ImGui.TextWrapped(UiText.Format($"已超过 {ProceduralVoxelBudget:N0} 格上限，超出的部分被截断"));
+        DrawGeneratorBake(sceneObject, component);
     }
 
     /// <summary>
@@ -198,15 +203,15 @@ internal sealed partial class ImGuiEditorWindow
     {
         BeginInspectorField(UiText.Get("树皮颜色"), UiText.Get("树干与枝条的颜色。"));
         var bark = new Vector3(data.BarkR / 255F, data.BarkG / 255F, data.BarkB / 255F);
-        if (ImGui.ColorEdit3("##TreeBarkColor", ref bark, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.NoAlpha))
+        if (DrawColorField("##TreeBarkColor", ref bark))
             data = data with { BarkR = ToByte(bark.X), BarkG = ToByte(bark.Y), BarkB = ToByte(bark.Z) };
         BeginInspectorField(UiText.Get("树叶主色"), UiText.Get("树冠与枝头叶团的主色。"));
         var leaf = new Vector3(data.LeafR / 255F, data.LeafG / 255F, data.LeafB / 255F);
-        if (ImGui.ColorEdit3("##TreeLeafColor", ref leaf, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.NoAlpha))
+        if (DrawColorField("##TreeLeafColor", ref leaf))
             data = data with { LeafR = ToByte(leaf.X), LeafG = ToByte(leaf.Y), LeafB = ToByte(leaf.Z) };
         BeginInspectorField(UiText.Get("树叶辅色"), UiText.Get("按坐标随机混入的第二种叶色，用来打散纯色。"));
         var leaf2 = new Vector3(data.Leaf2R / 255F, data.Leaf2G / 255F, data.Leaf2B / 255F);
-        if (ImGui.ColorEdit3("##TreeLeaf2Color", ref leaf2, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.NoAlpha))
+        if (DrawColorField("##TreeLeaf2Color", ref leaf2))
             data = data with { Leaf2R = ToByte(leaf2.X), Leaf2G = ToByte(leaf2.Y), Leaf2B = ToByte(leaf2.Z) };
         DrawTreeFloatField(UiText.Get("辅色比例"), "##TreeColorVariation", data.ColorVariation, .01F, 0F, 1F, UiText.Get("辅色混入比例"), out var variation);
         if (variation != data.ColorVariation) data = data with { ColorVariation = variation };
@@ -240,51 +245,6 @@ internal sealed partial class ImGuiEditorWindow
             data = data with { SortingOrder = sortingOrder };
             sortingChanged = true;
         }
-    }
-
-    /// <summary>
-    /// 生成按钮与统计信息
-    /// </summary>
-    /// <param name="sceneObject">组件所属对象</param>
-    /// <param name="component">组件记录</param>
-    /// <param name="data">当前参数</param>
-    private void DrawTreeGenerateSection(SceneObject sceneObject, ComponentRecord component,
-        TreeGeneratorComponentData data)
-    {
-        ImGui.Separator();
-        var voxelCount = _objectVoxels.TryGetWorld(sceneObject.Id, out var world) ? world.OccupiedVoxelCount : 0;
-        ImGui.TextDisabled(UiText.Format($"体素 {voxelCount:N0} · 负载 {SceneComponentTypes.GetGeneratedVoxelPayloadLength(component) / 1024F:0.0} KB"));
-        if (SceneComponentTypes.TryReadGeneratedSignature(component, out var storedSignature))
-        {
-            if (storedSignature != data.GenerationSignature())
-                ImGui.TextColored(new Vector4(1F, .65F, .2F, 1F), UiText.Get("参数已修改，点“生成体素”后生效"));
-        }
-        else
-        {
-            ImGui.TextDisabled(UiText.Get("还没有生成过体素"));
-        }
-
-        if (_generatedVoxelTruncated.TryGetValue(sceneObject.Id, out var truncated) && truncated)
-            ImGui.TextColored(new Vector4(1F, .65F, .2F, 1F),
-                UiText.Format($"已超过 {ProceduralVoxelBudget:N0} 格上限，超出的部分被截断"));
-        if (ImGui.Button(UiText.Get("生成体素"), new Vector2(-1F, 0F)))
-            RebuildGeneratedVoxels(sceneObject, component, UiText.Get("已生成树体素"));
-    }
-
-    /// <summary>
-    /// 实例化按钮：把生成结果固定成体素模型
-    /// </summary>
-    /// <param name="sceneObject">组件所属对象</param>
-    /// <param name="component">组件记录</param>
-    private void DrawTreeInstantiateSection(SceneObject sceneObject, ComponentRecord component)
-    {
-        ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.PanelHeader));
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ToColor(EditorPalette.AccentSoft));
-        if (ImGui.Button(UiText.Get("实例化为体素模型"), new Vector2(-1F, 0F)))
-            _pendingTreeInstantiate = component;
-        ImGui.PopStyleColor(2);
-        ImGui.PushStyleColor(ImGuiCol.Text, ToColor(EditorPalette.MutedText));
-        ImGui.PopStyleColor();
     }
 
     /// <summary>

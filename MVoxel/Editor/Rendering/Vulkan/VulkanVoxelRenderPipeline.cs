@@ -671,6 +671,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// </summary>
     internal bool GpuWorksetUploaded => _voxelBuffer.Handle != 0;
 
+    // 首帧后台准备和实际同步共用同一个判定，砖驻留不消费传统 BVH 和打包字节。
+    internal bool CanUseBrickResidency(VoxelWorld world, bool filtered) =>
+        EnableBrickPath && !DisableBrickPath && !_usingHardwareRayTracing &&
+        !(HardwareRayTracingPreferred && SupportsHardwareRayQuery && _context?.IsDeviceLost == false) &&
+        (filtered || world.OccupiedVoxelCount <= MaxFullWorksetCells);
+
     /// <summary>当前 GPU 工作集是否来自此世界的当前版本；其他设置仍由 SyncWorld 核对。</summary>
     internal bool HasCurrentWorld(VoxelWorld world) => GpuWorksetUploaded &&
         ReferenceEquals(_lastSyncSource, world) && _workset.SourceVersion == world.ContentVersion;
@@ -781,11 +787,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 区块级可见性过滤时改走可见区块常驻池，因此不再受整份世界格数上限约束
         using var syncPhase = StartupTimeline.Begin(UiText.Get("同步工作集"));
         // 能上硬件 ray query 时不再走砖驻留：砖路径的索引无法喂给加速结构
-        var hardwarePreferred = HardwareRayTracingPreferred && _context?.SupportsHardwareRayQuery == true &&
-                                _context.IsDeviceLost == false;
-        var brickEligible = EnableBrickPath && !DisableBrickPath && maximumCells == 0 &&
-            lodSignature == 0 && !_usingHardwareRayTracing && !hardwarePreferred && greedyMerge &&
-            (chunkFilter is not null || world.OccupiedVoxelCount <= MaxFullWorksetCells);
+        var brickEligible = maximumCells == 0 && lodSignature == 0 && greedyMerge &&
+            CanUseBrickResidency(world, chunkFilter is not null);
         // 真正发生重建才计数，视口性能采样据此区分本帧是否同步过工作集
         SyncCompletedCount++;
         var previousCells = _workset.Cells.Count;
@@ -6861,12 +6864,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                             uint thinNextSlot;
                             ivec3 thinNextCell;
                             ivec3 thinNextExtent;
-                            if (!TraceClosest(thinOrigin, rayDirection, thinNextDistance, thinNextNormal,
-                                thinNextColor, thinNextFlags, thinNextSlot, thinNextCell, thinNextExtent, false, true))
+                            if (!TraceClosestWithin(thinOrigin, rayDirection, thinNextDistance, thinNextNormal,
+                                thinNextColor, thinNextFlags, thinNextSlot, thinNextCell, thinNextExtent, false, 0.001, false, true))
                                 break;
                             vec3 thinNextMin = vec3(values[16], values[17], values[18]) + vec3(thinNextCell);
                             vec3 thinNextMax = thinNextMin + vec3(thinNextExtent);
-                            bool thinInsideNext = all(greaterThanEqual(thinOrigin, thinNextMin)) &&
+                            bool thinInsideNext = any(notEqual(thinCell, thinNextCell)) &&
+                                all(greaterThanEqual(thinOrigin, thinNextMin)) &&
                                 all(lessThanEqual(thinOrigin, thinNextMax));
                             // 只有同一材质的连续半透明体素才算同一块薄壳；碰到别的材质或不透明体即到达外表面
                             if (!thinInsideNext || (thinNextFlags & 1u) == 0u || thinNextSlot != hitSlot ||
@@ -6935,11 +6939,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         uint nextSlot;
                         ivec3 nextCell;
                         ivec3 nextExtent;
-                        bool nextHit = TraceClosest(nextOrigin, mediumDirection, nextDistance, nextNormal,
-                            nextColor, nextFlags, nextSlot, nextCell, nextExtent, false, true);
+                        // 只需确定出口紧邻的介质。包含起点的盒按零距离命中，
+                        // 不追踪场景远处的表面，直线出盒后也不能再次进入同一凸盒。
+                        bool nextHit = TraceClosestWithin(nextOrigin, mediumDirection, nextDistance, nextNormal,
+                            nextColor, nextFlags, nextSlot, nextCell, nextExtent, false, mediumEpsilon, false, true);
                         vec3 nextMin = vec3(values[16], values[17], values[18]) + vec3(nextCell);
                         vec3 nextMax = nextMin + vec3(nextExtent);
-                        bool insideNext = nextHit && all(greaterThanEqual(nextOrigin, nextMin)) &&
+                        bool insideNext = nextHit && any(notEqual(nextCell, mediumCell)) &&
+                            all(greaterThanEqual(nextOrigin, nextMin)) &&
                             all(lessThanEqual(nextOrigin, nextMax));
                         if (!insideNext || (nextFlags & 1u) == 0u || nextSlot != hitSlot ||
                             any(greaterThan(abs(nextColor - hitColor), vec4(0.001))))
