@@ -2499,17 +2499,13 @@ internal sealed partial class ImGuiEditorWindow
             pipeline.HardwareRayTracingPreferred = !_pathViewForceSoftware && !effective.ForceComputePath &&
                 (effective.HardwareRayTracingAuto || effective.UseHardwareRayTracing);
             pipeline.QueueHardwarePipeline();
-            if (pipeline.IsInitializing)
-            {
-                renderHealth.MarkCompiling(_gpuState.DeviceGeneration);
-                return false;
-            }
+            var compiling = pipeline.IsInitializing;
             if (pipeline.InitializationError is { } initializationError)
                 throw new InvalidOperationException(initializationError);
-            // 编译完成后进入工作集准备与首次上传阶段，失败阶段据此区分
+            // 只重叠纯 CPU 构建，创建或映射 Vulkan 缓冲仍等驱动编译结束。
             stage = UiText.Get("准备工作集");
-            renderHealth.MarkPreparingWorkset(_gpuState.DeviceGeneration);
-            pipeline.SetSceneLights(CollectSceneLights(GetActiveRenderCullingMask()));
+            if (compiling) renderHealth.MarkCompiling(_gpuState.DeviceGeneration);
+            else renderHealth.MarkPreparingWorkset(_gpuState.DeviceGeneration);
             var pathFrameWatch = System.Diagnostics.Stopwatch.StartNew();
             double pathSyncMs = 0, pathDepositMs = 0, pathFrameStateMs = 0, pathSubmitMs = 0;
             // 路径追踪需要任意方向的间接光、反射与阴影，使用完整世界的保守集合；
@@ -2543,25 +2539,28 @@ internal sealed partial class ImGuiEditorWindow
                 !pipeline.CanUseBrickResidency(renderWorld, filtered: false) && GetChunkOwners(renderWorld) is not null)
             {
                 if (_initialRenderWorksetTask is null || !ReferenceEquals(_initialRenderWorksetWorld, renderWorld) ||
-                    _initialRenderWorksetVersion != renderWorld.ContentVersion)
+                    _initialRenderWorksetVersion != renderWorld.ContentVersion ||
+                    _initialRenderWorksetGeneration != _gpuState.DeviceGeneration)
                 {
                     if (_initialRenderWorksetTask is { IsCompleted: false })
                     {
-                        renderHealth.MarkPreparingWorkset(_gpuState.DeviceGeneration);
                         return false;
                     }
                     if (_initialRenderWorksetTask is { IsCompleted: true }) _ = _initialRenderWorksetTask.Exception;
                     _initialRenderWorksetWorld = renderWorld;
                     _initialRenderWorksetVersion = renderWorld.ContentVersion;
                     _initialRenderWorksetGeneration = _gpuState.DeviceGeneration;
-                    _initialRenderWorksetTask = Task.Run(() => VulkanVoxelRenderPipeline.PrepareWorkset(
-                        VoxelGpuWorkset.Build(renderWorld, greedyMerge: true)));
+                    _initialRenderWorksetTask = Task.Run(() =>
+                    {
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        var workset = VoxelGpuWorkset.Build(renderWorld, greedyMerge: true);
+                        var buildMs = watch.Elapsed.TotalMilliseconds;
+                        var prepared = VulkanVoxelRenderPipeline.PrepareWorkset(workset);
+                        MVoxelLog.Info($"渲染工作集后台准备：{workset.Cells.Count:N0} 格，收集与合并 {buildMs:0.0} ms，BVH 与打包 {watch.Elapsed.TotalMilliseconds - buildMs:0.0} ms");
+                        return prepared;
+                    });
                 }
-                if (!_initialRenderWorksetTask.IsCompleted)
-                {
-                    renderHealth.MarkPreparingWorkset(_gpuState.DeviceGeneration);
-                    return false;
-                }
+                if (compiling || !_initialRenderWorksetTask.IsCompleted) return false;
                 try
                 {
                     initialPrepared = _initialRenderWorksetTask.GetAwaiter().GetResult();
@@ -2581,6 +2580,8 @@ internal sealed partial class ImGuiEditorWindow
                 _initialRenderWorksetTask = null;
                 _initialRenderWorksetWorld = null;
             }
+            if (compiling) return false;
+            pipeline.SetSceneLights(CollectSceneLights(GetActiveRenderCullingMask()));
             pipeline.SyncWorld(renderWorld, 0, effective.RenderLod,
                 new System.Numerics.Vector3(camera.Position.X, camera.Position.Y, camera.Position.Z),
                 chunkFilter: renderChunkFilter, visibilitySignature: renderVisibilitySignature,

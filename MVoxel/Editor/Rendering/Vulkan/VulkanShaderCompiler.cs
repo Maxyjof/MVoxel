@@ -60,7 +60,8 @@ internal static unsafe class VulkanShaderCompiler
             // Vulkan 1.1 + VK_KHR_spirv_1_4 支持 1.4，但 shaderc 优化器按 1.3 校验。
             // 此变体交给驱动优化，保留 Ray Query 需要的 SPIR-V 1.4。
             if (!rayTracing || !vulkan11)
-                compilerApi.CompileOptionsSetOptimizationLevel(options, OptimizationLevel.Performance);
+                compilerApi.CompileOptionsSetOptimizationLevel(options,
+                    CompactViewport(sourceName) ? OptimizationLevel.Size : OptimizationLevel.Performance);
             fixed (byte* sourcePointer = sourceBytes)
             {
                 CompilationResult* result = compilerApi.CompileIntoSpv(
@@ -116,11 +117,16 @@ internal static unsafe class VulkanShaderCompiler
         }
     }
 
+    private static bool CompactViewport(string name) =>
+        name.StartsWith("MVoxel.Path.", StringComparison.Ordinal) ||
+        name.StartsWith("MVoxel.Realtime.", StringComparison.Ordinal);
+
     private static string GetCachePath(byte[] sourceBytes, string sourceName, ShaderKind shaderKind, bool rayTracing, bool vulkan11)
     {
         var sourceHash = Convert.ToHexString(SHA256.HashData(sourceBytes));
         var compilerVersion = typeof(Shaderc).Assembly.GetName().Version?.ToString() ?? "unknown";
         var identity = $"MVoxel-SPIRV-v1|{compilerVersion}|{shaderKind}|{rayTracing}|{vulkan11}|{sourceName}|{sourceHash}";
+        if (CompactViewport(sourceName) && !vulkan11) identity += "|size";
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
         return Path.Combine(AppPaths.ShaderCacheDirectory, key + ".spv");
     }

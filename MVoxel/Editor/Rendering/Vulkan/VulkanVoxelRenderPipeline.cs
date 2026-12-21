@@ -506,6 +506,22 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             next.ComputePipelineCreation = Task.Run(() => CreateComputePipeline(pathMode));
         ResetAccumulation();
     }
+
+    // 仅在当前模式的驱动任务完成后才准备另一种模式。后台任务不切换正在使用的句柄或采样历史。
+    internal void WarmOtherMode()
+    {
+        if (_editingView || _disposed || _context?.IsDeviceLost != false ||
+            _variant.ComputePipelineCreation is { IsCompletedSuccessfully: false } ||
+            _variant.HardwarePipelineCreation is { IsCompleted: false } ||
+            _postCreation is { IsCompletedSuccessfully: false } || InitializationError is not null) return;
+        bool pathMode = _variant == _realtime;
+        var next = pathMode ? _path : _realtime;
+        if (next.ComputePipeline.Handle == 0 && next.ComputePipelineError is null)
+            next.ComputePipelineCreation ??= Task.Run(() => CreateComputePipeline(pathMode));
+        if (HardwareRayTracingPreferred && _context.SupportsHardwareRayQuery &&
+            next.HardwareShadowPipeline.Handle == 0 && !next.HardwareShadowPipelineFailed)
+            next.HardwarePipelineCreation ??= Task.Run(() => CreateHardwareShadowPipeline(pathMode));
+    }
     private bool _usingHardwareRayTracing;
     private int _worksetMaximumCells;
 
@@ -2384,7 +2400,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
             EnsureSunDepthBuffer(16);
             _computePipelineLayout = CreateComputePipelineLayout();
-            if (!_editingView) _postCreation = Task.Run(() => BuildComputePipeline(false, post: true));
+            if (!_editingView) _postCreation = Task.Run(() => CreateComputePipeline(false, post: true));
             var pathMode = _variant == _path;
             _variant.ComputePipelineCreation = Task.Run(() => CreateComputePipeline(pathMode));
         }
@@ -2394,10 +2410,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             throw;
         }
     }
-
-    // 相同类型的创建仍串行复用缓存，基础管线无需排在耗时的 Ray Query 编译后面。
-    private static readonly object ComputeBuildGate = new();
-    private static readonly object RayQueryBuildGate = new();
 
     private readonly bool _editingView;
 
@@ -2434,10 +2446,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
     }
 
-    private Pipeline CreateComputePipeline(bool pathMode)
+    private Pipeline CreateComputePipeline(bool pathMode, bool post = false)
     {
-        lock (ComputeBuildGate) return BuildComputePipeline(pathMode);
+        lock (_context!.VoxelBuildGate(_editingView, pathMode, hardware: false, post: post))
+            return BuildComputePipeline(pathMode, post);
     }
+
+    private bool FastNvidiaBuild => _context?.DeviceVendorId == 0x10DE &&
+        Environment.GetEnvironmentVariable("MVOXEL_FAST_PIPELINES") == "1";
 
     private Pipeline BuildComputePipeline(bool pathMode, bool post = false)
     {
@@ -2461,7 +2477,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 Stage = stage,
                 Layout = _computePipelineLayout,
                 BasePipelineIndex = -1,
-                Flags = _context?.IsRadeonVII == true ? (PipelineCreateFlags)1 : 0
+                Flags = _context?.IsRadeonVII == true || FastNvidiaBuild ? (PipelineCreateFlags)1 : 0
             };
             bool disableOptimization = createInfo.Flags != 0;
             var nativeWatch = Stopwatch.StartNew();
@@ -2529,7 +2545,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
     private Pipeline CreateHardwareShadowPipeline(bool pathMode)
     {
-        lock (RayQueryBuildGate) return BuildHardwareShadowPipeline(pathMode);
+        lock (_context!.VoxelBuildGate(_editingView, pathMode, hardware: true))
+            return BuildHardwareShadowPipeline(pathMode);
     }
 
     private Pipeline BuildHardwareShadowPipeline(bool pathMode)
@@ -2552,7 +2569,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 SType = StructureType.ComputePipelineCreateInfo,
                 Stage = stage,
                 Layout = _computePipelineLayout,
-                BasePipelineIndex = -1
+                BasePipelineIndex = -1,
+                Flags = FastNvidiaBuild ? (PipelineCreateFlags)1 : 0
             };
             Check(_api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline),
                 UiText.Get("创建 Ray Query 阴影加速管线"));

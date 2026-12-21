@@ -542,14 +542,15 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：开始绘制编辑器面板");
                 _inputViewport = null;
                 DrawEditorFrame();
-                // 等编辑视口首帧提交后再预热项目所选模式，避免与编辑管线争抢驱动。
-                if (_project is not null && _pipeline is null && _scenePipeline is { DisplayTextureId: not 0 }
+                // 欢迎页即可利用编辑管线编译后的空档。已打开项目时优先提交场景首帧。
+                if (_pipeline is null && _scenePipeline is { IsInitializing: false, InitializationError: null } scene &&
+                    (_project is null || scene.DisplayTextureId != 0)
                     && _gpuState.Render.State != GpuPipelineState.Failed)
                 {
-                    var preferred = ResolveRenderSettings(GetActiveRenderCameraObject());
+                    var preferred = _project is null ? _renderSettings : ResolveRenderSettings(GetActiveRenderCameraObject());
                     if (preferred.Backend != RenderBackend.Cpu)
                     {
-                        InitializeVoxelPipeline(preferred.PathTracingEnabled);
+                        InitializeVoxelPipeline(_project is not null && preferred.PathTracingEnabled);
                         if (_pipeline is { } warm)
                         {
                             warm.HardwareRayTracingPreferred = !_pathViewForceSoftware && !preferred.ForceComputePath &&
@@ -558,6 +559,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                         }
                     }
                 }
+                _pipeline?.WarmOtherMode();
                 CompleteInputFrame();
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：面板绘制返回，开始处理截图与导出");
                 MeasureSince(uiStart, ref _analysisLive.UiMs);

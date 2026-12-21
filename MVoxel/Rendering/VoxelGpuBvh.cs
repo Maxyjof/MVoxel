@@ -54,14 +54,13 @@ public sealed class VoxelGpuBvh
         }
 
         var nodes = new List<BvhNode>(Math.Max(1, cells.Count / 4));
-        var orderedIndices = new List<int>(cells.Count);
         var indices = Enumerable.Range(0, cells.Count).ToArray();
-        BuildNode(cells, indices, 0, indices.Length, nodes, orderedIndices, true);
+        BuildNode(cells, indices, 0, indices.Length, nodes);
 
-        var orderedCells = new VoxelGpuCell[orderedIndices.Count];
-        for (var index = 0; index < orderedIndices.Count; index++)
+        var orderedCells = new VoxelGpuCell[indices.Length];
+        for (var index = 0; index < indices.Length; index++)
         {
-            orderedCells[index] = cells[orderedIndices[index]];
+            orderedCells[index] = cells[indices[index]];
         }
 
         return new VoxelGpuBvh(orderedCells, SerializeNodes(nodes, nodes.Count), nodes.Count);
@@ -236,7 +235,7 @@ public sealed class VoxelGpuBvh
     /// 递归创建一个 BVH 节点
     /// </summary>
     private static int BuildNode(IReadOnlyList<VoxelGpuCell> cells, int[] indices, int start, int count,
-        List<BvhNode> nodes, List<int> orderedIndices, bool sortSpatially)
+        List<BvhNode> nodes)
     {
         GetBounds(cells, indices, start, count, out var minX, out var minY, out var minZ,
             out var maxX, out var maxY, out var maxZ);
@@ -245,14 +244,8 @@ public sealed class VoxelGpuBvh
 
         if (count <= 8)
         {
-            var leafStart = orderedIndices.Count;
-            for (var index = 0; index < count; index++)
-            {
-                orderedIndices.Add(indices[start + index]);
-            }
-
             nodes[nodeIndex] = new BvhNode(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1,
-                -1, -1, leafStart, count);
+                -1, -1, start, count);
             return nodeIndex;
         }
 
@@ -260,14 +253,10 @@ public sealed class VoxelGpuBvh
         var extentY = maxY - minY;
         var extentZ = maxZ - minZ;
         var axis = extentX >= extentY && extentX >= extentZ ? 0 : extentY >= extentZ ? 1 : 2;
-        if (sortSpatially)
-        {
-            Array.Sort(indices, start, count, new VoxelCenterComparer(cells, axis));
-        }
-
         var middle = count / 2;
-        var left = BuildNode(cells, indices, start, middle, nodes, orderedIndices, sortSpatially);
-        var right = BuildNode(cells, indices, start + middle, count - middle, nodes, orderedIndices, sortSpatially);
+        PartitionCenters(cells, indices.AsSpan(start, count), axis, middle);
+        var left = BuildNode(cells, indices, start, middle, nodes);
+        var right = BuildNode(cells, indices, start + middle, count - middle, nodes);
         nodes[nodeIndex] = new BvhNode(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1,
             left, right, 0, 0);
         return nodeIndex;
@@ -322,11 +311,47 @@ public sealed class VoxelGpuBvh
     private readonly record struct BvhNode(int MinX, int MinY, int MinZ, int MaxX, int MaxY, int MaxZ,
         int Left, int Right, int Start, int Count);
 
-    /// <summary>
-    /// 按体素中心坐标对小型工作集进行空间排序
-    /// </summary>
-    private sealed class VoxelCenterComparer(IReadOnlyList<VoxelGpuCell> cells, int axis) : IComparer<int>
+    // 只需把中位数两侧分开。大片共面体素常有相同中心，三路划分一次跳过整个等值段。
+    private static void PartitionCenters(IReadOnlyList<VoxelGpuCell> cells, Span<int> ids, int axis, int middle)
     {
-        public int Compare(int left, int right) => GetCenter(cells[left], axis).CompareTo(GetCenter(cells[right], axis));
+        int budget = ids.Length * 4;
+        while (true)
+        {
+            budget -= ids.Length;
+            if (budget < 0)
+            {
+                SortRemaining(ids, cells, axis);
+                return;
+            }
+            int a = GetCenter(cells[ids[0]], axis), b = GetCenter(cells[ids[^1]], axis);
+            int pivot = Math.Clamp(GetCenter(cells[ids[ids.Length / 2]], axis), Math.Min(a, b), Math.Max(a, b));
+            int low = 0, high = ids.Length;
+            for (int i = 0; i < high;)
+            {
+                int value = GetCenter(cells[ids[i]], axis);
+                if (value > pivot)
+                {
+                    --high;
+                    (ids[i], ids[high]) = (ids[high], ids[i]);
+                    continue;
+                }
+                if (value < pivot)
+                {
+                    (ids[i], ids[low]) = (ids[low], ids[i]);
+                    low++;
+                }
+                i++;
+            }
+            if (middle < low) ids = ids[..low];
+            else if (middle > high)
+            {
+                ids = ids[high..];
+                middle -= high;
+            }
+            else return;
+        }
     }
+
+    private static void SortRemaining(Span<int> ids, IReadOnlyList<VoxelGpuCell> cells, int axis) =>
+        ids.Sort((a, b) => GetCenter(cells[a], axis).CompareTo(GetCenter(cells[b], axis)));
 }

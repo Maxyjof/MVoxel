@@ -118,6 +118,11 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// </summary>
     internal PipelineCache PipelineCacheHandle => _pipelineCache;
 
+    // 只串行化同一设备上的相同着色器，避免导出与视口重复冷编译。
+    private readonly object[] _voxelBuildGates = [new(), new(), new(), new(), new(), new(), new()];
+    internal object VoxelBuildGate(bool edit, bool path, bool hardware, bool post = false) =>
+        _voxelBuildGates[post ? 6 : (edit ? 0 : path ? 4 : 2) + (hardware ? 1 : 0)];
+
     /// <summary>
     /// 从数据目录加载管线缓存；不存在的缓存按空缓存创建
     /// </summary>
@@ -195,17 +200,20 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// 把当前管线缓存写回数据目录，供下次启动复用
     /// </summary>
     private readonly object _pipelineCacheSaveGate = new();
+    private int _pendingCacheSave;
 
     internal void QueuePipelineCacheSave()
     {
-        // 管线可立即交给视口，后台按顺序读取缓存快照并替换文件。
-        _ = Task.Run(() =>
+        // 同一批管线可能在几毫秒内完成。合并连续请求，避免多次复制、写盘整个驱动缓存。
+        if (Interlocked.Exchange(ref _pendingCacheSave, 1) != 0) return;
+        _ = Task.Delay(150).ContinueWith(_ =>
         {
             lock (_pipelineCacheSaveGate)
             {
+                Interlocked.Exchange(ref _pendingCacheSave, 0);
                 if (!_disposed) SavePipelineCacheCore();
             }
-        });
+        }, TaskScheduler.Default);
     }
 
     private void SavePipelineCacheCore()
@@ -942,6 +950,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             _disposed = true;
         }
         _api.DeviceWaitIdle(_device);
+        if (_pipelineCache.Handle != 0) _api.DestroyPipelineCache(_device, _pipelineCache, null);
         _api.DestroyFence(_device, _immediateFence, null);
         _api.DestroyFence(_device, _inFlight, null);
         DestroyRenderFinishedSemaphores();
