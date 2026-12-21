@@ -170,6 +170,31 @@ internal sealed partial class ImGuiEditorWindow
               Param("fogMaxOpacity", "number", false, UiText.Get("雾最大不透明度")),
               Param("showWater", "boolean", false, UiText.Get("是否显示水面")),
               Param("voxelWater", "boolean", false, UiText.Get("体素方块海")),
+              Param("waterShape", "number", false, UiText.Get("范围 0 无限、1 方形、2 圆形")),
+              Param("waterRadius", "number", false, UiText.Get("半边长或半径（格）")),
+              Param("waterCenterX", "number", false, UiText.Get("中心 X")),
+              Param("waterCenterZ", "number", false, UiText.Get("中心 Z")),
+              Param("groundShape", "number", false, UiText.Get("范围 0 无限、1 方形、2 圆形")),
+              Param("groundRadius", "number", false, UiText.Get("半边长或半径（格）")),
+              Param("groundCenterX", "number", false, UiText.Get("中心 X")),
+              Param("groundCenterZ", "number", false, UiText.Get("中心 Z")),
+              Param("fogShape", "number", false, UiText.Get("范围 0 无限、1 方形、2 圆形")),
+              Param("fogRadius", "number", false, UiText.Get("半边长或半径（格）")),
+              Param("fogCenterX", "number", false, UiText.Get("中心 X")),
+              Param("fogCenterZ", "number", false, UiText.Get("中心 Z")),
+              Param("precipitationShape", "number", false, UiText.Get("范围 0 无限、1 方形、2 圆形")),
+              Param("precipitationRadius", "number", false, UiText.Get("半边长或半径（格）")),
+              Param("precipitationCenterX", "number", false, UiText.Get("中心 X")),
+              Param("precipitationCenterZ", "number", false, UiText.Get("中心 Z")),
+              Param("waterSeed", "number", false, UiText.Get("海浪种子")),
+              Param("waterWarp", "number", false, UiText.Get("浪线弯曲")),
+              Param("waterSpread", "number", false, UiText.Get("方向分散")),
+              Param("waterPatchScale", "number", false, UiText.Get("波群尺度")),
+              Param("waterVariation", "number", false, UiText.Get("浪高变化")),
+              Param("fogSeed", "number", false, UiText.Get("雾团种子")),
+              Param("fogStretch", "number", false, UiText.Get("雾团纵向比例")),
+              Param("precipitationVariation", "number", false, UiText.Get("雨雪疏密变化")),
+              Param("precipitationScale", "number", false, UiText.Get("雨雪团尺度")),
               Param("waterBlockSize", "number", false, UiText.Get("水方块边长")),
               Param("waterBlockLayers", "number", false, UiText.Get("波峰层数")),
               Param("waterBlockFoam", "number", false, UiText.Get("浪尖白沫")),
@@ -1799,6 +1824,31 @@ internal sealed partial class ImGuiEditorWindow
              fogMaxOpacity = settings.FogMaxOpacity,
              showWater = settings.ShowWater,
              voxelWater = settings.VoxelWater,
+             waterShape = settings.WaterArea.Shape,
+             waterRadius = settings.WaterArea.Radius,
+             waterCenterX = settings.WaterArea.CenterX,
+             waterCenterZ = settings.WaterArea.CenterZ,
+             groundShape = settings.GroundArea.Shape,
+             groundRadius = settings.GroundArea.Radius,
+             groundCenterX = settings.GroundArea.CenterX,
+             groundCenterZ = settings.GroundArea.CenterZ,
+             fogShape = settings.FogArea.Shape,
+             fogRadius = settings.FogArea.Radius,
+             fogCenterX = settings.FogArea.CenterX,
+             fogCenterZ = settings.FogArea.CenterZ,
+             precipitationShape = settings.PrecipitationArea.Shape,
+             precipitationRadius = settings.PrecipitationArea.Radius,
+             precipitationCenterX = settings.PrecipitationArea.CenterX,
+             precipitationCenterZ = settings.PrecipitationArea.CenterZ,
+             waterSeed = settings.WaterSeed,
+             waterWarp = settings.WaterWarp,
+             waterSpread = settings.WaterSpread,
+             waterPatchScale = settings.WaterPatchScale,
+             waterVariation = settings.WaterVariation,
+             fogSeed = settings.FogSeed,
+             fogStretch = settings.FogStretch,
+             precipitationVariation = settings.PrecipitationVariation,
+             precipitationScale = settings.PrecipitationScale,
              waterBlockSize = settings.WaterBlockSize,
              waterBlockLayers = settings.WaterBlockLayers,
              waterBlockFoam = settings.WaterBlockFoam,
@@ -1911,6 +1961,31 @@ internal sealed partial class ImGuiEditorWindow
          if (ReadNumber(arguments, "fogMaxOpacity") is { } fogMaxOpacity) settings.FogMaxOpacity = (float)fogMaxOpacity;
          if (ReadBoolean(arguments, "showWater") is { } showWater) settings.ShowWater = showWater;
          if (ReadBoolean(arguments, "voxelWater") is { } voxelWater) settings.VoxelWater = voxelWater;
+         if (ReadNumber(arguments, "waterShape") is { } waterShape) settings.WaterArea.Shape = (int)waterShape;
+         if (ReadNumber(arguments, "waterRadius") is { } waterRadius) settings.WaterArea.Radius = (float)waterRadius;
+         if (ReadNumber(arguments, "waterCenterX") is { } waterCenterX) settings.WaterArea.CenterX = (float)waterCenterX;
+         if (ReadNumber(arguments, "waterCenterZ") is { } waterCenterZ) settings.WaterArea.CenterZ = (float)waterCenterZ;
+         if (ReadNumber(arguments, "groundShape") is { } groundShape) settings.GroundArea.Shape = (int)groundShape;
+         if (ReadNumber(arguments, "groundRadius") is { } groundRadius) settings.GroundArea.Radius = (float)groundRadius;
+         if (ReadNumber(arguments, "groundCenterX") is { } groundCenterX) settings.GroundArea.CenterX = (float)groundCenterX;
+         if (ReadNumber(arguments, "groundCenterZ") is { } groundCenterZ) settings.GroundArea.CenterZ = (float)groundCenterZ;
+         if (ReadNumber(arguments, "fogShape") is { } fogShape) settings.FogArea.Shape = (int)fogShape;
+         if (ReadNumber(arguments, "fogRadius") is { } fogRadius) settings.FogArea.Radius = (float)fogRadius;
+         if (ReadNumber(arguments, "fogCenterX") is { } fogCenterX) settings.FogArea.CenterX = (float)fogCenterX;
+         if (ReadNumber(arguments, "fogCenterZ") is { } fogCenterZ) settings.FogArea.CenterZ = (float)fogCenterZ;
+         if (ReadNumber(arguments, "precipitationShape") is { } precipitationShape) settings.PrecipitationArea.Shape = (int)precipitationShape;
+         if (ReadNumber(arguments, "precipitationRadius") is { } precipitationRadius) settings.PrecipitationArea.Radius = (float)precipitationRadius;
+         if (ReadNumber(arguments, "precipitationCenterX") is { } precipitationCenterX) settings.PrecipitationArea.CenterX = (float)precipitationCenterX;
+         if (ReadNumber(arguments, "precipitationCenterZ") is { } precipitationCenterZ) settings.PrecipitationArea.CenterZ = (float)precipitationCenterZ;
+         if (ReadNumber(arguments, "waterSeed") is { } waterSeed) settings.WaterSeed = (int)waterSeed;
+         if (ReadNumber(arguments, "waterWarp") is { } waterWarp) settings.WaterWarp = (float)waterWarp;
+         if (ReadNumber(arguments, "waterSpread") is { } waterSpread) settings.WaterSpread = (float)waterSpread;
+         if (ReadNumber(arguments, "waterPatchScale") is { } waterPatchScale) settings.WaterPatchScale = (float)waterPatchScale;
+         if (ReadNumber(arguments, "waterVariation") is { } waterVariation) settings.WaterVariation = (float)waterVariation;
+         if (ReadNumber(arguments, "fogSeed") is { } fogSeed) settings.FogSeed = (int)fogSeed;
+         if (ReadNumber(arguments, "fogStretch") is { } fogStretch) settings.FogStretch = (float)fogStretch;
+         if (ReadNumber(arguments, "precipitationVariation") is { } precipitationVariation) settings.PrecipitationVariation = (float)precipitationVariation;
+         if (ReadNumber(arguments, "precipitationScale") is { } precipitationScale) settings.PrecipitationScale = (float)precipitationScale;
          if (ReadNumber(arguments, "waterBlockSize") is { } waterBlockSize) settings.WaterBlockSize = (int)waterBlockSize;
          if (ReadNumber(arguments, "waterBlockLayers") is { } waterBlockLayers) settings.WaterBlockLayers = (int)waterBlockLayers;
          if (ReadNumber(arguments, "waterBlockFoam") is { } waterBlockFoam) settings.WaterBlockFoam = (float)waterBlockFoam;

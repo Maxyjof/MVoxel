@@ -7,6 +7,58 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
     private const string BlockSeaShader = """
         const float seaMiss = 3.402823e+38;
 
+        bool InsideArea(int slot, vec2 point)
+        {
+            float shape = values[slot];
+            if (shape < 0.5) return true;
+            vec2 p = abs(point - vec2(values[slot+2],values[slot+3]));
+            float r = values[slot+1];
+            return shape < 1.5 ? max(p.x,p.y) <= r : dot(p,p) <= r*r;
+        }
+
+        // 在世界 XZ 平面裁剪整段射线，保留相机在区域外、射线中途进入的部分。
+        bool ClipArea(int slot, vec3 ro, vec3 rd, inout float first, inout float last)
+        {
+            float shape = values[slot];
+            if (shape < 0.5) return true;
+            vec2 p = ro.xz - vec2(values[slot+2],values[slot+3]);
+            vec2 d = rd.xz;
+            float r = values[slot+1];
+            if (shape < 1.5)
+            {
+                for (int j=0;j<2;++j)
+                {
+                    if (abs(d[j]) < 1e-9)
+                    {
+                        if (abs(p[j]) > r) return false;
+                        continue;
+                    }
+                    vec2 span = (vec2(-r,r)-p[j])/d[j];
+                    first = max(first,min(span.x,span.y));
+                    last = min(last,max(span.x,span.y));
+                }
+            }
+            else
+            {
+                float a = dot(d,d);
+                if (a < 1e-18) return dot(p,p) <= r*r;
+                float center = -dot(p,d)/a;
+                vec2 nearPoint = p + center*d;
+                float h = r*r - dot(nearPoint,nearPoint);
+                if (h < 0.0) return false;
+                float halfSpan = sqrt(h/a);
+                first = max(first,center-halfSpan);
+                last = min(last,center+halfSpan);
+            }
+            return first <= last;
+        }
+
+        vec2 SeaOffset()
+        {
+            uint seed = uint(values[P_WATER_SEED]);
+            return vec2((seed*uvec2(2654435761u,2246822519u)) >> 16u)/64.0;
+        }
+
         // 世界空间的平滑随机场。四个角同时散列，避免给无限海面分配噪声纹理。
         float SeaNoise(vec2 p)
         {
@@ -29,15 +81,19 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             vec2 uv = vec2(dot(p,flow), dot(p,vec2(-flow.y,flow.x)));
             float detail = values[P_WATER_DETAIL_STRENGTH];
             vec2 drift = vec2(cos(phase),sin(phase));
-            float bank = SeaNoise(uv*0.115 + 0.22*drift);
-            float bend = SeaNoise(uv*vec2(0.19,0.32) + 0.18*drift.yx + 31.7);
-            float swell = sin(dot(uv,vec2(0.43,-0.16)) + 2.7*bank - phase);
-            float ridge = uv.x + 2.6*bank + 1.45*bend + 0.48*swell - phase;
+            vec2 field = uv/values[P_WATER_PATCH_SCALE] + SeaOffset();
+            float bank = SeaNoise(field*0.115 + 0.22*drift);
+            float bend = SeaNoise(field*vec2(0.19,0.32) + 0.18*drift.yx + 31.7);
+            float spread = values[P_WATER_SPREAD];
+            float warp = values[P_WATER_WARP];
+            float swell = sin(dot(uv,vec2(0.43,-0.16*spread)) + 2.7*bank*warp - phase);
+            float ridge = uv.x + warp*(3.9*bank + 1.8*bend + 0.48*swell) - phase;
             float crest = cos(ridge);
-            float ripples = sin(dot(uv,vec2(1.83,0.71)) + 3.1*bend - 2.0*phase);
-            float chop = sin(dot(uv,vec2(3.29,-1.54)) + 2.2*bank + ripples - 3.0*phase);
+            float ripples = sin(dot(uv,vec2(1.83,0.71*spread)) + 3.1*bend*warp - 2.0*phase);
+            float chop = sin(dot(uv,vec2(3.29,-1.54*spread)) + 2.2*bank*warp + ripples - 3.0*phase);
             float breakup = (0.09 + 0.16*detail)*ripples + 0.09*detail*chop;
             float wave = 0.31*swell + 0.19*bank + (0.48+0.19*bend)*crest + breakup;
+            wave *= 1.0 + values[P_WATER_VARIATION]*(0.62*bank - 0.34*bend);
             float level = floor(clamp(0.45 + 0.61*wave,0.0,1.0)*layers + 0.5);
             // 白沫仅沿迎浪面断续出现，不给整块最高台阶铺白。
             float lip = cos(ridge-0.36+0.20*breakup);
@@ -58,7 +114,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
                 if (abs(dir.y) <= 0.00001) return seaMiss;
                 float plane = (base-origin.y)/dir.y;
                 if (size > 0.5 && dir.y > 0.0) normal.y = -1.0;
-                return plane > 0.001 && plane <= limit ? plane : seaMiss;
+                return plane > 0.001 && plane <= limit &&
+                    InsideArea(P_WATER_AREA,origin.xz + dir.xz*plane) ? plane : seaMiss;
             }
 
             float ceiling = base + layers*size;
@@ -71,7 +128,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
                 finish = min(finish,max(slab.x,slab.y));
             }
             else if (origin.y < base || origin.y > ceiling) return seaMiss;
-            if (start > finish) return seaMiss;
+            if (start > finish || !ClipArea(P_WATER_AREA,origin,dir,start,finish)) return seaMiss;
 
             vec2 flow = vec2(values[P_WATER_FLOW_X],values[P_WATER_FLOW_Z]);
             flow = dot(flow,flow)>0.0001 ? normalize(flow) : vec2(1,0);

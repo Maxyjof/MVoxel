@@ -5798,6 +5798,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             vec2 wind = vec2(cos(windAngle), sin(windAngle)) * values[P_WEATHER_WIND_STRENGTH];
             float drift = values[P_WEATHER_TIME] * values[P_FOG_NOISE_SPEED];
             vec3 p = (point - vec3(wind.x, 0.0, wind.y) * drift) * max(values[P_FOG_NOISE_SCALE], 0.0001);
+            p.y /= values[P_FOG_STRETCH];
+            p += vec3((uint(values[P_FOG_SEED])*uvec3(2654435761u,2246822519u,3266489917u)) >> 16u)/64.0;
             vec3 cell = floor(p);
             vec3 f = fract(p);
             f = f * f * (3.0 - 2.0 * f);
@@ -5922,6 +5924,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (strength <= 0.0) return skyColor;
             float t0 = max(startDistance, 0.0);
             float t1 = max(t0 + 0.001, FogSkyDistance());
+            if (!ClipArea(P_FOG_AREA,ro,rd,t0,t1)) return skyColor;
             float tau = FogOpticalDepth(ro, rd, t0, t1);
             float amount = clamp((1.0 - exp(-tau)) * strength, 0.0,
                 clamp(values[P_FOG_MAX_OPACITY], 0.0, 1.0));
@@ -5968,7 +5971,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (max(values[P_FOG_DENSITY], 0.0) <= 0.0) return color;
             float t0 = clamp(values[P_FOG_START], 0.0, surfaceDistance);
             float t1 = FogLimitDistance(surfaceDistance);
-            if (t1 <= t0) return color;
+            if (!ClipArea(P_FOG_AREA,ro,rd,t0,t1) || t1 <= t0) return color;
             float maxOpacity = clamp(values[P_FOG_MAX_OPACITY], 0.0, 1.0);
             int steps = clamp(int(values[P_FOG_STEPS] + 0.5), 0, 64);
             if (steps > 0)
@@ -6575,7 +6578,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 bool voxelHit = TraceClosest(rayOrigin, rayDirection, hitDistance, hitNormal, hitColor, hitFlags, hitSlot, hitCell, hitExtent, false, hasPendingInterface);
                 float groundDistance = (values[35] > 0.5 || (!pathMode && values[90] > 0.5 && values[115] < 0.5)) && abs(rayDirection.y) > 0.00001
                     ? -rayOrigin.y / rayDirection.y : 3.402823e+38;
-                if (groundDistance <= 0.001) groundDistance = 3.402823e+38;
+                if (groundDistance <= 0.001 || (groundDistance < seaMiss &&
+                    !InsideArea(P_GROUND_AREA,rayOrigin.xz+rayDirection.xz*groundDistance))) groundDistance = seaMiss;
                 vec3 seaNormal;
                 vec2 seaColumn;
                 float waterDistance = SeaIntersection(rayOrigin, rayDirection,
@@ -6612,13 +6616,15 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                              vec2 crossFlow = vec2(-flow.y, flow.x);
                              // 低频域扭曲与独立相位打散平行波列，插值保持跨网格连续。
                              vec2 q = p / wavelength;
+                             vec2 field = q / values[P_WATER_PATCH_SCALE] + SeaOffset();
                              vec2 driftNoise = flow * animationTime / wavelength * 0.12;
                              vec2 warped = q + vec2(
-                                 EnvironmentNoise(q * 0.17 - driftNoise),
-                                 EnvironmentNoise(q * 0.17 + vec2(13.7, 29.1) - driftNoise)) * 1.6;
-                             float phase = (EnvironmentNoise(q * 0.29 + vec2(7.3, 19.4) - driftNoise) - 0.5) * 3.0;
-                             vec2 d1 = normalize(flow + crossFlow * 0.37);
-                             vec2 d2 = normalize(flow - crossFlow * 0.68);
+                                 EnvironmentNoise(field * 0.17 - driftNoise),
+                                 EnvironmentNoise(field * 0.17 + vec2(13.7, 29.1) - driftNoise)) * (1.6*values[P_WATER_WARP]);
+                             float group = EnvironmentNoise(field * 0.29 + vec2(7.3, 19.4) - driftNoise) - 0.5;
+                             float phase = group * 3.0;
+                             vec2 d1 = normalize(flow + crossFlow * (0.37*values[P_WATER_SPREAD]));
+                             vec2 d2 = normalize(flow - crossFlow * (0.68*values[P_WATER_SPREAD]));
                              vec2 d3 = normalize(flow * 0.29 + crossFlow);
                              vec2 d4 = normalize(flow * -0.54 + crossFlow);
                              float t = animationTime * k;
@@ -6636,7 +6642,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                                  + d2 * cos(dot(warped, d2) * 4.5867253 - t * 0.81 - phase * 0.7 + 1.7) * 0.31 * WaterFootprintFilter(d2,k*0.73,dx,dy)
                                  + d3 * cos(dot(warped, d3) * 8.230087 - t * 1.13 + phase * 0.4 + 3.1) * 0.21 * WaterFootprintFilter(d3,k*1.31,dx,dy)
                                  + d4 * cos(dot(warped, d4) * 12.12655 - t * 1.37 - phase + 0.8) * 0.12 * detail * WaterFootprintFilter(d4,k*1.93,dx,dy);
-                             gradient *= values[P_WATER_WAVE_SIZE] * k;
+                             gradient *= values[P_WATER_WAVE_SIZE] * k * (1.0+group*values[P_WATER_VARIATION]);
                              hitNormal = normalize(vec3(-gradient.x, 1.0, -gradient.y));
                         }
                         hitColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -6815,7 +6821,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 {
                     float fogT0 = bounce == 0 ? clamp(values[P_FOG_START], 0.0, hitDistance) : 0.0;
                     float fogT1 = FogLimitDistance(min(hitDistance, values[97]));
-                    if (fogT1 > fogT0)
+                    if (ClipArea(P_FOG_AREA,rayOrigin,rayDirection,fogT0,fogT1) && fogT1 > fogT0)
                     {
                         float fogTransmittance = exp(-FogOpticalDepth(rayOrigin, rayDirection, fogT0, fogT1));
                         radiance += throughput * FogPathInscatter(rayOrigin, rayDirection,
@@ -7880,7 +7886,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         max(1.0 - parallel * parallel, 0.001), -0.30, 0.30);
                     vec3 particlePoint = center + axis * axisOffset;
                     float alongRay = dot(particlePoint - origin, ray);
-                    if (alongRay > 0.02 && alongRay < rayLimit)
+                    if (alongRay > 0.02 && alongRay < rayLimit &&
+                        InsideArea(P_PRECIPITATION_AREA, camera.xz + ray.xz*alongRay))
                     {
                         float separation = length(origin + ray * alongRay - particlePoint);
                         float radius = snow ? mix(0.045, 0.09, float(Hash(id+4u)&65535u)/65535.0)
@@ -7914,6 +7921,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         }
                         // 镜头附近的粒子渐隐，避免单滴雨在近裁剪面放大成遮住视野的巨条。
                         alpha *= smoothstep(1.0, 5.0, alongRay);
+                        float variation = values[P_PRECIPITATION_VARIATION];
+                        if (alpha > 0.0 && variation > 0.0)
+                        {
+                            float patchNoise = EnvironmentNoise(center.xz / values[P_PRECIPITATION_SCALE] + float(salt & 1023u));
+                            if (present > density*mix(1.0,smoothstep(0.12,0.74,patchNoise),variation)) alpha = 0.0;
+                        }
                         coverage = max(coverage, alpha);
                     }
                 }

@@ -33,7 +33,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             bool hit=TraceClosest(camera,dir,distance,normal,color,flags,slot,cell,extent,false);
             float ground=(values[35]>0.5 || (values[86]<0.5 && values[90]>0.5 && values[115]<0.5)) && abs(dir.y)>0.00001
                 ? -camera.y/dir.y : 3.402823e+38;
-            if(ground<=0.001) ground=3.402823e+38;
+            if(ground<=0.001 || (ground < seaMiss && !InsideArea(P_GROUND_AREA,camera.xz+dir.xz*ground))) ground=seaMiss;
             vec3 seaNormal;
             vec2 seaColumn;
             float water=SeaIntersection(camera,dir,min(ground,hit ? min(distance,values[97]) : values[97]),seaNormal,seaColumn);

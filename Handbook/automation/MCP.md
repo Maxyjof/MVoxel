@@ -83,3 +83,13 @@ clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编�
 2. 调用 `editor.history` 查看当前模型格数、场景视口宽高、撤销与重做步数、下一步名称及预览状态。
 3. 调用 `voxel.brush`，依次发送 `{"phase":"begin","points":[[100,120]]}` 和 `{"phase":"move","points":[[130,125],[160,140]]}`。确认预览后发送 `{"phase":"commit"}`，或用 `{"phase":"cancel"}` 放弃。每次最多 4096 个点，单笔最多 60 万格。实时笔划和 `voxel.stroke` 默认以场景视口左上角为原点，沿用旧窗口坐标时传 `windowSpace: true`。
 4. `editor.undo` 和 `editor.redo` 每次只执行一步。若返回 `confirmation: true`，先用 `editor.pendingDialog` 读取警告。新编辑会清空重做分支。
+
+## 环境范围与波群
+
+用 `render.settings.get` 读取，`render.settings.set` 修改。水面、地面、雾、雨雪分别使用前缀 `water`、`ground`、`fog`、`precipitation`。每个前缀都有 `Shape`（0 无限、1 方形、2 圆形）、`Radius`（半边长或半径，1～100000 格）、`CenterX` 和 `CenterZ`（世界坐标）。例如以下配置在世界原点生成半径 50 格的体素水面。
+
+```json
+{"showWater":true,"voxelWater":true,"waterShape":2,"waterRadius":50,"waterCenterX":0,"waterCenterZ":0,"waterSeed":781}
+```
+
+海浪由 `waterWarp`、`waterSpread`（0～2）、`waterPatchScale`（0.25～4）、`waterVariation`（0～1）控制。雾使用 `fogSeed`、`fogStretch`（0.1～4）。种子取 0～65535 的整数。雨雪使用 `precipitationVariation`（0～1）和 `precipitationScale`（1～512 格）。区域不改变相机裁剪距离或原有雨雪可见距离。

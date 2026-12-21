@@ -187,7 +187,20 @@ public sealed class VoxelRenderParameters
     public const int EditRegionCellCount = 252;
     public const int SnowShapes = 253, SnowPattern = 254, SnowSize = 255;
     public const int WaterBlockSize = 256, WaterBlockLayers = 257, WaterBlockFoam = 258, WaterBlockPhase = 259;
-    public const int SlotCount = 260;
+    public const int WaterArea = 260;
+    public const int GroundArea = 264;
+    public const int FogArea = 268;
+    public const int PrecipitationArea = 272;
+    public const int WaterSeed = 276;
+    public const int WaterWarp = 277;
+    public const int WaterSpread = 278;
+    public const int WaterPatchScale = 279;
+    public const int WaterVariation = 280;
+    public const int FogSeed = 281;
+    public const int FogStretch = 282;
+    public const int PrecipitationVariation = 283;
+    public const int PrecipitationScale = 284;
+    public const int SlotCount = 285;
 
     /// <summary>
     /// 生成 GLSL 的 #define 常量表，保证着色器与 C# 槽位、光源容量常量同源
@@ -198,6 +211,20 @@ public sealed class VoxelRenderParameters
         var names = new (string, int)[]
         {
             ("P_PARAMETER_COUNT", SlotCount),
+            ("P_WATER_AREA", WaterArea),
+            ("P_GROUND_AREA", GroundArea),
+            ("P_FOG_AREA", FogArea),
+            ("P_PRECIPITATION_AREA", PrecipitationArea),
+            ("P_WATER_SEED", WaterSeed),
+            ("P_WATER_WARP", WaterWarp),
+            ("P_WATER_SPREAD", WaterSpread),
+            ("P_WATER_PATCH_SCALE", WaterPatchScale),
+            ("P_WATER_VARIATION", WaterVariation),
+            ("P_FOG_SEED", FogSeed),
+            ("P_FOG_STRETCH", FogStretch),
+            ("P_PRECIPITATION_VARIATION", PrecipitationVariation),
+            ("P_PRECIPITATION_SCALE", PrecipitationScale),
+
             ("P_EDIT_REGION_CELL_COUNT", EditRegionCellCount),
             ("P_WEATHER_SEED", WeatherSeed), ("P_WEATHER_TIME", WeatherTime),
             ("P_WEATHER_VIEW_DISTANCE", WeatherViewDistance),
@@ -586,6 +613,27 @@ public sealed class VoxelRenderParameters
         parameters[ScenePreview] = frame.ScenePreview ? 1F : 0F;
         parameters[WaterEnabled] = settings.ShowWater ? 1F : 0F;
         parameters[WaterHeight] = settings.WaterHeight;
+        void PackArea(int slot, EnvironmentArea area)
+        {
+            parameters[slot] = area.Shape;
+            parameters[slot + 1] = area.Radius;
+            parameters[slot + 2] = area.CenterX;
+            parameters[slot + 3] = area.CenterZ;
+        }
+        PackArea(WaterArea, settings.WaterArea);
+        PackArea(GroundArea, settings.GroundArea);
+        PackArea(FogArea, settings.FogArea);
+        PackArea(PrecipitationArea, settings.PrecipitationArea);
+        parameters[WaterSeed] = settings.WaterSeed;
+        parameters[WaterWarp] = settings.WaterWarp;
+        parameters[WaterSpread] = settings.WaterSpread;
+        parameters[WaterPatchScale] = settings.WaterPatchScale;
+        parameters[WaterVariation] = settings.WaterVariation;
+        parameters[FogSeed] = settings.FogSeed;
+        parameters[FogStretch] = settings.FogStretch;
+        parameters[PrecipitationVariation] = settings.PrecipitationVariation;
+        parameters[PrecipitationScale] = settings.PrecipitationScale;
+
         if (settings.ShowWater && settings.VoxelWater)
         {
             parameters[WaterBlockSize] = settings.WaterBlockSize;
