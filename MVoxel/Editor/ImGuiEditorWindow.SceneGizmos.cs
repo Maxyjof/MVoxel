@@ -68,9 +68,6 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>普通Grid对象是否正在进行变换拖动</summary>
     private bool _sceneGizmoGridDragActive;
 
-    /// <summary>真实体素对象是否正在进行体素拖动预览</summary>
-    private bool _sceneGizmoVoxelDragPreviewActive;
-
     /// <summary>
     /// 拖动实例预热：选中网格对象后利用空闲帧分批准备材质重映射副本，
     /// 避免按下拖动时一次性复制 29 万体素造成卡顿
@@ -1438,10 +1435,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         if (selected.Transform.Mode == TransformMode.Grid && _sceneGizmoGridDragActive)
         {
-            if (_sceneGizmoVoxelDragPreviewActive)
-                UpdateGridDragPreview(selected, mouse, origin, size, camera);
-            else
-                UpdateGridTransformOnly(selected, mouse, origin, size, camera);
+            UpdateGridDragPreview(selected, mouse, origin, size, camera);
             return;
         }
         if (_sceneGizmoDragPlane >= 0)
@@ -1523,8 +1517,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="sceneObject">目标对象</param>
     private void BeginGridDragPreview(SceneObject sceneObject)
     {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        // 预热未完成时在这里补完：宁可按下时多花一次，也不要让拖动开始帧半途重建
+        DiscardPendingSceneSettle();
         EnsureDragPreviewPrewarmed();
         _sceneGizmoGridDragCells = VoxelCoord64.Zero;
         // 平移拖动不旋转实例：清掉上一次旋转预览留下的残差，避免移动时模型带着角度
@@ -1532,13 +1525,11 @@ internal sealed partial class ImGuiEditorWindow
         _sceneGizmoGridDragPivot = default;
         _sceneGizmoGridDragStartTransform = sceneObject.Transform.Grid;
         _sceneGizmoGridDragActive = sceneObject.Transform.Mode == TransformMode.Grid;
-        _sceneGizmoGridDragObjectId = _sceneGizmoGridDragActive ? sceneObject.Id : null;
-        var prepareStart = watch.Elapsed.TotalMilliseconds;
+        // 模型体素存储在世界坐标。实例仅加速预览，不能决定是否平移体素。
+        _sceneGizmoGridDragObjectId = _sceneGizmoGridDragActive &&
+            _objectVoxels.TryGetWorld(sceneObject.Id, out var source) && source.OccupiedVoxelCount > 0
+            ? sceneObject.Id : null;
         PrepareGridDragInstanceWorlds(sceneObject);
-        _sceneGizmoVoxelDragPreviewActive = _dragInstanceObjectWorld is not null &&
-            _dragInstanceStaticWorld is not null;
-        _sceneGizmoGridDragActive = sceneObject.Transform.Mode == TransformMode.Grid;
-        _sceneGizmoGridDragObjectId = _sceneGizmoVoxelDragPreviewActive ? sceneObject.Id : null;
     }
 
     /// <summary>
@@ -1565,7 +1556,7 @@ internal sealed partial class ImGuiEditorWindow
         // 对象放不进加速结构时退回整份世界合成，避免拖动预览反而让对象消失
         if (!_scenePipeline.CanUseDragPreview(source.OccupiedVoxelCount))
         {
-            MVoxelLog.Info($"拖动实例跳过：加速结构容量不足（对象 {source.OccupiedVoxelCount:N0} 格）");
+            MVoxelLog.Info($"拖动实例未就绪或容量不足，改用合成预览（对象 {source.OccupiedVoxelCount:N0} 格）");
             return;
         }
         RefreshRuntimeMaterialTable();
@@ -1638,21 +1629,6 @@ internal sealed partial class ImGuiEditorWindow
         _dragInstanceObjectId = sceneObject.Id;
     }
 
-    private void UpdateGridTransformOnly(SceneObject sceneObject, Vector2 mouse, Vector2 origin,
-        Vector2 size, SceneCamera camera)
-    {
-        var cells = ComputeGridDragCells(mouse, origin, size, camera);
-        if (cells == _sceneGizmoGridDragCells) return;
-        _sceneGizmoGridDragCells = cells;
-        sceneObject.Transform.SetGrid(new GridTransform(
-            _sceneGizmoGridDragStartTransform.Position + cells, _sceneGizmoGridDragStartTransform.Rotation));
-        UpdateTransformMarker(sceneObject);
-        MarkSceneDocumentDirty();
-        _pickVersion++;
-        _pipeline?.ResetAccumulation();
-        SetStatus(UiText.Format($"移动中：{cells.X}, {cells.Y}, {cells.Z}"));
-    }
-
     private void UpdateGridDragPreview(SceneObject sceneObject, Vector2 mouse, Vector2 origin,
         Vector2 size, SceneCamera camera)
     {
@@ -1665,10 +1641,10 @@ internal sealed partial class ImGuiEditorWindow
         sceneObject.Transform.SetGrid(new GridTransform(
             _sceneGizmoGridDragStartTransform.Position + cells, _sceneGizmoGridDragStartTransform.Rotation));
         UpdateTransformMarker(sceneObject);
-        MarkSceneDocumentDirty();
-        // 只有真正启用体素拖动实例时才需要让组合世界失效；
-        // 空对象没有体素世界，保持场景体素缓存可复用
-        if (_dragInstanceObjectWorld is not null) InvalidateComposedWorldCache();
+        // 模型坐标仅用于手柄预览。松手提交体素和变换后再标脏，避免产生两条历史。
+        if (!_sceneGizmoGridDragObjectId.HasValue) MarkSceneDocumentDirty();
+        // 非实例路径由 Compose 按对象 ID 叠加偏移，每次跨格都要清理旧快照。
+        if (_sceneGizmoGridDragObjectId.HasValue) InvalidateComposedWorldCache();
         _pickVersion++;
         _pipeline?.ResetAccumulation();
         SetStatus(UiText.Format($"移动中：{cells.X}, {cells.Y}, {cells.Z}"));
@@ -1711,7 +1687,7 @@ internal sealed partial class ImGuiEditorWindow
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var cells = _sceneGizmoGridDragCells;
         var startTransform = _sceneGizmoGridDragStartTransform;
-        var active = _sceneGizmoGridDragActive;
+        var active = _sceneGizmoGridDragActive && _sceneGizmoGridDragObjectId == sceneObject.Id;
         _sceneGizmoGridDragActive = false;
         // 结束合成位移；拖动实例先留着，等后台工作集建好再换成正式世界
         _sceneGizmoGridDragObjectId = null;
@@ -1742,13 +1718,31 @@ internal sealed partial class ImGuiEditorWindow
         UpdateTransformMarker(sceneObject);
         var moveStart = watch.Elapsed.TotalMilliseconds;
         MoveModelObjectByGrid(sceneObject, cells);
-        StartSceneSettle();
+        if (_dragInstanceObjectWorld is not null && _dragInstanceStaticWorld is not null)
+            StartSceneSettle();
+        else
+            _sceneGizmoGridDragCells = VoxelCoord64.Zero;
         MVoxelLog.Info($"拖动结束提交：总计 {watch.Elapsed.TotalMilliseconds:0.0}ms，" +
             UiText.Format($"平移体素 {watch.Elapsed.TotalMilliseconds - moveStart:0.0}ms，位移 {cells.X},{cells.Y},{cells.Z}"));
     }
 
     // 松手后的工作集切换：后台建好新工作集，期间继续用拖动实例显示，建好后只上传一次
     private Task<(VoxelGpuWorkset Workset, string Error)>? _sceneSettleBuild;
+
+    // 后台任务只读旧快照。新拖动或撤销后丢弃其结果，避免它清掉当前拖动偏移。
+    private void DiscardPendingSceneSettle()
+    {
+        if (!_sceneSettlePending) return;
+        _sceneSettleBuild = null;
+        _sceneSettleWorld = null;
+        _sceneSettlePending = _sceneSettleDisplay = false;
+        _dragInstanceObjectWorld = _dragInstanceStaticWorld = null;
+        _dragInstanceStaticPrepared = null;
+        _dragInstanceObjectId = StableId.Empty;
+        _sceneGizmoGridDragCells = VoxelCoord64.Zero;
+        CancelPendingDrawModeRequest();
+    }
+
     private VoxelWorld? _sceneSettleWorld;
     private bool _sceneSettlePending;
     private bool _sceneSettleDisplay;
@@ -2016,15 +2010,8 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
-        if (_sceneGizmoVoxelDragPreviewActive)
-            FinishGridDragPreview(selected);
-        else
-        {
-            _sceneGizmoGridDragActive = false;
-            _sceneGizmoGridDragObjectId = null;
-            _sceneGizmoGridDragCells = VoxelCoord64.Zero;
-            MarkSceneDocumentDirty();
-        }
+        if (_sceneGizmoGridDragActive) FinishGridDragPreview(selected);
+        else MarkSceneDocumentDirty();
     }
 
     private Vector3 PlaneDragDelta(Vector2 mouse)

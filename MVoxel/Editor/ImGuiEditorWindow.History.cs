@@ -185,6 +185,8 @@ internal sealed partial class ImGuiEditorWindow
         if (_historyReplaying) return;
         BeginEditorHistory();
         TrackConfigurationChanges();
+        // 截图等排队操作也会请求强制结算，不能在模型拖动尚未提交时截取中间坐标。
+        if (_sceneGizmoDragging && _sceneGizmoGridDragObjectId.HasValue) return;
         if (!force && (ImGui.IsAnyItemActive() || ImGui.IsMouseDown(ImGuiMouseButton.Left) ||
             ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle) || _sceneGizmoDragging || _sceneMouseCaptured || _resetDockLayoutRequested ||
             _sceneFocusAnimation is not null || _renderFocusAnimation is not null)) return;
@@ -291,6 +293,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         // 撤销或重做会恢复场景与工具状态，旧的进入绘制请求必须作废
         CancelPendingDrawModeRequest();
+        if (sceneChanged) DiscardPendingSceneSettle();
         _editorSettings = SettingsStore.Restore<EditorSettingsDocument>(state.EditorSettings);
         _projectSettings = SettingsStore.Restore<ProjectSettingsDocument>(state.ProjectSettings);
         ApplyEditorSettingsToUi();

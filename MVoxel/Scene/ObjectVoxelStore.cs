@@ -134,7 +134,7 @@ internal sealed class ObjectVoxelStore
     }
 
     /// <summary>
-    /// 整份平移命令：以拖动前的世界为基准，执行与撤回都各自生成一份平移副本
+    /// 整份平移命令：执行生成平移副本，撤回时恢复原始世界引用
     /// </summary>
     private sealed class VoxelTranslationCommand(ObjectVoxelStore store, StableId id, string name,
         VoxelWorld original, VoxelCoord64 delta, Action<bool>? onApplied) : IEditorCommand
@@ -149,7 +149,7 @@ internal sealed class ObjectVoxelStore
 
         public void Undo()
         {
-            store.AssignWorld(id, original.CloneShifted(-delta.X, -delta.Y, -delta.Z));
+            store.AssignWorld(id, original);
             onApplied?.Invoke(false);
         }
     }

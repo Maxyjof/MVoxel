@@ -1006,7 +1006,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 只有当前帧已经确认走硬件路径时，才能把目标对象从静态世界中排除。
         // 设备支持 ray query 不等于拖动实例一定创建成功；软件 BVH、强制 Compute、
         // 管线初始化失败或加速结构容量不足时必须保留完整场景世界。
-        if (!SupportsDragPreviewInstance || !_usingHardwareRayTracing || voxelCount <= 0) return false;
+        // 场景视图的主射线可以走 Ray Query，但不会开启路径追踪视图的 _usingHardwareRayTracing。
+        if (!SupportsDragPreviewInstance || !_hardwareShadowsActive || !_hardwareShadowGeometryCurrent ||
+            voxelCount <= 0) return false;
         var capacity = _shadowAcceleration?.MaxAccelerationVoxels ??
             VulkanHardwareRayTracingPipeline.MaxHardwareRayTracingVoxels;
         // 拖动时静态世界会排除被拖对象，所以占用是“对象格数 + 其余对象格数”，
