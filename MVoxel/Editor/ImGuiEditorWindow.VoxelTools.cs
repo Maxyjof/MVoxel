@@ -2884,7 +2884,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private void HandleVoxelToolInput(Vector2 origin, Vector2 size, SceneCamera camera)
     {
-        if (_historyConfirmation is not null) return;
+        if (_historyConfirmation is not null || _liveBrush is not null) return;
         var io = ImGui.GetIO();
         if (_welcomeWindow?.IsOpen == true || _projectOperation.IsRunning || !IsFocused)
         {
@@ -3143,13 +3143,8 @@ internal sealed partial class ImGuiEditorWindow
         var erase = ResolveBrushErase(_activeTool, action, button, IsShiftPressed());
         //换色本身不改平面铺格；画笔与「橡皮擦+Shift」都走平面绘制
         var painting = _activeTool != EditorTool.Recolor && !erase;
-        //拖动中沿用锁定平面，不再做整场景 DDA：既省掉每帧拾取开销，也保证不会因为命中变化换层
-        if (painting && button == ImGuiMouseButton.Left && !ImGui.IsMouseClicked(button) &&
-            _strokePlaneActive && TryPickCellOnStrokePlane(mouse, origin, size, camera, out var draggedCell))
-        {
-            ApplyPlaneStroke(draggedCell, _voxelEditTargetId);
-            return true;
-        }
+        // 普通画笔只能从视口内的按下事件起笔，取消后按住移动也不会重新起笔。
+        if (painting && button == ImGuiMouseButton.Left && !ImGui.IsMouseClicked(button)) return false;
 
         var hit = PickVoxel(mouse, origin, size, camera);
         var targetId = ResolveVoxelEditTarget(hit?.Coordinate);
@@ -3194,8 +3189,10 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (TryBeginStrokePlane(hit, mouse, origin, size, camera, out var planeCell))
             {
-                _brushPreview = null;
-                ApplyPlaneStroke(planeCell, targetId);
+                if (targetId is not { } id || _voxelEditTargetId != id) return true;
+                _liveBrush = new LiveBrush(id, CurrentBrushValue(false), _brushShape, _brushRadius,
+                    GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true)));
+                AddLiveBrushPoint(_liveBrush, planeCell, camera, origin, size);
                 return true;
             }
 
@@ -3399,48 +3396,102 @@ internal sealed partial class ImGuiEditorWindow
         return true;
     }
 
-    /// <summary>
-    /// 平面笔划落点：同笔划内去重，跨帧时补三维直线，保证快速拖动也连续
-    /// </summary>
-    /// <param name="cell">平面内的绘制格</param>
-    /// <param name="targetId">编辑目标</param>
-    private void ApplyPlaneStroke(VoxelCoord64 cell, StableId? targetId)
+    // 笔迹与模型分开，避免拖动中反复重建合成世界、加速结构和撤销快照。
+    private sealed class LiveBrush(StableId target, VoxelValue value, VoxelBrushShape shape, int radius, VoxelWorld scene)
     {
-        if (_strokeAppliedCells.Contains(cell)) return;
-        var radius = _brushRadius;
-        //拖动中的落点框跟着平面格走，和悬停预览保持同一套坐标
+        public readonly StableId Target = target;
+        public readonly VoxelValue Value = value;
+        public readonly VoxelBrushShape Shape = shape;
+        public readonly int Radius = Math.Clamp(radius, 1, 8);
+        public readonly VoxelWorld Scene = scene;
+        public readonly HashSet<VoxelCoord64> Cells = [];
+        public readonly Dictionary<(VoxelCoord64, FaceDirection), CpuPreviewSurfaceFace> Faces = [];
+        public VoxelCoord64? Last;
+    }
+
+    private LiveBrush? _liveBrush;
+
+    private static readonly (VoxelCoord64 Delta, FaceDirection Side, FaceDirection Opposite)[] BrushSides =
+    [
+        (new(-1, 0, 0), FaceDirection.Left, FaceDirection.Right),
+        (new(1, 0, 0), FaceDirection.Right, FaceDirection.Left),
+        (new(0, -1, 0), FaceDirection.Bottom, FaceDirection.Top),
+        (new(0, 1, 0), FaceDirection.Top, FaceDirection.Bottom),
+        (new(0, 0, -1), FaceDirection.Back, FaceDirection.Front),
+        (new(0, 0, 1), FaceDirection.Front, FaceDirection.Back),
+    ];
+
+    private void ContinueLiveBrush(Vector2 mouse, Vector2 origin, Vector2 size, SceneCamera camera)
+    {
+        if (_liveBrush is { } stroke && TryPickCellOnStrokePlane(mouse, origin, size, camera, out var cell))
+            AddLiveBrushPoint(stroke, cell, camera, origin, size);
+    }
+
+    private void AddLiveBrushPoint(LiveBrush stroke, VoxelCoord64 cell, SceneCamera camera, Vector2 origin, Vector2 size)
+    {
+        if (stroke.Last == cell) return;
         _brushPreview = new VoxelDda.Hit(cell - _strokePlaneNormal, _strokePlaneNormal, 0F,
             new NumVector3(cell.X + 0.5F, cell.Y + 0.5F, cell.Z + 0.5F));
         _brushPreviewErase = false;
-        if (_strokeLastCell is { } previous && previous != cell)
+        if (stroke.Last is { } previous)
+            foreach (var step in VoxelEditingTools.LineCells(previous, cell))
+                if (step != previous && step != cell) Stamp(step);
+        Stamp(cell);
+        stroke.Last = cell;
+
+        void Stamp(VoxelCoord64 center)
         {
-            foreach (var lineCell in VoxelEditingTools.LineCells(previous, cell))
+            foreach (var point in VoxelBrush.CellsAround(center, stroke.Shape, stroke.Radius))
             {
-                if (lineCell == previous || lineCell == cell) continue;
-                AddPlaneCells(lineCell, radius);
+                if (!stroke.Cells.Add(point)) continue;
+                var layer = _sceneSliceAxis switch { 0 => point.X, 1 => point.Y, _ => point.Z };
+                if (_sceneSliceEnabled && (_sceneSliceKeepGreater ? layer < _sceneSliceCoordinate : layer > _sceneSliceCoordinate))
+                    continue;
+                // 只维护新增格子的外露面，两个相邻落点的公共面互相抵消。
+                foreach (var (delta, side, opposite) in BrushSides)
+                {
+                    var neighbor = point + delta;
+                    if (stroke.Cells.Contains(neighbor))
+                    {
+                        stroke.Faces.Remove((neighbor, opposite));
+                        continue;
+                    }
+                    if (stroke.Scene.TryGet(neighbor, out _)) continue;
+                    var face = CreatePreviewFace(point, stroke.Value, side);
+                    var middle = (face.Corners[0] + face.Corners[2]) * 0.5F;
+                    if (Vector3.Dot(face.Normal, camera.Orthographic ? -camera.Forward : camera.Position - middle) <= 0F)
+                        continue;
+                    if (TryGetSceneSliceBounds(stroke.Scene, out var min, out var max) &&
+                        SceneProjection.Project(middle, origin, size, camera, out var screen, out _))
+                    {
+                        var start = SceneProjection.RayOrigin(screen, origin, size, camera);
+                        var ray = SceneProjection.RayFromScreen(screen, origin, size, camera);
+                        if (VoxelDda.HasHitInBounds(stroke.Scene, new(start.X, start.Y, start.Z),
+                            new(ray.X, ray.Y, ray.Z), Vector3.Distance(start, middle) - 0.01F, min, max,
+                            ignoreOriginCell: true)) continue;
+                    }
+                    stroke.Faces.Add((point, side), face);
+                }
             }
         }
-
-        _strokeLastCell = cell;
-        AddPlaneCells(cell, radius);
-        _strokeErase = false;
-        _strokeTargetId = targetId;
-        FlushVoxelStrokeIfDue();
     }
 
-    /// <summary>
-    /// 把平面笔刷覆盖的格子并入本笔划待提交列表，已记入的格子自动跳过
-    /// </summary>
-    /// <param name="center">笔刷中心格</param>
-    /// <param name="radius">笔刷半径</param>
-    private void AddPlaneCells(VoxelCoord64 center, int radius)
+    private void FinishLiveBrushIfNeeded(bool blocked)
     {
-        foreach (var cell in VoxelBrush.CellsAround(center, _brushShape, Math.Clamp(radius, 1, 8)))
-        {
-            if (!_strokeAppliedCells.Add(cell)) continue;
-            _strokePendingCells.Add(cell);
-            ExtendStrokeEditRegion(cell);
-        }
+        if (_liveBrush is not { } stroke) return;
+        var cancel = blocked || _voxelEditTargetId != stroke.Target || _project is null ||
+                     ImGui.IsMouseClicked(ImGuiMouseButton.Right) || ImGui.IsKeyPressed(ImGuiKey.Escape);
+        if (!cancel && ImGui.IsMouseDown(ImGuiMouseButton.Left) && IsFocused) return;
+        // 鼠标快速移动并松开时，最后一个坐标可能只出现在释放帧。
+        var mouse = ImGui.GetIO().MousePos;
+        if (!cancel && IsFocused && ImGui.IsMouseReleased(ImGuiMouseButton.Left) &&
+            ImGui.IsMouseHoveringRect(_lastVoxelViewportOrigin, _lastVoxelViewportOrigin + _lastVoxelViewportSize, false))
+            ContinueLiveBrush(mouse, _lastVoxelViewportOrigin, _lastVoxelViewportSize, GetSceneCamera());
+        _liveBrush = null;
+        _strokePlaneActive = false;
+        _brushPreview = null;
+        if (!cancel)
+            CommitCells(UiText.Get("绘制体素"), stroke.Cells.ToArray(), stroke.Value, stroke.Target);
     }
 
     /// <summary>单轴法线对应的轴序号，不是单轴时返回 -1</summary>

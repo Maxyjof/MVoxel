@@ -1440,10 +1440,12 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var welcomeIsOpen = _welcomeWindow?.IsOpen == true;
         var operation = _projectOperation.Snapshot;
         var inputBlocked = welcomeIsOpen || operation is not null || _historyConfirmation is not null;
-        if (!inputBlocked && !_screenColorSampling) HandleVoxelShortcuts();
+        if (!inputBlocked && !_screenColorSampling && _liveBrush is null) HandleVoxelShortcuts();
         inputBlocked |= _historyConfirmation is not null;
         BeginEditorHistory();
         using var fileHistoryScope = _historyFiles.Activate();
+        // 在本帧绘制场景前提交，鼠标在视口外松开也要收笔。
+        FinishLiveBrushIfNeeded(inputBlocked);
         if (inputBlocked) ImGui.BeginDisabled();
         var mark = PerformanceMark();
         var sectionWatch = System.Diagnostics.Stopwatch.StartNew();
@@ -2465,10 +2467,13 @@ DockId=0x6A3C3007,0
         var floatingClipTop = Math.Min(origin.Y,
             SceneGizmoRowTop(origin, Math.Max(28F, ImGui.GetFrameHeight() * 1.25F)).Y);
         drawList.PushClipRect(new Vector2(origin.X, floatingClipTop), origin + size, true);
+        if (_liveBrush is not null && viewportHovered && !gizmoHovered && !floatingToolsHovered)
+            ContinueLiveBrush(ImGui.GetIO().MousePos, origin, size, camera);
         DrawSceneFloatingTools(drawList, origin, size);
         // 工具模式不再挡住场景输入：否则切到移动/旋转/缩放后点别的对象选不中
-        if (!_screenColorSampling && _project is not null && (_pulling || (!gizmoHovered && !floatingToolsHovered && !gizmoInput)) &&
-            (showVoxelWorld || GetVoxelWorldObject() is null))
+        var allowVoxelInput = !_screenColorSampling && _project is not null && (_pulling || (!gizmoHovered && !floatingToolsHovered && !gizmoInput)) &&
+            (showVoxelWorld || GetVoxelWorldObject() is null);
+        if (allowVoxelInput)
         {
             // 框选与变换模式解耦：选中对象后 SyncToolModeWithSelection 会切回上次的变换工具，
             // 若仍要求 SceneGizmoMode.Select，框选会在第一次选中对象后再也触发不了。
@@ -2495,13 +2500,23 @@ DockId=0x6A3C3007,0
                 ImGui.GetIO().MousePos.X >= objectMinimum.X && ImGui.GetIO().MousePos.X <= objectMaximum.X &&
                 ImGui.GetIO().MousePos.Y >= objectMinimum.Y && ImGui.GetIO().MousePos.Y <= objectMaximum.Y)
                 FocusHierarchyObject(doubleClicked);
-            DrawVoxelBrushPreview(drawList, origin, size, camera);
-            DrawTileLayerGizmo(drawList, origin, size, camera);
         }
         else if (_project is null && !gizmoHovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left) &&
                  viewportHovered)
         {
             RequestWelcomeWindow();
+        }
+
+        if (_liveBrush is { } stroke)
+        {
+            drawList.PushClipRect(origin, origin + size, true);
+            DrawPreviewSurfaces(drawList, origin, size, camera, ShowVoxelSurfaceGrid, stroke.Faces.Values);
+            drawList.PopClipRect();
+        }
+        if (allowVoxelInput)
+        {
+            DrawVoxelBrushPreview(drawList, origin, size, camera);
+            DrawTileLayerGizmo(drawList, origin, size, camera);
         }
 
         // ImGui 绘制列表没有场景深度，轴线在体素图像之后提交并按体素射线裁剪遮挡段
@@ -3062,6 +3077,7 @@ DockId=0x6A3C3007,0
             return false;
         }
 
+        if (_liveBrush is not null && captureTarget == ViewportCaptureTarget.Scene) return gizmoHovered;
         var capsLockMode = IsCapsLockEnabled();
         if (captureTarget == ViewportCaptureTarget.Scene)
         {
@@ -3597,12 +3613,17 @@ DockId=0x6A3C3007,0
     {
         previewWorld ??= _world;
         EnsureCpuPreviewSurface(IsCameraInsideOccupiedVoxel(camera, previewWorld), previewWorld);
-        var faces = new List<CpuPreviewFace>(_cpuPreviewSurfaceFaces.Count);
+        DrawPreviewSurfaces(drawList, origin, size, camera, showOutlines, _cpuPreviewSurfaceFaces);
+    }
+
+    private static void DrawPreviewSurfaces(ImDrawListPtr drawList, Vector2 origin, Vector2 size,
+        SceneCamera camera, bool showOutlines, IReadOnlyCollection<CpuPreviewSurfaceFace> surfaces)
+    {
+        var faces = new List<CpuPreviewFace>(surfaces.Count);
         var nearPlane = SceneProjection.NearPlaneOf(camera);
         var cameraSpace = new Vector3[4];
-        for (var surfaceIndex = 0; surfaceIndex < _cpuPreviewSurfaceFaces.Count; surfaceIndex++)
+        foreach (var surface in surfaces)
         {
-            var surface = _cpuPreviewSurfaceFaces[surfaceIndex];
             var center = (surface.Corners[0] + surface.Corners[1] + surface.Corners[2] + surface.Corners[3]) / 4F;
             // CPU 回退没有硬件深度缓冲；先剔除背向面，避免模型背面的面片在
             // 斜视角被错误排到前景。法线来自体素外露面的固定朝向，和顶点绕序无关。
@@ -3633,7 +3654,7 @@ DockId=0x6A3C3007,0
             // 整面落在视口之外时直接跳过，减少极端角度下的无效填充
             if (!CpuPreviewFaceOverlapsViewport(points, origin, size)) continue;
             faces.Add(new CpuPreviewFace(points, surface.Color, nearestDepth, totalDepth / clipped.Count,
-                farthestDepth, surfaceIndex));
+                farthestDepth, faces.Count));
         }
 
         // 平均深度在“地面横面”和“建筑竖面”相交的投影中会发生次序反转；
@@ -3747,6 +3768,12 @@ DockId=0x6A3C3007,0
         if (!IsCpuPreviewBoxFaceExposed(coordinate, extentX, extentY, extentZ, direction))
             return;
 
+        _cpuPreviewSurfaceFaces.Add(CreatePreviewFace(coordinate, cell.Value, direction, extentX, extentY, extentZ));
+    }
+
+    private static CpuPreviewSurfaceFace CreatePreviewFace(VoxelCoord64 coordinate, VoxelValue value,
+        FaceDirection direction, int extentX = 1, int extentY = 1, int extentZ = 1)
+    {
         var x = (float)coordinate.X;
         var y = (float)coordinate.Y;
         var z = (float)coordinate.Z;
@@ -3771,7 +3798,7 @@ DockId=0x6A3C3007,0
             FaceDirection.Back => 0.86F,
             _ => 0.98F,
         };
-        var baseColor = Color.FromArgb(cell.Value.Color.A, cell.Value.Color.R, cell.Value.Color.G, cell.Value.Color.B);
+        var baseColor = Color.FromArgb(value.Color.A, value.Color.R, value.Color.G, value.Color.B);
         var normal = direction switch
         {
             FaceDirection.Left => -Vector3.UnitX,
@@ -3781,7 +3808,7 @@ DockId=0x6A3C3007,0
             FaceDirection.Back => -Vector3.UnitZ,
             _ => Vector3.UnitZ,
         };
-        _cpuPreviewSurfaceFaces.Add(new CpuPreviewSurfaceFace(corners, normal, Shade(baseColor, shade)));
+        return new CpuPreviewSurfaceFace(corners, normal, Shade(baseColor, shade));
     }
 
     private bool IsCpuPreviewBoxFaceExposed(VoxelCoord64 coordinate, int extentX, int extentY, int extentZ,
