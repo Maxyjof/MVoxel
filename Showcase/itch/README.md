@@ -13,3 +13,10 @@
 
 - [版本更新日志](https://maxyjof.itch.io/mvoxel/devlog/1887485/mvoxel-0115-indoor-lighting-gpu-startup-and-template-updates)
 - [社区反馈与建议](https://itch.io/t/7841015/welcome-to-mvoxel-what-are-you-building-and-what-could-work-better)
+
+## 0.1.16 发布记录
+
+[项目主页](https://maxyjof.itch.io/mvoxel) 的 Windows 下载项已更新为 MVoxel-v0.1.16-win-x64.zip，旧版已隐藏并保留。本文对应的绿色版包含实时画笔、正交视图、体素表面格线偏好与启动修复。
+
+- [更新日志与下载附件](https://maxyjof.itch.io/mvoxel/devlog/1887654/mvoxel-0116-live-brush-strokes-and-orthographic-views)
+- 发布包 SHA-256 为 `7ea248abc610b320716b19c13bf1349151a3e6a488c3ccb1932de4167f2ef921`。
