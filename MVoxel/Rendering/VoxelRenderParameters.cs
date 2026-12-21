@@ -222,7 +222,8 @@ public sealed class VoxelRenderParameters
     public const int PrecipitationVariation = 283;
     public const int PrecipitationScale = 284;
     public const int WaterShoreFoam = 285, WaterShoreWidth = 286;
-    public const int SlotCount = 287;
+    public const int EditWaterOpacity = 287;
+    public const int SlotCount = 288;
 
     /// <summary>
     /// 生成 GLSL 的 #define 常量表，保证着色器与 C# 槽位、光源容量常量同源
@@ -232,7 +233,7 @@ public sealed class VoxelRenderParameters
     {
         var names = new (string, int)[]
         {
-            ("P_PARAMETER_COUNT", SlotCount),
+            ("P_PARAMETER_COUNT", SlotCount), ("P_EDIT_WATER_OPACITY", EditWaterOpacity),
             ("P_WATER_AREA", WaterArea),
             ("P_GROUND_AREA", GroundArea),
             ("P_FOG_AREA", FogArea),
@@ -635,6 +636,7 @@ public sealed class VoxelRenderParameters
         parameters[SceneShading] = settings.SceneShading ? 1F : 0F;
         parameters[ScenePreview] = frame.ScenePreview ? 1F : 0F;
         parameters[WaterEnabled] = settings.ShowWater ? 1F : 0F;
+        parameters[EditWaterOpacity] = frame.ScenePreview ? frame.EditWaterOpacity : 1F;
         parameters[WaterHeight] = settings.WaterHeight;
         void PackArea(int slot, EnvironmentArea area)
         {
@@ -771,6 +773,7 @@ public sealed class VoxelRenderParameters
         bool ShowGrid = false,
         bool ScenePreview = false)
     {
+        public float EditWaterOpacity { get; init; } = 1F;
         public float WaterTime { get; init; }
         public float WaterDuration { get; init; }
         public float WeatherTime { get; init; }

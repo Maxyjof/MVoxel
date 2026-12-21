@@ -98,6 +98,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_sceneDocument is null) return;
         var selected = _selectedSceneObjectId;
+        if (_voxelEditTargetId is { } target && (selected != target || HasMultipleSelection)) ExitVoxelDrawing();
         // 只在选择或编辑归属变化时扫描一次，避免每帧反序列化全部组件数据
         if (_componentEditingScanned && _componentEditingScanSelection == selected &&
             _componentEditingScanOwner == _componentEditingOwnerId) return;
@@ -127,14 +128,6 @@ internal sealed partial class ImGuiEditorWindow
                     if (data.Editing) SceneComponentTypes.WriteProbeVolume(component, data with { Editing = false });
                 }
             }
-        }
-
-        // 绘制模式也绑定在对象上，焦点切走就回到选择工具
-        if (_voxelEditTargetId is { } target && selected != target)
-        {
-            _voxelEditTargetId = null;
-            _pathPoints.Clear();
-            _activeTool = EditorTool.Pick;
         }
     }
 }

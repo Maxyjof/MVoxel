@@ -46,7 +46,7 @@ internal sealed partial class ImGuiEditorWindow
                 throw new InvalidOperationException(UiText.Get("射线无法建立绘制平面，请把点放在视口内"));
             _simulatedStrokeHold = false;
             _liveBrush = new LiveBrush(id, CurrentBrushValue(false), _brushShape, _brushRadius,
-                GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true))) { Remote = true };
+                GetSceneInspectionWorld(SceneViewportWorld())) { Remote = true };
         }
         var stroke = _liveBrush!;
         try

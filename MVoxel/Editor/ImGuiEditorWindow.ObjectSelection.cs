@@ -37,6 +37,7 @@ internal sealed partial class ImGuiEditorWindow
         _selectedSceneObjectIds.Clear();
         _selectedSceneObjectIds.AddRange(ids);
         _selectedSceneObjectId = ids.Count > 0 ? ids[^1] : null;
+        if (IsVoxelEditingMode && (ids.Count != 1 || _selectedSceneObjectId != _voxelEditTargetId)) ExitVoxelDrawing();
         _revealHierarchySelection = _selectedSceneObjectId;
         if (_selectedSceneObjectIds.Count <= 1) _selectedSceneObjectIds.Clear();
         // 选择集合变了，混合值输入草稿全部失效（对应 Unity 的 SetIsDifferentCacheDirty）
@@ -52,6 +53,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         _selectedSceneObjectIds.Clear();
         _selectedSceneObjectId = id;
+        if (IsVoxelEditingMode && id != _voxelEditTargetId) ExitVoxelDrawing();
         _multiMixedText.Clear();
         _multiSelectionCacheKey = string.Empty;
     }

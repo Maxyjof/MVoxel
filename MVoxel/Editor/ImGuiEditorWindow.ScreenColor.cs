@@ -61,12 +61,10 @@ internal sealed partial class ImGuiEditorWindow
         if (Vector2.Distance(mouse, gizmoCenter) <= gizmoRadius + 8F) return false;
         var hit = PickVoxel(mouse, origin, size, GetSceneCamera());
         if (hit is not { } voxel ||
-            _sceneDocument is null || !_objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true,
-                voxel.Coordinate, out var owner, out var value)) return false;
+            _sceneDocument is null || !TryGetViewportVoxel(voxel.Coordinate, out var owner, out var value)) return false;
         if (_voxelEditTargetId is null)
         {
-            _selectedSceneObjectId = owner;
-            _voxelEditTargetId = IsVoxelEditableObject(owner) ? owner : null;
+            SetSingleSceneSelection(owner);
         }
         SampleModelBrush(owner, value);
         return true;

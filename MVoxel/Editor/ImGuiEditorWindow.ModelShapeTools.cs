@@ -95,6 +95,16 @@ internal sealed partial class ImGuiEditorWindow
 
     private void DrawVoxelToolRow()
     {
+        if (InspectorToggle(UiText.Get("仅显示当前模型"), ref _soloDrawing))
+        {
+            _soloWorld = _soloSource = null;
+            _brushPreview = null;
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("临时隐藏其他模型和水面，笔刷只拾取当前模型。退出绘制后恢复。"));
+        if (!_soloDrawing && _sceneDocument?.Environment is { ShowWater: true, WaterScenePreview: true })
+            InspectorSliderIntField(UiText.Get("水面不透明度"), UiText.Get("只影响绘制时的场景预览。设为 0 隐藏水面，100 恢复正常显示。"),
+                ref _editWaterPercent, 0, 100, "%d %");
+
         var bindings = _editorSettings.ActiveScheme().Bindings;
         float available = ImGui.GetContentRegionAvail().X, gap = ImGui.GetStyle().ItemSpacing.X;
         float min = DrawingTools.Max(t => ImGui.CalcTextSize(UiText.Get(t.Label)).X) + ImGui.GetFontSize() * 4F;

@@ -905,7 +905,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             }
 
             UnlockSceneSelectionForHierarchy(target.Id);
-            _selectedSceneObjectId = target.Id;
+            SetSingleSceneSelection(target.Id);
             _selectedVoxel = null;
             _showInspector = true;
             _requestedInspectorTab = 0;
@@ -930,6 +930,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         return new
         {
             selected = true,
+            drawing = _voxelEditTargetId == selected.Id,
+            drawingTool = _activeTool.ToString(),
+            soloDrawing = SoloDrawing,
             inspectorVisible = _showInspector,
             id = selected.Id.ToString(),
             name = selected.Name,
@@ -2123,7 +2126,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             UnlockSceneSelectionForHierarchy(sceneObject.Id);
             _selectedSceneObjectId = sceneObject.Id;
             _selectedVoxel = null;
-            if (_voxelEditTargetId != sceneObject.Id) { _activeTool = EditorTool.Pick; _voxelEditTargetId = null; }
+            if (_voxelEditTargetId is not null && _voxelEditTargetId != sceneObject.Id) ExitVoxelDrawing();
         }
 
         // 不依赖 TreeNodeEx/InvisibleButton 哪一个拿到本次点击：双击判定只看
@@ -2134,7 +2137,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             UnlockSceneSelectionForHierarchy(sceneObject.Id);
             _selectedSceneObjectId = sceneObject.Id;
             _selectedVoxel = null;
-            if (_voxelEditTargetId != sceneObject.Id) { _activeTool = EditorTool.Pick; _voxelEditTargetId = null; }
+            if (_voxelEditTargetId is not null && _voxelEditTargetId != sceneObject.Id) ExitVoxelDrawing();
             FocusHierarchyObject(sceneObject);
         }
 
@@ -2147,7 +2150,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (ImGui.BeginPopup($"##SceneObjectRowMenu_{sceneObject.Id}"))
         {
             _selectedSceneObjectId = sceneObject.Id;
-            if (_voxelEditTargetId != sceneObject.Id) { _activeTool = EditorTool.Pick; _voxelEditTargetId = null; }
+            if (_voxelEditTargetId is not null && _voxelEditTargetId != sceneObject.Id) ExitVoxelDrawing();
             DrawSceneObjectContextMenu(sceneObject);
             ImGui.EndPopup();
         }
@@ -2431,13 +2434,13 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 if (gridBehindModel && _showGrid) SceneGrid.Draw(drawList, origin, size, camera, _sceneCameraDistance);
                 if (showVoxelWorld && _project is not null && showCpuVoxelPreview)
                     DrawVoxelWorldPreview(drawList, origin, size, camera, ShowVoxelSurfaceGrid,
-                        GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true)));
+                        GetSceneInspectionWorld(SceneViewportWorld()));
                 if (!gridBehindModel && _showGrid) SceneGrid.Draw(drawList, origin, size, camera, _sceneCameraDistance);
                 if (!showCpuVoxelPreview)
                 {
                     if (showVoxelWorld && _project is not null && gpuStarting)
                         _sceneStartup.Draw(_imguiRenderer, drawList, GetSceneInspectionWorld(
-                            GetRenderWorld(uint.MaxValue, sceneVisibility: true)), camera, origin, size);
+                            SceneViewportWorld()), camera, origin, size);
                     var text = scenePhase == GpuPipelineState.PreparingWorkset || _sceneWorksetPreparing
                         ? UiText.Get("正在准备显卡工作集…")
                         : UiText.Format($"正在创建显卡管线 · {_sceneStartup.Seconds} 秒");
@@ -2665,7 +2668,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 if (mode == SceneGizmoMode.Select && _selectedSceneObjectId is not null)
                 {
                     _selectedSceneObjectId = null;
-                    _voxelEditTargetId = null;
+                    if (IsVoxelEditingMode) ExitVoxelDrawing();
                 }
 
                 ApplySceneGizmoMode(mode);
@@ -3381,7 +3384,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         // 再调 GetRenderWorld 会每帧重新合成整份世界，把拖动帧率拖到 40 帧附近
         _axisOcclusionWorld = _sceneGizmoGridDragObjectId is not null && _dragInstanceStaticWorld is not null
             ? GetSceneInspectionWorld(_dragInstanceStaticWorld)
-            : GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true));
+            : GetSceneInspectionWorld(SceneViewportWorld());
         if (_axisOcclusionWorld.OccupiedVoxelCount > 0 && IsVoxelWorldVisible())
             UpdateAxisOcclusionBounds();
         var axisLength = GetInfiniteAxisLength(camera);
@@ -5625,12 +5628,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             {
                 if (editing)
                 {
-                    _voxelEditTargetId = null;
-                    _activeTool = EditorTool.Pick;
-                    // 进入绘制模式时收起变换手柄；退出时恢复上一次的变换工具。
-                    // 主选中对象在这一进一出之间没有变化，SyncToolModeWithSelection 不会重新推导，
-                    // 所以退出分支必须自己把模式还原，否则手柄要等重新选中才会出现
-                    _sceneGizmoMode = _lastTransformMode;
+                    ExitVoxelDrawing();
                 }
                 else if (_pendingDrawModeObjectId == selectedObject.Id)
                 {

@@ -139,7 +139,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!_pulling)
         {
             if (PickVoxel(mouse, origin, size, camera) is not { } hit ||
-                !_objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, hit.Coordinate, out var owner, out _) ||
+                !TryGetViewportVoxel(hit.Coordinate, out var owner, out _) ||
                 owner != id)
             {
                 CancelPull();

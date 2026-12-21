@@ -6548,6 +6548,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             out bool primarySurfaceHit, out float primarySurfaceDistance, out vec3 primaryNormal,
             out bool primarySelected)
         {
+            // 编辑水面只作颜色参考，保留水下模型的深度、描边和选择标记。
+            vec4 editSea = vec4(0.0);
             primarySelected = false;
             primarySurfaceHit = false;
             primarySurfaceDistance = 3.402823e+38;
@@ -6588,6 +6590,15 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 vec2 seaColumn;
                 float waterDistance = SeaIntersection(rayOrigin, rayDirection,
                     min(groundDistance,voxelHit ? min(hitDistance,values[97]) : values[97]), seaNormal, seaColumn);
+                if (values[P_SCENE_PREVIEW] > 0.5 && bounce == 0 && values[P_EDIT_WATER_OPACITY] < 1.0 &&
+                    waterDistance < values[97] && (!voxelHit || waterDistance < hitDistance))
+                {
+                    vec3 tint = SrgbToLinear(clamp(vec3(values[146],values[147],values[148]),0.0,1.0));
+                    if (values[P_WATER_BLOCK_SIZE] > 0.5)
+                        tint = BlockSeaColor(tint, seaNormal, seaColumn);
+                    editSea = vec4(tint, values[P_EDIT_WATER_OPACITY]);
+                    waterDistance = seaMiss;
+                }
                 float planeDistance = min(groundDistance, waterDistance);
                 if (!voxelHit || planeDistance < hitDistance)
                 {
@@ -7271,6 +7282,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     if (Random(state) > survival) break;
                     throughput /= survival;
                 }
+            }
+            if (values[P_SCENE_PREVIEW] > 0.5 && editSea.a > 0.0)
+            {
+                // 无实体时仍要输出混色，否则网格合成会用纯背景覆盖水面。
+                // 保留原深度，水面本身不挡住网格或水下模型。
+                primarySurfaceHit = true;
+                radiance = mix(radiance, editSea.rgb, editSea.a);
             }
             return min(radiance, vec3(max(values[77], 0.001)));
         }

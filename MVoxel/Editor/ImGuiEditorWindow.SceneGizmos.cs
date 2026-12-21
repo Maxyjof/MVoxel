@@ -1830,10 +1830,7 @@ internal sealed partial class ImGuiEditorWindow
             // 切换编辑目标时先解除旧目标，避免组件编辑状态校正把待生效的工具改回选择
             if (_voxelEditTargetId is { } previousTarget && previousTarget != sceneObject.Id)
             {
-                _voxelEditTargetId = null;
-                if (_activeTool is EditorTool.Draw or EditorTool.Erase or EditorTool.Recolor
-                    or EditorTool.Line or EditorTool.Box or EditorTool.BoxErase or EditorTool.Fill or EditorTool.Geometry or EditorTool.Curve or EditorTool.Extrude)
-                    _activeTool = EditorTool.Pick;
+                ExitVoxelDrawing();
             }
             _pendingDrawModeObjectId = sceneObject.Id;
             _pendingDrawModeToolBaseline = _activeTool;
@@ -1851,6 +1848,12 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="objectId">目标对象标识</param>
     private void ApplyEnterVoxelDrawMode(StableId objectId)
     {
+        if (_voxelEditTargetId != objectId)
+        {
+            if (IsVoxelEditingMode) ExitVoxelDrawing();
+            _soloDrawing = false;
+        }
+        _selectedSceneObjectIds.Clear();
         _pathPoints.Clear();
         _voxelEditTargetId = objectId;
         _activeTool = EditorTool.Draw;
@@ -1902,7 +1905,8 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="objectId">待进入绘制模式的对象</param>
     private void CompletePendingDrawModeRequest(StableId objectId)
     {
-        if (_selectedSceneObjectId != objectId || _activeTool != _pendingDrawModeToolBaseline)
+        if (_selectedSceneObjectId != objectId || HasMultipleSelection || !IsVoxelEditableObject(objectId) ||
+            _activeTool != _pendingDrawModeToolBaseline)
         {
             CancelPendingDrawModeRequest();
             return;

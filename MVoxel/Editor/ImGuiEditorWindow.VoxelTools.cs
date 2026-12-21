@@ -98,6 +98,64 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private bool IsVoxelEditingMode => _voxelEditTargetId is not null;
 
+    // 仅影响场景视图，不写入项目环境、图层或导出配置。
+    private int _editWaterPercent = 25;
+    private bool _soloDrawing;
+    private bool SoloDrawing => _soloDrawing && IsVoxelEditingMode;
+    private VoxelWorld? _soloWorld;
+    private VoxelWorld? _soloSource;
+    private StableId _soloId;
+    private long _soloSignature, _soloVersion;
+
+    private VoxelWorld SceneViewportWorld()
+    {
+        if (!SoloDrawing || _voxelEditTargetId is not { } id || _sceneDocument is null)
+            return GetRenderWorld(uint.MaxValue, sceneVisibility: true);
+
+        RefreshRuntimeMaterialTable();
+        if (!_objectVoxels.TryGetWorld(id, out var source)) return _emptyScenePreviewWorld;
+        var signature = RenderStateSignature();
+        if (_soloWorld is not null && _soloId == id && ReferenceEquals(_soloSource, source) &&
+            _soloVersion == source.ContentVersion && _soloSignature == signature) return _soloWorld;
+
+        var item = _sceneDocument.Objects.FirstOrDefault(o => o.Id == id);
+        if (item is null || !IsSceneObjectVisible(item) || !_sceneDocument.IsLayerVisible(item.LayerIndex) ||
+            !item.Components.Any(c => c.Enabled && SceneComponentTypes.IsVoxelModel(c))) return _emptyScenePreviewWorld;
+        _soloSource = source;
+        _soloId = id;
+        _soloVersion = source.ContentVersion;
+        _soloSignature = signature;
+        return _soloWorld = _objectVoxels.Compose([new ObjectVoxelRenderEntry(id, 0, 0)], remap: RemapRuntimeMaterial);
+    }
+
+    private bool TryGetViewportVoxel(VoxelCoord64 cell, out StableId owner, out VoxelValue value)
+    {
+        owner = default;
+        value = default;
+        if (_sceneDocument is null) return false;
+        if (!SoloDrawing || _voxelEditTargetId is not { } id)
+            return _objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, cell, out owner, out value);
+        owner = id;
+        return _objectVoxels.TryGetWorld(id, out var source) && source.TryGet(cell, out value);
+    }
+
+    private void ExitVoxelDrawing()
+    {
+        if (_liveBrush is { } brush) EndLiveBrush(brush, cancel: true);
+        ClearPendingStroke();
+        CancelShapeDrag();
+        CancelPull();
+        _strokePlaneActive = false;
+        _pathPoints.Clear();
+        _voxelEditTargetId = null;
+        _activeTool = EditorTool.Pick;
+        _soloDrawing = false;
+        _soloWorld = _soloSource = null;
+        _selectedVoxel = null;
+        _sceneGizmoMode = _selectedSceneObjectId is null ? SceneGizmoMode.Select : _lastTransformMode;
+    }
+
+
     /// <summary>
     /// 本次按住左键的笔划里已经记入的格子，保证同一落点只处理一次，
     /// 避免按住不动时射线不断命中新放出的方块、一格格堆到相机前
@@ -1231,6 +1289,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private void InvalidateComposedWorldCache()
     {
+        _soloWorld = _soloSource = null;
         _composedWorlds.Clear();
         _receiverLayerTables.Clear();
         _receiverLayerCacheScene = null;
@@ -1593,7 +1652,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (!_sceneSliceEnabled) return;
 
-        var world = GetRenderWorld(uint.MaxValue, sceneVisibility: true);
+        var world = SceneViewportWorld();
         if (!TryGetSceneSliceBounds(world, out var min, out var max))
         {
             ImGui.TextDisabled(UiText.Get("场景中没有体素"));
@@ -2219,7 +2278,8 @@ internal sealed partial class ImGuiEditorWindow
                 pipeline.SetEditRegionFrozen(false);
             }
             var settings = sceneSettings.CreateScenePreview();
-            if (showGeometry && _sceneDocument?.Environment is { ShowWater: true, WaterScenePreview: true } sea)
+            if (showGeometry && !SoloDrawing && (!IsVoxelEditingMode || _editWaterPercent > 0) &&
+                _sceneDocument?.Environment is { ShowWater: true, WaterScenePreview: true } sea)
                 sea.ApplyWaterTo(settings);
             // 只改本帧的预览副本。负视场参数由公共渲染参数打包器按正交半高生成。
             settings.CameraProjection = camera.Orthographic
@@ -2248,7 +2308,7 @@ internal sealed partial class ImGuiEditorWindow
                 pipeline.CanUseDragPreview(_dragInstanceObjectWorld.OccupiedVoxelCount);
             var sceneWorld = dragInstance
                 ? _dragInstanceStaticWorld
-                : showGeometry ? GetRenderWorld(uint.MaxValue, sceneVisibility: true) : null;
+                : showGeometry ? SceneViewportWorld() : null;
             // 小中型场景整份常驻即可：按视角区块剔除会让每次转动相机都重建工作集，
             // 反而把稳定的帧率拖到三四十帧。只有超大世界才值得付出这个重建代价。
             var frustumCulling = !dragInstance && showGeometry &&
@@ -2376,7 +2436,10 @@ internal sealed partial class ImGuiEditorWindow
             var height = Math.Max(16, (int)(size.Y * scale));
             var frame = BuildFrameState(camera, size, scale, width, height,
                 pathMode: false, outlines: ShowVoxelSurfaceGrid, scenePreview: true,
-                showGrid: _showGrid, gridStep: 1F, sourcePipeline: pipeline);
+                showGrid: _showGrid, gridStep: 1F, sourcePipeline: pipeline) with
+            {
+                EditWaterOpacity = IsVoxelEditingMode ? _editWaterPercent / 100F : 1F
+            };
             var submitsBefore = pipeline.SubmitCount;
             var fenceBefore = pipeline.FenceWaitTotalMs;
             // 视口性能日志需要 GPU 时间戳来区分 CPU 等待与 GPU 计算；
@@ -2914,7 +2977,7 @@ internal sealed partial class ImGuiEditorWindow
         var origin3 = new NumVector3(start.X, start.Y, start.Z);
         var direction3 = new NumVector3(ray.X, ray.Y, ray.Z);
         // 拾取应与场景实际显示一致：隐藏图层和切面后的体素不能抢占可见模型的命中。
-        var visibleWorld = GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true));
+        var visibleWorld = GetSceneInspectionWorld(SceneViewportWorld());
         var distance = _sceneCameraDistance * 8F + 256F;
         if (ReferenceEquals(_pickWorld, visibleWorld) && _pickVersion == visibleWorld.ContentVersion &&
             _pickOrigin == origin3 && _pickDirection == direction3 && _pickDistance == distance) return _pickResult;
@@ -2964,7 +3027,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             var hit = PickVoxel(mouse, origin, size, camera);
             if (hit is { } picked && _sceneDocument is not null &&
-                _objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, picked.Coordinate, out var owner, out _))
+                TryGetViewportVoxel(picked.Coordinate, out var owner, out _))
             {
                 var target = _sceneDocument.Objects.FirstOrDefault(item => item.Id == owner);
                 if (target is not null && !IsSceneSelectionLockedAgainst(target.Id))
@@ -3003,14 +3066,14 @@ internal sealed partial class ImGuiEditorWindow
                 if (_selectedVoxel is { } pickedVoxel)
                 {
                     if (_activeTool == EditorTool.Eyedropper && _sceneDocument is not null &&
-                        _objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, pickedVoxel.Coordinate,
+                        TryGetViewportVoxel(pickedVoxel.Coordinate,
                             out var owner, out var value))
                     {
                         SampleModelBrush(owner, value);
                         _activeTool = _toolBeforeSample;
                         return;
                     }
-                    if (_activeTool == EditorTool.Pick) _ = ResolveVoxelEditTarget(pickedVoxel.Coordinate);
+                    if (_activeTool == EditorTool.Pick) SelectHitObject(pickedVoxel.Coordinate);
                 }
                 SetStatus(_selectedVoxel is { } picked
                     ? UiText.Format($"已选择体素 ({picked.Coordinate.X}, {picked.Coordinate.Y}, {picked.Coordinate.Z})")
@@ -3166,7 +3229,8 @@ internal sealed partial class ImGuiEditorWindow
         if (painting && button == ImGuiMouseButton.Left && !ImGui.IsMouseClicked(button)) return false;
 
         var hit = PickVoxel(mouse, origin, size, camera);
-        var targetId = ResolveVoxelEditTarget(hit?.Coordinate);
+        var targetId = _voxelEditTargetId;
+        if (targetId is null) return false;
         //换色：把点中的方块刷成当前笔刷色；按住 Shift 时改为擦除同一批格子
         if (_activeTool == EditorTool.Recolor)
         {
@@ -3210,7 +3274,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 if (targetId is not { } id || _voxelEditTargetId != id) return true;
                 _liveBrush = new LiveBrush(id, CurrentBrushValue(false), _brushShape, _brushRadius,
-                    GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true)));
+                    GetSceneInspectionWorld(SceneViewportWorld()));
                 AddLiveBrushPoint(_liveBrush, planeCell, camera, origin, size);
                 return true;
             }
@@ -3234,21 +3298,13 @@ internal sealed partial class ImGuiEditorWindow
         return true;
     }
 
-    /// <summary>命中模型自动成为编辑目标；锁定模型时始终固定归属，不随命中切换。</summary>
-    private StableId? ResolveVoxelEditTarget(VoxelCoord64? hitCoordinate)
+    // 只有选择工具能依据命中改变选择，笔刷始终使用显式进入的目标。
+    private void SelectHitObject(VoxelCoord64 hit)
     {
-        if (_activeTool is EditorTool.Draw or EditorTool.Erase or EditorTool.Recolor)
-            return _voxelEditTargetId;
-        if (hitCoordinate is { } hit && _sceneDocument is not null &&
-            _objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, hit, out var owner, out _))
-        {
-            if (IsSceneSelectionLockedAgainst(owner)) return null;
-            SetSingleSceneSelection(owner);
-            _revealHierarchySelection = owner;
-            _hierarchySearch = string.Empty;
-            return owner;
-        }
-        return null;
+        if (!TryGetViewportVoxel(hit, out var owner, out _) || IsSceneSelectionLockedAgainst(owner)) return;
+        SetSingleSceneSelection(owner);
+        _revealHierarchySelection = owner;
+        _hierarchySearch = string.Empty;
     }
 
     /// <summary>
@@ -3671,9 +3727,9 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
         if (_voxelEditTargetId is null) { SetStatus(UiText.Get("请先在模型组件中进入绘制模式")); return; }
-        var primaryId = GetVoxelWorldObject()?.Id;
+        if (targetId is not null && targetId != _voxelEditTargetId) return;
         var objects = _sceneDocument?.Objects ?? [];
-        targetId ??= ResolveVoxelEditTarget(null);
+        targetId ??= _voxelEditTargetId;
         var target = objects.FirstOrDefault(item => item.Id == targetId);
         if (target is null || target.Locked || !target.Visible || !(_sceneDocument?.IsLayerVisible(target.LayerIndex) ?? false) ||
             !IsSceneObjectAncestorsVisible(target, objects.ToDictionary(item => item.Id)) ||
@@ -3840,7 +3896,7 @@ internal sealed partial class ImGuiEditorWindow
 
         // 合成世界中的槽号是渲染索引，填充只能比较目标模型自己的颜色、材质槽和标记。
         if (_voxelEditTargetId is not { } targetId || _sceneDocument is null ||
-            !_objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, hit.Value.Coordinate, out var owner, out _) ||
+            !TryGetViewportVoxel(hit.Value.Coordinate, out var owner, out _) ||
             owner != targetId || !_objectVoxels.TryGetWorld(targetId, out var targetWorld))
         {
             SetStatus(UiText.Get("请点中当前模型的体素"));
@@ -3987,8 +4043,7 @@ internal sealed partial class ImGuiEditorWindow
                 ImGui.PushID(reference.Id.ToString());
                 if (ImGui.SmallButton(reference.Name))
                 {
-                    _selectedSceneObjectId = reference.Id;
-                    _voxelEditTargetId = IsVoxelEditableObject(reference.Id) ? reference.Id : null;
+                    SetSingleSceneSelection(reference.Id);
                     FocusHierarchyObject(reference);
                 }
                 ImGui.SameLine();

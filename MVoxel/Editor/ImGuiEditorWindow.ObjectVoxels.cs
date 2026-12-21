@@ -326,6 +326,16 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var signature = RenderStateSignature();
+        // 独显世界不能用重叠对象的可见排序结果，直接从编辑目标同步这一笔的格子。
+        if (SoloDrawing && _soloId == objectId && _soloWorld is not null && _soloSource is not null &&
+            _soloSignature == signatureBeforeEdit && _objectVoxels.TryGetWorld(objectId, out var source) &&
+            ReferenceEquals(source, _soloSource))
+        {
+            foreach (var cell in changedCells)
+                _soloWorld.Set(cell, source.TryGet(cell, out var value) ? RemapRuntimeMaterial(objectId, value) : default);
+            _soloVersion = source.ContentVersion;
+            _soloSignature = signature;
+        }
         for (var index = 0; index < _composedWorlds.Count; index++)
         {
             var entry = _composedWorlds[index];

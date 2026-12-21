@@ -543,7 +543,7 @@ internal sealed partial class ImGuiEditorWindow
                 Language = _generatorAsset.Language,
                 Source = _generatorSource,
             };
-            var targetId = ResolveVoxelEditTarget(null);
+            var targetId = _voxelEditTargetId;
             if (targetId is null) { SetStatus(UiText.Get("请先选择体素模型")); return; }
             var targetWorld = _objectVoxels.GetOrCreate(targetId.Value);
             var staged = GeneratorRunner.Run(asset, targetWorld, _generatorParameters, TimeSpan.FromSeconds(10));
