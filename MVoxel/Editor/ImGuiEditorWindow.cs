@@ -2457,7 +2457,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         drawList.PushClipRect(new Vector2(origin.X, floatingClipTop), origin + size, true);
         if (_liveBrush is { Remote: false } && viewportHovered && !gizmoHovered && !floatingToolsHovered)
             ContinueLiveBrush(ImGui.GetIO().MousePos, origin, size, camera);
-        DrawSceneFloatingTools(drawList, origin, size);
         // 工具模式不再挡住场景输入：否则切到移动/旋转/缩放后点别的对象选不中
         var allowVoxelInput = !_screenColorSampling && _project is not null && (_pulling || _toolDragAnchor is not null || (!gizmoHovered && !floatingToolsHovered && !gizmoInput)) &&
             (showVoxelWorld || GetVoxelWorldObject() is null);
@@ -2511,6 +2510,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         DrawSceneWorldAxes(drawList, origin, size, camera);
         DrawSceneGizmos(drawList, origin, size, camera);
 
+        // 工具列在场景辅助线之后提交，避免轴线穿过图标。
+        DrawSceneFloatingTools(drawList, origin, size);
         DrawOrientationGizmo(drawList, gizmoCenter, gizmoRadius, camera, gizmoHovered);
         if (_showSceneStatistics) DrawSceneStatistics(drawList, origin);
         if (_sceneMouseCaptured && _capturedViewport == ViewportCaptureTarget.Scene)
@@ -2651,14 +2652,26 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 ApplySceneGizmoMode(mode);
             }
             var over = ImGui.IsItemHovered(); hovered |= over;
-            var color = scaleLocked ? ToPackedColor(Color.FromArgb(120, EditorPalette.Window)) :
-                ToPackedColor(i == (int)_sceneGizmoMode ? Color.FromArgb(230, EditorPalette.AccentSoft) :
-                    over ? Color.FromArgb(220, EditorPalette.PanelHeader) : Color.FromArgb(190, EditorPalette.Window));
+            var color = ToPackedColor(scaleLocked ? EditorPalette.Window :
+                i == (int)_sceneGizmoMode ? EditorPalette.AccentSoft :
+                over ? EditorPalette.PanelHeader : EditorPalette.Window);
             draw.AddRectFilled(position, position + new Vector2(buttonSize), color, 5F);
             draw.AddRect(position, position + new Vector2(buttonSize), ToPackedColor(EditorPalette.Border), 5F);
             var c = position + new Vector2(buttonSize * .5F);
             var ink = ToPackedColor(EditorPalette.Text);
             DrawSceneToolIcon(draw, i, c, buttonSize, scaleLocked ? AlphaColor(ink, .35F) : ink);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayNormal))
+            {
+                var (label, command) = (SceneGizmoMode)i switch
+                {
+                    SceneGizmoMode.Select => ("选择工具", "gizmo.select"),
+                    SceneGizmoMode.Move => ("移动工具", "gizmo.move"),
+                    SceneGizmoMode.Rotate => ("旋转工具", "gizmo.rotate"),
+                    SceneGizmoMode.Scale => ("缩放工具", "gizmo.scale"),
+                    _ => ("综合变换", "gizmo.universal")
+                };
+                ImGui.SetTooltip(scaleLocked ? UiText.Get("曲线手柄无法缩放") : ShortcutLabel(UiText.Get(label), command));
+            }
             ImGui.PopID();
         }
         ImGui.SetCursorScreenPos(saved);
@@ -2901,47 +2914,62 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             draw.AddTriangle(P(-5F, -8F), P(-5F, 6F), P(5F, 2F), color, line);
             return;
         }
-        if (tool == 1)
+        // 在 24 单位画布上绘制，圆头和圆角与按钮尺寸同步缩放。
+        var u = buttonSize / 24F;
+        var stroke = 1.7F * u;
+        Vector2 At(float x, float y) => center + new Vector2(x, y) * u;
+        void Segment(float x, float y, float a, float b)
         {
-            draw.AddLine(P(-7F, 0F), P(7F, 0F), color, line);
-            draw.AddLine(P(0F, -7F), P(0F, 7F), color, line);
-            draw.AddTriangleFilled(P(0F, -10F), P(-3F, -6F), P(3F, -6F), color);
-            draw.AddTriangleFilled(P(0F, 10F), P(-3F, 6F), P(3F, 6F), color);
-            draw.AddTriangleFilled(P(-10F, 0F), P(-6F, -3F), P(-6F, 3F), color);
-            draw.AddTriangleFilled(P(10F, 0F), P(6F, -3F), P(6F, 3F), color);
-            return;
-        }
-        if (tool == 2)
-        {
-            var previous = P(0F, -8F);
-            for (var segment = 1; segment <= 20; segment++)
-            {
-                var angle = -MathF.PI / 2F + segment * (MathF.PI * 1.65F / 20F);
-                var next = P(MathF.Cos(angle) * 8F, MathF.Sin(angle) * 8F);
-                draw.AddLine(previous, next, color, line);
-                previous = next;
-            }
-            draw.AddTriangleFilled(P(-8.5F, -7.5F), P(-3.5F, -8F), P(-6.5F, -3.5F), color);
-            return;
-        }
-        if (tool == 4)
-        {
-            // 全部工具：一个立方体加双向箭头，表示移动/旋转/缩放的组合
-            draw.AddRect(P(-8F, -5F), P(2F, 5F), color, 0F, ImDrawFlags.None, line);
-            draw.AddLine(P(-8F, -5F), P(-4F, -9F), color, line);
-            draw.AddLine(P(2F, -5F), P(6F, -9F), color, line);
-            draw.AddLine(P(-4F, -9F), P(6F, -9F), color, line);
-            draw.AddLine(P(2F, 5F), P(6F, 1F), color, line);
-            draw.AddLine(P(6F, -9F), P(6F, 1F), color, line);
-            draw.AddLine(P(-8F, 1F), P(9F, 1F), color, line);
-            draw.AddTriangleFilled(P(9F, 1F), P(4F, -2F), P(4F, 4F), color);
-            return;
+            var start = At(x, y);
+            var end = At(a, b);
+            draw.AddLine(start, end, color, stroke);
+            draw.AddCircleFilled(start, stroke / 2, color, 8);
+            draw.AddCircleFilled(end, stroke / 2, color, 8);
         }
 
-        draw.AddRect(P(-7F, -7F), P(3F, 3F), color, 0F, ImDrawFlags.None, line);
-        draw.AddLine(P(1F, 1F), P(8F, 8F), color, line);
-        draw.AddRectFilled(P(5F, 5F), P(10F, 10F), color);
-        draw.AddRectFilled(P(-9F, -9F), P(-5F, -5F), color);
+        switch ((SceneGizmoMode)tool)
+        {
+            case SceneGizmoMode.Move:
+                // 镂空箭头在小尺寸下仍能留出中心十字。
+                Segment(-8, 0, 8, 0);
+                Segment(0, -8, 0, 8);
+                for (var sign = -1; sign <= 1; sign += 2)
+                {
+                    Segment(sign * 8, 0, sign * 5.5F, -2.5F);
+                    Segment(sign * 8, 0, sign * 5.5F, 2.5F);
+                    Segment(0, sign * 8, -2.5F, sign * 5.5F);
+                    Segment(0, sign * 8, 2.5F, sign * 5.5F);
+                }
+                break;
+            case SceneGizmoMode.Rotate:
+                draw.PathArcTo(center, u * 7, .12F * MathF.PI, 1.86F * MathF.PI, 32);
+                draw.PathStroke(color, ImDrawFlags.None, stroke);
+                Segment(6.5F, -3, 6.5F, -7.5F);
+                Segment(6.5F, -3, 2, -3);
+                draw.AddCircleFilled(center, 1.45F * u, color, 12);
+                break;
+            case SceneGizmoMode.Scale:
+                // 固定左下角，沿对角线向右上扩展。
+                Segment(-7, -1, -7, 7);
+                Segment(-7, 7, 1, 7);
+                Segment(-7, -1, 1, -1);
+                Segment(1, -1, 1, 7);
+                Segment(1, -1, 7, -7);
+                Segment(2, -7, 7, -7);
+                Segment(7, -7, 7, -2);
+                break;
+            case SceneGizmoMode.All:
+                // 以同一枢轴连接移动箭头、旋转弧和缩放手柄。
+                draw.PathArcTo(center, 6 * u, .9F * MathF.PI, 1.39F * MathF.PI, 12);
+                draw.PathStroke(color, ImDrawFlags.None, stroke);
+                Segment(0, 0, 0, -6);
+                Segment(0, 0, 6, 0);
+                Segment(0, 0, -5, 5);
+                draw.AddTriangleFilled(At(0, -9), At(-2.6F, -5), At(2.6F, -5), color);
+                draw.AddTriangleFilled(At(9, 0), At(5, -2.6F), At(5, 2.6F), color);
+                draw.AddRectFilled(At(-8, 3.5F), At(-3.5F, 8), color, u);
+                break;
+        }
     }
 
     private static bool SceneToolbarButton(string label, bool active, float width, float height)

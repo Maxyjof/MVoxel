@@ -1116,6 +1116,8 @@
   "全选": "Select All",
   "全部图层": "All Layers",
   "全部工具": "All Tools",
+  "综合变换": "Universal Transform",
+  "曲线手柄无法缩放": "Curve handles cannot be scaled",
   "全部相机 · PNG": "All Cameras · PNG",
   "全部相机 → PNG": "All Cameras → PNG",
   "全部类型": "All Types",
