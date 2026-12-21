@@ -102,7 +102,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private int? _requestedInspectorTab;
     private string? _requestedRenderSettingsSection;
     private SceneDocument? _sceneDocument;
-    private string _activeSceneRelativePath = "Scenes/主场景.mvox";
+    private string _activeSceneRelativePath = ProjectLayout.DefaultScenePath;
     private StableId? _renderCameraId;
     // 渲染窗口相机的临时导航锚点，不代表聚焦对象；中键平移时与相机同步移动。
     private Vector3? _renderOrbitAnchor;
@@ -1952,6 +1952,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         ImGui.SetNextItemWidth(-1F);
         ImGui.InputTextWithHint("##层级搜索", UiText.Get("搜索对象"), ref _hierarchySearch, 128, ImGuiInputTextFlags.AutoSelectAll);
         ImGui.Separator();
+        var openCreateMenu = false;
         if (_project is null)
         {
             ImGui.TextWrapped(UiText.Get("未打开项目"));
@@ -1960,11 +1961,12 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         {
             var objects = _sceneDocument?.Objects ?? new List<SceneObject>();
             if (_revealHierarchySelection is not null) ImGui.SetNextItemOpen(true, ImGuiCond.Always);
-            if (ImGui.TreeNodeEx($"{(_sceneDocumentDirty ? "*" : "")}{ActiveEditingName}###ActiveScene", ImGuiTreeNodeFlags.DefaultOpen))
+            if (ImGui.TreeNodeEx($"{(_sceneDocumentDirty ? "*" : "")}{ActiveEditingName}###ActiveScene_{_sceneDocument?.SceneId}", ImGuiTreeNodeFlags.DefaultOpen))
             {
                 if (objects.Count == 0)
                 {
-                    if (ImGui.Button(UiText.Get("创建第一个体素模型"), new Vector2(-1F, ImGui.GetFrameHeight()))) CreateVoxelModel();
+                    openCreateMenu = ImGui.Button(UiText.Get("创建"), new Vector2(-1F, ImGui.GetFrameHeight())) ||
+                        ImGui.IsItemClicked(ImGuiMouseButton.Right);
                 }
                 else
                 {
@@ -1979,8 +1981,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             }
         }
 
-        if (_project is not null && ImGui.IsWindowHovered() &&
-            ImGui.IsMouseClicked(ImGuiMouseButton.Right) && !ImGui.IsAnyItemHovered())
+        // 在 TreePop 后打开，确保两种入口与 BeginPopup 使用同一 ID 栈。
+        if (openCreateMenu || (_project is not null && ImGui.IsWindowHovered() &&
+            ImGui.IsMouseClicked(ImGuiMouseButton.Right) && !ImGui.IsAnyItemHovered()))
             ImGui.OpenPopup("##HierarchyBlankMenu");
         if (ImGui.BeginPopup("##HierarchyBlankMenu"))
         {
@@ -2389,8 +2392,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         // 场景窗口使用 GPU 绘制基础体素几何和无限解析网格，不启用路径追踪、Bloom、AO。
         // GPU 不可用时保留 CPU 兼容预览；坐标轴和编辑反馈仍由编辑器绘制层负责。
         var showVoxelWorld = IsVoxelWorldVisible();
-        var gpuRendered = TryRenderGpuSceneView(drawList, origin, size, camera,
-            showGeometry: showVoxelWorld && _project is not null);
+        var previousAxisWorld = _axisOcclusionWorld;
+        var gpuRendered = TryRenderGpuSceneView(drawList, origin, size, camera);
         if (gpuRendered)
         {
             _sceneStartup.Clear(_imguiRenderer);
@@ -2428,6 +2431,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 cachedScenePipeline.DisplayTextureId != IntPtr.Zero)
             {
                 DrawPipelineImage(drawList, cachedScenePipeline, origin, size);
+                _axisOcclusionWorld = previousAxisWorld ?? _emptyScenePreviewWorld;
             }
             else
             {
@@ -2435,15 +2439,13 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 // 相机在地面上方时网格先画（被模型遮住），在地面下方时网格位于模型前方，必须后画
                 var gridBehindModel = camera.Position.Y >= 0F;
                 if (gridBehindModel && _showGrid) SceneGrid.Draw(drawList, origin, size, camera, _sceneCameraDistance);
-                if (showVoxelWorld && _project is not null && showCpuVoxelPreview)
-                    DrawVoxelWorldPreview(drawList, origin, size, camera, ShowVoxelSurfaceGrid,
-                        GetSceneInspectionWorld(SceneViewportWorld()));
+                if (showCpuVoxelPreview && _axisOcclusionWorld is { LoadedChunkCount: > 0 } previewWorld)
+                    DrawVoxelWorldPreview(drawList, origin, size, camera, ShowVoxelSurfaceGrid, previewWorld);
                 if (!gridBehindModel && _showGrid) SceneGrid.Draw(drawList, origin, size, camera, _sceneCameraDistance);
                 if (!showCpuVoxelPreview)
                 {
-                    if (showVoxelWorld && _project is not null && gpuStarting)
-                        _sceneStartup.Draw(_imguiRenderer, drawList, GetSceneInspectionWorld(
-                            SceneViewportWorld()), camera, origin, size);
+                    if (gpuStarting && _axisOcclusionWorld is { LoadedChunkCount: > 0 } startupWorld)
+                        _sceneStartup.Draw(_imguiRenderer, drawList, startupWorld, camera, origin, size);
                     var text = scenePhase == GpuPipelineState.PreparingWorkset || _sceneWorksetPreparing
                         ? UiText.Get("正在准备显卡工作集…")
                         : UiText.Format($"正在创建显卡管线 · {_sceneStartup.Seconds} 秒");
@@ -3385,15 +3387,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
     private void DrawSceneWorldAxes(ImDrawListPtr drawList, Vector2 origin, Vector2 size, SceneCamera camera)
     {
-        // 场景视口绘制的是按可见性/图层组成的视图世界，拖动预览还会带上位移；
-        // 遮挡查询必须使用同一份世界，否则轴线会按旧位置被错误遮挡。
-        // 拖动实例期间直接用已准备好的静态世界：此时组合缓存每步都被清空，
-        // 再调 GetRenderWorld 会每帧重新合成整份世界，把拖动帧率拖到 40 帧附近
-        _axisOcclusionWorld = _sceneGizmoGridDragObjectId is not null && _dragInstanceStaticWorld is not null
-            ? GetSceneInspectionWorld(_dragInstanceStaticWorld)
-            : GetSceneInspectionWorld(SceneViewportWorld());
-        if (_axisOcclusionWorld.OccupiedVoxelCount > 0 && IsVoxelWorldVisible())
-            UpdateAxisOcclusionBounds();
+        UpdateAxisOcclusionBounds();
         var axisLength = GetInfiniteAxisLength(camera);
         DrawBidirectionalAxis(drawList, Vector3.UnitX, axisLength, origin, size, camera,
             Color.FromArgb(235, 230, 78, 84));
@@ -3434,109 +3428,57 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             return;
         }
 
-        if (_world.OccupiedVoxelCount == 0 || !IsVoxelWorldVisible())
+        if (!_axisOcclusionHasBounds)
         {
             drawList.AddLine(startPoint, endPoint, color, thickness);
             return;
         }
 
         var screenLength = Vector2.Distance(startPoint, endPoint);
-        // 遮挡采样按屏幕长度预算，避免相机拉远后按巨大世界长度重复执行体素 DDA
-        var sampleCount = Math.Clamp((int)MathF.Ceiling(screenLength / 3F), 64, 512);
-        var previousWorld = clippedStart;
-        var previousScreen = startPoint;
-        var previousVisible = IsAxisPointVisible(clippedStart, origin, size, camera);
+        if (screenLength < .01F) return;
+        // 轴线可能延伸至消失点。世界等距采样在透视投影下会跳过近处大片像素；
+        // 改为屏幕等距，透视下线性插值倒深度，正交下直接插值深度。
+        var near = SceneProjection.NearPlaneOf(camera);
+        var z0 = MathF.Max(near, SceneProjection.ToCameraSpace(clippedStart, camera).Z);
+        var z1 = MathF.Max(near, SceneProjection.ToCameraSpace(clippedEnd, camera).Z);
+        var sampleCount = Math.Clamp((int)MathF.Ceiling(screenLength), 1, 4096);
+        var previousVisible = Visible(0);
+        var visibleStart = startPoint;
         for (var index = 1; index <= sampleCount; index++)
         {
             var t = index / (float)sampleCount;
-            var worldPoint = Vector3.Lerp(clippedStart, clippedEnd, t);
-            if (!SceneProjection.Project(worldPoint, origin, size, camera, out var screenPoint, out _))
+            var visible = Visible(t);
+            if (visible == previousVisible) continue;
+            var lower = (index - 1) / (float)sampleCount;
+            var upper = t;
+            for (var iteration = 0; iteration < 4; iteration++)
             {
-                previousVisible = false;
-                continue;
+                var middle = (lower + upper) * .5F;
+                if (Visible(middle) == previousVisible) lower = middle;
+                else upper = middle;
             }
 
-            var visible = IsAxisPointVisible(worldPoint, origin, size, camera);
-            if (previousVisible && visible)
-            {
-                drawList.AddLine(previousScreen, screenPoint, color, thickness);
-            }
-            else if (previousVisible != visible)
-            {
-                var boundary = RefineAxisVisibilityTransition(previousWorld, worldPoint, previousVisible,
-                    origin, size, camera);
-                if (SceneProjection.Project(boundary, origin, size, camera, out var boundaryScreen, out _))
-                {
-                    if (previousVisible)
-                    {
-                        drawList.AddLine(previousScreen, boundaryScreen, color, thickness);
-                    }
-                    else if (visible)
-                    {
-                        drawList.AddLine(boundaryScreen, screenPoint, color, thickness);
-                    }
-                }
-            }
-
-            previousWorld = worldPoint;
-            previousScreen = screenPoint;
+            // 每段连续可见区间只提交一次，避免相邻短线的抗锯齿端点相互叠加。
+            if (previousVisible)
+                drawList.AddLine(visibleStart, Vector2.Lerp(startPoint, endPoint, lower), color, thickness);
+            else visibleStart = Vector2.Lerp(startPoint, endPoint, upper);
             previousVisible = visible;
         }
-    }
+        if (previousVisible) drawList.AddLine(visibleStart, endPoint, color, thickness);
 
-    /// <summary>
-    /// 二分查找轴线与模型遮挡状态的切换位置
-    /// </summary>
-    /// <param name="from">当前采样世界点</param>
-    /// <param name="to">下一个采样世界点</param>
-    /// <param name="fromVisible">当前采样点是否可见</param>
-    /// <param name="origin">视口左上角屏幕坐标</param>
-    /// <param name="size">视口尺寸</param>
-    /// <param name="camera">观察相机</param>
-    /// <returns>遮挡状态切换附近的世界点</returns>
-    private Vector3 RefineAxisVisibilityTransition(Vector3 from, Vector3 to, bool fromVisible,
-        Vector2 origin, Vector2 size, SceneCamera camera)
-    {
-        var lower = from;
-        var upper = to;
-        for (var iteration = 0; iteration < 8; iteration++)
+        bool Visible(float t)
         {
-            var middle = (lower + upper) / 2F;
-            var middleVisible = IsAxisPointVisible(middle, origin, size, camera);
-            if (middleVisible == fromVisible)
-            {
-                lower = middle;
-            }
-            else
-            {
-                upper = middle;
-            }
+            var screen = Vector2.Lerp(startPoint, endPoint, t);
+            var ray = SceneProjection.RayFromScreen(screen, origin, size, camera);
+            var rayOrigin = SceneProjection.RayOrigin(screen, origin, size, camera);
+            var depth = camera.Orthographic ? (1F - t) * z0 + t * z1 : 1F / ((1F - t) / z0 + t / z1);
+            var distance = depth / MathF.Max(1e-6F, Vector3.Dot(ray, camera.Forward));
+            if (distance <= near) return true;
+            return !VoxelDda.HasHitInBounds(_axisOcclusionWorld ?? _world,
+                new NumVector3(rayOrigin.X, rayOrigin.Y, rayOrigin.Z), new NumVector3(ray.X, ray.Y, ray.Z),
+                MathF.Max(distance - .001F, near), _axisOcclusionMinimum, _axisOcclusionMaximum,
+                ignoreOriginCell: true);
         }
-
-        return (lower + upper) / 2F;
-    }
-
-    /// <summary>
-    /// 判断坐标轴采样点是否位于模型表面之前
-    /// </summary>
-    private bool IsAxisPointVisible(Vector3 worldPoint, Vector2 origin, Vector2 size, SceneCamera camera)
-    {
-        if (!SceneProjection.Project(worldPoint, origin, size, camera, out var screenPoint, out _)) return false;
-        var ray = SceneProjection.RayFromScreen(screenPoint, origin, size, camera);
-        var start = SceneProjection.RayOrigin(screenPoint, origin, size, camera);
-        var cameraPosition = new NumVector3(start.X, start.Y, start.Z);
-        var direction = new NumVector3(ray.X, ray.Y, ray.Z);
-        var pointDistance = Vector3.Distance(start, worldPoint);
-        var near = float.IsFinite(camera.NearClip) ? Math.Max(0.001F, camera.NearClip) : SceneProjection.Near;
-        if (pointDistance <= near)
-        {
-            return true;
-        }
-
-        // 只查询目标点之前的射线段，命中模型内部或模型后的部分不会被误判为可见
-        return !VoxelDda.HasHitInBounds(_axisOcclusionWorld ?? _world, cameraPosition, direction,
-            MathF.Max(pointDistance - 0.01F, near), _axisOcclusionMinimum, _axisOcclusionMaximum,
-            ignoreOriginCell: true);
     }
 
     /// <summary>
@@ -7086,7 +7028,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
     private static string FindStartupSceneRelativePath(ProjectHandle project)
     {
-        const string main = "Scenes/主场景.mvox";
+        const string main = ProjectLayout.DefaultScenePath;
         var example = "Scenes/" + ExampleSceneTemplate.FileName;
         if (File.Exists(Path.Combine(project.AssetsPath, main.Replace('/', Path.DirectorySeparatorChar)))) return main;
         if (File.Exists(Path.Combine(project.AssetsPath, example.Replace('/', Path.DirectorySeparatorChar)))) return example;
@@ -7129,6 +7071,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         ResetTimelineWeather();
         _project = project;
         _activeSceneRelativePath = preloadedModels?.ScenePath ?? FindStartupSceneRelativePath(project);
+        _hierarchySearch = string.Empty;
+        _revealHierarchySelection = null;
         _assetBrowser.Reset();
         _assetBrowser.EditingAssetPath = string.Empty;
         _assetStageCameras.Clear();
@@ -7157,6 +7101,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         _autoSaveDeadlineMs = 0;
         _autoSaveQueued = false;
         LoadWorldForProject(project, preloadedModels);
+        if (_sceneDocument is { Objects.Count: 0 })
+            _assetBrowser.Reset(Path.GetDirectoryName(_activeSceneRelativePath) ?? string.Empty);
         var synchronizedPrefabs = SyncPendingPrefabRevisions();
         if (synchronizedPrefabs > 0) MVoxelLog.Info($"已合并 {synchronizedPrefabs} 个场景预制体实例的资产更新");
         _activeTool = EditorTool.Pick;
@@ -7214,7 +7160,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         _lastProjectSettingsSnapshot = string.Empty;
         ResetSceneSlice();
         _sceneDocument = null;
-        _activeSceneRelativePath = "Scenes/主场景.mvox";
+        _activeSceneRelativePath = ProjectLayout.DefaultScenePath;
         _sceneDocumentDirty = false;
         _renderCameraId = null;
         _renderOrbitAnchor = null;

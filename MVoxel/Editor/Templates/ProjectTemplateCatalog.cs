@@ -275,12 +275,10 @@ public static class ProjectTemplateCatalog
         IDictionary<string, TemplateWorldHandoff>? handoff = null)
     {
         ArgumentNullException.ThrowIfNull(project);
-        report?.Invoke("正在生成示例体素模型…", .74F, true);
+        report?.Invoke(id == ProjectTemplateId.Empty ? "正在创建主场景…" : "正在生成示例体素模型…", .74F, true);
         var settings = CreateSettings(id);
         settings.TemplateId = id.ToString();
-        if (id == ProjectTemplateId.Empty)
-            SceneSerializer.Save(Path.Combine(project.AssetsPath, "Scenes", "主场景.mvox"), new SceneDocument { Name = "主场景" });
-        else
+        if (id != ProjectTemplateId.Empty)
         {
             var materialSlots = WriteMaterials(project, id);
             WriteProjectPalette(project);
@@ -352,6 +350,7 @@ public static class ProjectTemplateCatalog
             }
         }
 
+        ProjectLayout.EnsureDefaultScene(project);
         report?.Invoke("正在写入模板配置…", .91F, false);
         SettingsStore.SaveProject(project, settings);
     }
@@ -442,6 +441,7 @@ public static class ProjectTemplateCatalog
             modelParts: parts, framingBounds: bounds, layers: layers,
             materialSlots: materialSlots);
 
+        ProjectLayout.EnsureDefaultScene(project);
         report?.Invoke("正在写入项目设置…", .94F, false);
         var settings = CreateSettings(ProjectTemplateId.Empty);
         settings.TemplateId = "MagicaVoxel 导入";
@@ -1476,7 +1476,7 @@ public static class ProjectTemplateCatalog
             probeObject.Components.Add(SceneComponentTypes.CreateProbeVolume(new ProbeVolumeComponentData(
                 0F, 0F, 0F, (float)spanX, (float)spanY, (float)spanZ, 1F, AutoBake: true, Editing: false, "")));
         }
-        SceneSerializer.Save(Path.Combine(project.AssetsPath, "Scenes", "主场景.mvox"), scene);
+        SceneSerializer.Save(Path.Combine(project.AssetsPath, ProjectLayout.DefaultScenePath), scene);
     }
 
     /// <summary>

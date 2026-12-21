@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MVoxel.Core;
+using MVoxel.Scene;
 
 namespace MVoxel.Project;
 
@@ -134,6 +135,18 @@ public static class ProjectLayout
     /// 项目清单文件名
     /// </summary>
     public const string ProjectFileName = "Project.mvoxproj";
+
+    /// <summary>新建项目的启动场景，相对 Assets 目录。</summary>
+    public const string DefaultScenePath = "Scenes/主场景.mvox";
+
+    /// <summary>模板写完后登记主场景。空模板也拥有独立的场景文档和资产身份。</summary>
+    internal static void EnsureDefaultScene(ProjectHandle project)
+    {
+        var path = Path.Combine(project.AssetsPath, DefaultScenePath);
+        if (!File.Exists(path))
+            SceneSerializer.Save(path, new SceneDocument { Name = Path.GetFileNameWithoutExtension(path) });
+        AssetMetaStore.EnsureMeta(path);
+    }
 
     /// <summary>
     /// 新项目默认提供的资产目录，用户可自行组织其他文件夹

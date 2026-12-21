@@ -77,10 +77,11 @@ internal sealed class ProjectAssetBrowser
     /// <summary>
     /// 清空选择状态（切换项目或手动刷新时调用）
     /// </summary>
-    internal void Reset()
+    internal void Reset(string folder = "")
     {
-        _selectedFolder = string.Empty;
-        _selectedAsset = string.Empty;
+        ActivateFolder(folder);
+        _searchText = string.Empty;
+        _filter = null;
         _referencedBy = null;
     }
 

@@ -1594,13 +1594,9 @@ internal sealed partial class ImGuiEditorWindow
         _axisOcclusionBoundsVersion = world.ContentVersion;
     }
 
-    private bool TryGetCachedWorldBounds(out VoxelCoord64 minimum, out VoxelCoord64 maximum)
-    {
-        UpdateAxisOcclusionBounds();
-        minimum = _axisOcclusionMinimum;
-        maximum = _axisOcclusionMaximum;
-        return _axisOcclusionHasBounds;
-    }
+    // 取景、相机距离限制使用编辑世界，不能随动画遮挡快照变化。
+    private bool TryGetCachedWorldBounds(out VoxelCoord64 minimum, out VoxelCoord64 maximum) =>
+        TryGetCachedLodBounds(_world, out minimum, out maximum);
 
     private VoxelWorld? _sceneSliceBoundsSource;
     private int _sceneSliceBoundsVersion = -1;
@@ -2144,9 +2140,15 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>
     /// 用 Vulkan Compute 绘制场景基础几何和无限网格，空场景也保留网格。
     /// </summary>
-    private bool TryRenderGpuSceneView(ImDrawListPtr drawList, Vector2 origin, Vector2 size, SceneCamera camera,
-        bool showGeometry = true)
-        => RenderWithTimelinePreview(() => TryRenderGpuSceneViewCore(drawList, origin, size, camera, showGeometry));
+    private bool TryRenderGpuSceneView(ImDrawListPtr drawList, Vector2 origin, Vector2 size, SceneCamera camera)
+        => RenderWithTimelinePreview(() =>
+        {
+            // 此处才是本帧实际的场景。退出预览作用域后，SceneViewportWorld 会重新指向编辑姿态。
+            var showGeometry = _project is not null && IsVoxelWorldVisible();
+            if (TryRenderGpuSceneViewCore(drawList, origin, size, camera, showGeometry)) return true;
+            _axisOcclusionWorld = showGeometry ? GetSceneInspectionWorld(SceneViewportWorld()) : _emptyScenePreviewWorld;
+            return false;
+        });
 
     private Task<VulkanVoxelRenderPipeline.PreparedWorkset>? _initialSceneWorksetTask;
     private VoxelWorld? _initialSceneWorksetWorld;
@@ -2420,6 +2422,8 @@ internal sealed partial class ImGuiEditorWindow
 
             sceneHealth.MarkDrawable(_gpuState.DeviceGeneration);
             DrawPipelineImage(drawList, pipeline, origin, size);
+            // 保存已经提交的同一份组合结果，轴线与本帧体素共享动画姿态、显隐及剖切。
+            _axisOcclusionWorld = sceneWorld is null ? _emptyScenePreviewWorld : GetSceneInspectionWorld(sceneWorld);
             return true;
         }
         catch (Exception exception)

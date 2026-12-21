@@ -84,7 +84,8 @@ internal sealed partial class ImGuiEditorWindow
             item.Components.Add(SceneComponentTypes.CreateVoxelModel(string.Empty, 0, UiText.Get("手动创建"), name));
             _objectVoxels.GetOrCreate(item.Id);
         }
-        _selectedSceneObjectId = item.Id;
+        _hierarchySearch = string.Empty;
+        SetSceneSelection([item.Id]);
         MarkSceneDocumentDirty();
         return item;
     }

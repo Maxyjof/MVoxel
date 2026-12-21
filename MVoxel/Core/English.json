@@ -1513,7 +1513,7 @@
   "创建示例脚本失败：{0}": "Failed to create example script: {0}",
   "创建空对象": "Create Empty Object",
   "创建窗口截图缓冲": "Create Window Screenshot Buffer",
-  "创建第一个体素模型": "Creating first voxel model",
+  "正在创建主场景…": "Creating the main scene…",
   "创建调色盘失败：{0}": "Failed to Create Palette: {0}",
   "创建资产副本": "Create Asset Duplicate",
   "创建路径追踪累积图像": "Create path tracing accumulation image",

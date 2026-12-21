@@ -16,7 +16,7 @@ internal static class GuideQuickStart
             [
                 "启动后停在欢迎界面，点“新建项目”。填写名称和保存位置，再挑一个模板，“小屋与花园”适合第一次练手。",
                 "模板会生成初始场景。目标位置已经有内容时会自动带序号新建，不会覆盖。选择模板时可查看场景预览和说明。",
-                "建好后主窗口打开，层级里已经有对象树，场景里能看到模型。",
+                "建好后主窗口打开，层级显示主场景。选用示例模板时还会看到模板中的对象。",
             ],
             "默认保存位置是文档目录下的 MVoxel Projects。打开已有项目时选择包含 Project.mvoxproj 的文件夹。",
             [new GuideAction("新建项目…", GuideActionId.NewProject), new GuideAction("打开项目…", GuideActionId.OpenProject)]),
@@ -44,7 +44,7 @@ internal static class GuideQuickStart
             [new GuideAction("场景页", GuideActionId.SceneTab)]),
         new(
             "放下第一笔",
-            "新建空项目包含示例场景；可通过“项目 → 新建体素模型”建立自己的对象。",
+            "空项目已包含主场景。点击层级中的“创建”，再选择“创建体素模型”。",
             [
                 "在调色盘里点一个颜色，把鼠标移到网格或模型表面按左键。",
                 "Shift+左键擦除；按住左键移动鼠标可以连续绘制，停住不动不会重复盖章。",
