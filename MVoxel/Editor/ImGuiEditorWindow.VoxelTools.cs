@@ -136,6 +136,16 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>笔划提交间隔：一次提交会重建对象体素世界与场景合成世界，太频繁会直接掉到二十帧</summary>
     private const double StrokeFlushIntervalMs = 120.0;
 
+    private VulkanVoxelRenderPipeline CreateScenePipeline()
+    {
+        _gpuState.Scene.BeginAttempt(_gpuState.DeviceGeneration);
+        using var phase = StartupTimeline.Begin(UiText.Get("首帧·创建预览管线"));
+        _scenePipeline = new VulkanVoxelRenderPipeline(_vulkan!, _imguiRenderer!, editingView: true);
+        _scenePipeline.SetMaterialTable(Project.MaterialAsset.PackTable(_runtimeMaterials));
+        _strokeRegionSignature = 0;
+        return _scenePipeline;
+    }
+
     /// <summary>
     /// 按状态机创建渲染视口管线，失败时记录阶段并进入退避重试，不再使用一次性阻断标志
     /// </summary>
@@ -2117,20 +2127,8 @@ internal sealed partial class ImGuiEditorWindow
         var stage = UiText.Get("编译场景预览管线");
         try
         {
-            if (_scenePipeline is null)
-            {
-                sceneHealth.BeginAttempt(_gpuState.DeviceGeneration);
-                using (StartupTimeline.Begin(UiText.Get("首帧·创建预览管线")))
-                {
-                    _scenePipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer, editingView: true);
-                    // 重建时重传当前材质表，工作集在后续同步中重新上传
-                    _scenePipeline.SetMaterialTable(Project.MaterialAsset.PackTable(_runtimeMaterials));
-                }
-                _strokeRegionSignature = 0;
-            }
-
+            var pipeline = _scenePipeline ?? CreateScenePipeline();
             stage = UiText.Get("准备工作集");
-            var pipeline = _scenePipeline;
             pipeline.HardwareRayTracingPreferred = !sceneSettings.ForceComputePath &&
                 (sceneSettings.HardwareRayTracingAuto || sceneSettings.UseHardwareRayTracing);
             pipeline.QueueHardwarePipeline();

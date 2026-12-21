@@ -33,6 +33,7 @@ internal static class Program
         catch (Exception exception)
         {
             MVoxelLog.RecordCrash("应用主循环异常结束", exception);
+            Console.Error.WriteLine(exception);
             Environment.ExitCode = 1;
         }
         finally

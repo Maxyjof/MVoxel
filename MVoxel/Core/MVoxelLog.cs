@@ -35,7 +35,7 @@ public static class MVoxelLog
             _shutdownCompleted = false;
             try
             {
-                AppPaths.EnsureDirectories();
+                AppPaths.InitializeEditorStorage();
                 PreviousCrash = LoadPreviousCrash();
                 ArchiveUnclosedLog();
                 CurrentLogPath = AppPaths.LogFilePath;
@@ -44,11 +44,14 @@ public static class MVoxelLog
                     AutoFlush = true,
                 };
                 WriteCore("信息", "日志系统已启动");
+                if (AppPaths.UsingPortableFallback)
+                    WriteCore("警告", $"默认用户目录写入被拒绝，本次使用便携目录：{AppPaths.DataDirectory}");
                 WriteCore("信息", $"进程={Environment.ProcessId}，命令行={Environment.CommandLine}");
             }
-            catch
+            catch (Exception exception)
             {
                 _writer = null;
+                Console.Error.WriteLine(exception);
             }
 
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;

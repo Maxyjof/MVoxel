@@ -12,7 +12,9 @@ public static class AppPaths
     public static string BaseDirectory => AppContext.BaseDirectory;
 
     /// <summary>是否使用程序目录下的便携数据</summary>
+    internal static bool UsingPortableFallback { get; private set; }
     public static bool IsPortable =>
+        UsingPortableFallback ||
         string.Equals(Environment.GetEnvironmentVariable("MVOXEL_PORTABLE"), "1", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(Environment.GetEnvironmentVariable("MVOXEL_PORTABLE"), "true", StringComparison.OrdinalIgnoreCase) ||
         File.Exists(Path.Combine(BaseDirectory, PortableMarkerName)) ||
@@ -62,6 +64,27 @@ public static class AppPaths
     /// <summary>
     /// 创建本地目录，并将旧版程序目录数据复制到默认用户数据目录
     /// </summary>
+    // 只在进程启动时选定目录，运行中不切换配置、恢复文件和缓存的位置。
+    internal static void InitializeEditorStorage()
+    {
+        try
+        {
+            if (!IsPortable)
+            {
+                Directory.CreateDirectory(DataDirectory);
+                // 已存在的目录可能只读。使用与原子保存相同的创建权限，关闭即删除。
+                using var probe = new FileStream(Path.Combine(DataDirectory, $".startup-{Guid.NewGuid():N}.tmp"),
+                    FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            EnsureDirectories();
+        }
+        catch (UnauthorizedAccessException) when (!IsPortable)
+        {
+            UsingPortableFallback = true;
+            EnsureDirectories();
+        }
+    }
+
     public static void EnsureDirectories()
     {
         Directory.CreateDirectory(ConfigDirectory);

@@ -39,6 +39,9 @@ foreach ($process in Get-Process -Name MVoxel -ErrorAction SilentlyContinue) {
 New-Item -ItemType Directory -Path $archiveDir -Force | Out-Null
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 try {
+    # 同步更新 Rider 和旧快捷方式直接启动的框架依赖版。
+    & dotnet build $project --configuration Release -p:NuGetAudit=false
+    if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE." }
     # 自包含发布：包内自带 .NET 运行时，用户解压后不用另装 .NET
     New-Item -ItemType Directory -Path $stage | Out-Null
     & dotnet publish $project --configuration Release --runtime win-x64 --self-contained true `
@@ -96,13 +99,16 @@ try {
     if ($shaderBuild.ExitCode -ne 0 -or @(Get-ChildItem -LiteralPath (Join-Path $package 'Shaders') -Filter '*.spv' -File).Count -ne 6) {
         throw "Failed to precompile the Vulkan scene shaders ($($shaderBuild.ExitCode)): $(Get-Content -LiteralPath $shaderError -Raw)"
     }
+    foreach ($destination in @("$release\net10.0-windows", "$release\net10.0-windows\win-x64")) {
+        Copy-Item -LiteralPath (Join-Path $package 'Shaders') -Destination $destination -Recurse -Force
+    }
     $readme = @"
 MVoxel v$version Windows x64 绿色版
 
 请先解压整个文件夹，再双击 MVoxel.exe；请保留文件夹内的全部文件，不要只单独拖出 exe。
 程序已自带 .NET 运行时，不需要安装 .NET。
 运行需要支持 Vulkan 的显卡和驱动，驱动过旧时请先更新显卡驱动。
-首次运行默认把配置、缓存、日志和恢复数据写入用户的 LocalAppData；需要便携运行时，请使用 MVoxel.exe --portable 或在程序目录放置空文件 MVoxel.portable。旧版本程序目录中的 MVoxelData 会在首次默认启动时复制到新的用户数据目录，原目录保留不删除。
+默认用户目录拒绝写入时，编辑器会自动使用程序旁的 MVoxelData，配置和最近项目列表可能不同。首次运行默认把配置、缓存、日志和恢复数据写入用户的 LocalAppData；需要便携运行时，请使用 MVoxel.exe --portable 或在程序目录放置空文件 MVoxel.portable。旧版本程序目录中的 MVoxelData 会在首次默认启动时复制到新的用户数据目录，原目录保留不删除。
 "@
     [IO.File]::WriteAllText((Join-Path $package '使用说明.txt'), ($readme -replace "`n", "`r`n"),
         [Text.UTF8Encoding]::new($false))

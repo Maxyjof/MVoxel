@@ -202,7 +202,9 @@ internal sealed partial class ImGuiEditorWindow
         if (map.Signature == _runtimeMaterialSignature) return;
         _runtimeMaterialSignature = map.Signature;
         InvalidateComposedWorldCache();
-        _pipeline?.SetMaterialTable(MaterialAsset.PackTable(map.Materials));
+        var table = MaterialAsset.PackTable(map.Materials);
+        _pipeline?.SetMaterialTable(table);
+        _scenePipeline?.SetMaterialTable(table);
         _pipeline?.ResetAccumulation();
         _accumulationSignature = string.Empty;
     }

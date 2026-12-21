@@ -36,8 +36,15 @@ internal sealed class EditorControlServer : IDisposable
     /// </summary>
     public void Start()
     {
-        AppPaths.EnsureDirectories();
-        AtomicFile.WriteText(AppPaths.EditorEndpointPath, _pipeName);
+        try
+        {
+            AtomicFile.WriteText(AppPaths.EditorEndpointPath, _pipeName);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            MVoxelLog.Warn($"无法写入本机控制端点，已跳过 CLI 服务：{exception.Message}");
+            return;
+        }
         _worker = Task.Run(RunAsync);
         MVoxelLog.Info($"编辑器 CLI 通道已启动：{_pipeName}");
     }
@@ -110,13 +117,14 @@ internal sealed class EditorControlServer : IDisposable
             pending.Completion.TrySetCanceled();
         try { _worker?.Wait(TimeSpan.FromSeconds(1)); } catch (Exception) { }
         _cancellation.Dispose();
+        if (_worker is null) return;
         try
         {
             if (File.Exists(AppPaths.EditorEndpointPath) &&
                 File.ReadAllText(AppPaths.EditorEndpointPath).Trim() == _pipeName)
                 File.Delete(AppPaths.EditorEndpointPath);
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             MVoxelLog.Warn($"清理编辑器控制端点失败：{exception.Message}");
         }

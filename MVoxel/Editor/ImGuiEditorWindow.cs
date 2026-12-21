@@ -375,6 +375,12 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         }
 
         StartupTimeline.Mark(StartupTimeline.MilestoneWindowReady);
+        // 在欢迎页和项目读取期间让驱动后台创建编辑管线，渲染和导出仍按需初始化。
+        if (CurrentSceneRenderSettings.Backend != RenderBackend.Cpu)
+        {
+            try { CreateScenePipeline(); }
+            catch (Exception exception) { HandleScenePreviewFailure(exception, UiText.Get("预热场景管线")); }
+        }
     }
 
     protected override void OnResize(ResizeEventArgs args)
@@ -2427,7 +2433,12 @@ DockId=0x6A3C3007,0
                     var text = scenePhase == GpuPipelineState.PreparingWorkset || _sceneWorksetPreparing
                         ? UiText.Get("正在准备显卡工作集…")
                         : UiText.Format($"正在创建显卡管线 · {_sceneStartup.Seconds} 秒");
-                    drawList.AddText(origin + ImGui.GetStyle().WindowPadding, ToPackedColor(EditorPalette.MutedText), text);
+                    var padding = ImGui.GetStyle().FramePadding;
+                    var labelSize = ImGui.CalcTextSize(text) + padding * 2F;
+                    var label = origin + new Vector2(Math.Max(0F, (size.X - labelSize.X) / 2F),
+                        Math.Max(0F, size.Y - labelSize.Y - ImGui.GetFontSize()));
+                    drawList.AddRectFilled(label, label + labelSize, ToPackedColor(Color.FromArgb(210, 22, 28, 36)), padding.Y);
+                    drawList.AddText(label + padding, ToPackedColor(Color.White), text);
                 }
                 else if (showVoxelWorld)
                 {
