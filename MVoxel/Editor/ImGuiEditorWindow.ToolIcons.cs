@@ -30,6 +30,9 @@ internal sealed partial class ImGuiEditorWindow
                 d.AddQuad(P(0,-4),P(4,0),P(-3,6),P(-6,3),ink,t); Line(-5,5,-7,7); break;
             case EditorTool.Line:
                 Line(-6,6,6,-6); Dot(-6,6); Dot(6,-6); break;
+            case EditorTool.BoxErase:
+                d.AddRect(P(-6,-5),P(6,5),ink,0,ImDrawFlags.None,t);
+                Line(-3,0,3,0); break;
             case EditorTool.Box:
                 d.AddRect(P(-6,-5),P(6,5),ink,0,ImDrawFlags.None,t);
                 Dot(-6,-5); Dot(6,5); break;
@@ -137,7 +140,7 @@ internal sealed partial class ImGuiEditorWindow
                 active ? 0x33000000 : ToPackedColor(EditorPalette.PanelHeader), pad * .4f);
             d.AddText(k,active ? text : ToPackedColor(EditorPalette.MutedText),key);
         }
-        else if (ImGui.IsItemHovered() && (key.Length > 0 || pos.X + nameWidth > b.X))
+        else if (ImGui.IsItemHovered() && pos.X + nameWidth > b.X)
             ImGui.SetTooltip(ShortcutLabel(label,id));
         d.PopClipRect();
     }

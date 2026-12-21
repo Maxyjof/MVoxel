@@ -47,9 +47,9 @@ internal sealed partial class ImGuiEditorWindow
         }
         var displayWidth = ImGui.GetIO().DisplaySize.X;
         // 提示内容通常只有一两行，窗口宽度按字号取，过宽会把画面完全挡住
-        var dialogWidth = Math.Clamp(ImGui.GetFontSize() * 24F, 320F, displayWidth * 0.6F);
+        var dialogWidth = Math.Min(ImGui.GetFontSize() * 24F, Math.Max(1F, displayWidth * .9F));
         ImGui.SetNextWindowSize(new System.Numerics.Vector2(dialogWidth, 0F), ImGuiCond.Appearing);
-        ImGui.SetNextWindowSizeConstraints(new System.Numerics.Vector2(280F, 0F), ImGui.GetIO().DisplaySize * .9F);
+        ImGui.SetNextWindowSizeConstraints(new System.Numerics.Vector2(Math.Min(dialogWidth, ImGui.GetFontSize() * 16F), 0F), ImGui.GetIO().DisplaySize * .9F);
         if (!CenteredModal.Begin(title, ImGuiWindowFlags.AlwaysAutoResize)) return;
         ImGui.TextWrapped(UiText.Format($"即将{(pending.Forward ? UiText.Get("重做") : UiText.Get("撤销"))}：{pending.Command.Name}"));
         ImGui.Separator();
@@ -128,14 +128,14 @@ internal sealed partial class ImGuiEditorWindow
         _historyPriming = true;
     }
 
-    private EditorHistoryState CaptureEditorHistory(EditorHistoryState? previous)
+    private EditorHistoryState CaptureEditorHistory(EditorHistoryState? previous, string? verifiedSceneJson = null)
     {
         _editingMaterial?.Normalize();
         var sameScene = previous is not null && ReferenceEquals(previous.Scene, _sceneDocument) &&
             previous.Revision == _historySceneRevision && _historyCommands.Count == 0;
         CaptureRecordingBaseline(sameScene);
         return new EditorHistoryState(_sceneDocument,
-            sameScene ? previous!.SceneJson : _sceneDocument is null ? null : SceneSerializer.ToJson(_sceneDocument),
+            sameScene ? previous!.SceneJson : _sceneDocument is null ? null : verifiedSceneJson ?? SceneSerializer.ToJson(_sceneDocument),
             _sceneDocument?.Objects.ToDictionary(item => item.Id) ?? [], _objectVoxels.CaptureReferences(),
             SettingsStore.Snapshot(_editorSettings), SettingsStore.Snapshot(_projectSettings),
             HistoryUiFields.Select(field => field.GetValue(this)).ToArray(), (Rgba32[])_palette.Clone(),
@@ -165,16 +165,7 @@ internal sealed partial class ImGuiEditorWindow
         var captureMs = captureWatch.Elapsed.TotalMilliseconds;
         if (captureMs >= 20.0) MVoxelLog.Info($"历史快照捕获耗时 {captureMs:0.0}ms");
         var files = _historyFiles.Complete();
-        var changed = before.SceneJson != after.SceneJson || before.EditorSettings != after.EditorSettings ||
-            before.Generator != after.Generator || before.Inspectors != after.Inspectors ||
-            !before.SelectedSceneObjectIds.SequenceEqual(after.SelectedSceneObjectIds) ||
-            before.Material != after.Material || before.AssetSelection != after.AssetSelection ||
-            before.EditingAssetPath != after.EditingAssetPath ||
-            !ReferenceEquals(before.Environment, after.Environment) ||
-            !before.PluginPanels.SequenceEqual(after.PluginPanels) ||
-            before.ProjectSettings != after.ProjectSettings || !before.Ui.SequenceEqual(after.Ui) ||
-            !before.Palette.SequenceEqual(after.Palette) || !before.Parameters.OrderBy(pair => pair.Key).SequenceEqual(after.Parameters.OrderBy(pair => pair.Key)) ||
-            WorldReferencesChanged(before, after);
+        var changed = before.SceneJson != after.SceneJson || HistoryUiChanged(before, after) || WorldReferencesChanged(before, after);
         if ((changed && !_historyPriming) || files is not null || _historyCommands.Count > 0 || before.SceneJson != after.SceneJson)
         {
             var created = after.Objects.Keys.Count(id => !before.Objects.ContainsKey(id));
@@ -199,6 +190,17 @@ internal sealed partial class ImGuiEditorWindow
         StableId[] SelectedSceneObjectIds, string Inspectors, string[] PluginPanels, string? Material, string AssetSelection,
         string EditingAssetPath, HistoryEnvironment Environment);
 
+    private static bool HistoryUiChanged(EditorHistoryState before, EditorHistoryState after) =>
+            before.EditorSettings != after.EditorSettings ||
+            before.Generator != after.Generator || before.Inspectors != after.Inspectors ||
+            !before.SelectedSceneObjectIds.SequenceEqual(after.SelectedSceneObjectIds) ||
+            before.Material != after.Material || before.AssetSelection != after.AssetSelection ||
+            before.EditingAssetPath != after.EditingAssetPath ||
+            !ReferenceEquals(before.Environment, after.Environment) ||
+            !before.PluginPanels.SequenceEqual(after.PluginPanels) ||
+            before.ProjectSettings != after.ProjectSettings || !before.Ui.SequenceEqual(after.Ui) ||
+            !before.Palette.SequenceEqual(after.Palette) || !before.Parameters.OrderBy(pair => pair.Key).SequenceEqual(after.Parameters.OrderBy(pair => pair.Key));
+
     private static bool WorldReferencesChanged(EditorHistoryState before, EditorHistoryState after) =>
         before.Worlds.Keys.Union(after.Worlds.Keys).Any(id =>
         {
@@ -217,6 +219,8 @@ internal sealed partial class ImGuiEditorWindow
             state.Scene.SceneId = source.SceneId;
             state.Scene.FormatVersion = source.FormatVersion;
             state.Scene.Name = source.Name;
+            state.Scene.Environment = source.Environment;
+            if (!source.HasSerializedEnvironment) state.Scene.MarkEnvironmentMissing();
             state.Scene.LayerNames = source.LayerNames;
             state.Scene.HiddenLayerNames = source.HiddenLayerNames;
             state.Scene.SortingLayerNames = source.SortingLayerNames;
@@ -313,10 +317,30 @@ internal sealed partial class ImGuiEditorWindow
         }
         public void Execute() => Apply(true);
         public void Undo() => Apply(false);
+        // 只有仍绑定在原模型上的普通笔划可以直接回放。跨场景、资产和录制事务保留完整恢复。
+        private bool CanReplayStrokes()
+        {
+            if (files is not null || commands.Length == 0 || before.Scene is null ||
+                editor._sceneDocument != before.Scene || before.Scene != after.Scene ||
+                editor._voxelAssetsChangedDuringSession.Count != 0 || HistoryUiChanged(before, after) ||
+                before.Objects.Count != after.Objects.Count || WorldReferencesChanged(before, after)) return false;
+            foreach (var command in commands)
+            {
+                if (command is not VoxelStrokeCommand { IncrementalTarget: { } id } stroke ||
+                    !before.Worlds.TryGetValue(id, out var world) || world != stroke.EditedWorld ||
+                    !editor._objectVoxels.TryGetWorld(id, out var current) || current != world ||
+                    !before.Objects.TryGetValue(id, out var obj) || !after.Objects.TryGetValue(id, out var other) ||
+                    obj != other || !before.Scene.Objects.Contains(obj)) return false;
+            }
+            return true;
+        }
+
         private void Apply(bool forward)
         {
             using var suspended = FileEditHistory.Suspend();
-            editor._historyReplaying = true;
+            var direct = CanReplayStrokes();
+            string? verifiedSceneJson = null;
+            var target = forward ? after : before;
             var completed = new List<IEditorCommand>();
             var filesApplied = false;
             var sceneChanged = before.SceneJson != after.SceneJson || commands.Any(command => command is VoxelStrokeCommand or SceneObjectStateCommand) ||
@@ -324,27 +348,43 @@ internal sealed partial class ImGuiEditorWindow
             var assetsChanged = files is not null || commands.Any(command => command is IHistoryWarning);
             try
             {
+                editor._historyReplaying = true;
+                MVoxelLog.Info($"历史恢复：{commands.Length} 条命令，增量笔划={direct}");
                 // Check/restore disk first; conflicts cannot leave model state half-reverted.
                 if (files is not null) { if (forward) files.Execute(); else files.Undo(); filesApplied = true; }
                 // New/deleted objects must exist while the retained voxel callbacks run.
-                if (sceneChanged) editor.RestoreHistoryScene(after);
-                if (sceneChanged && editor._sceneDocument is not null)
+                if (sceneChanged && !direct) editor.RestoreHistoryScene(after);
+                if (sceneChanged && !direct && editor._sceneDocument is not null)
                     foreach (var item in before.Objects.Values.Where(item => !after.Objects.ContainsKey(item.Id)))
                         editor._sceneDocument.Objects.Add(item);
                 foreach (var command in forward ? commands : commands.Reverse())
                 {
+                    // 笔划先写格子再通知合成世界，回调异常时也必须逆转已写入的格子。
+                    if (direct) completed.Add(command);
                     if (forward) command.Execute(); else command.Undo();
-                    completed.Add(command);
+                    if (!direct) completed.Add(command);
                 }
-                if (sceneChanged) editor.RestoreHistoryScene(forward ? after : before);
+                // 缩放烘焙等操作可能同时修改了组件，核对序列化结果后再决定是否跳过全量恢复。
+                if (direct && SceneSerializer.ToJson(editor._sceneDocument!) == target.SceneJson)
+                {
+                    verifiedSceneJson = target.SceneJson;
+                    editor.CancelPendingDrawModeRequest();
+                    editor._selectedVoxel = null;
+                    editor._brushPreview = null;
+                    editor._renderViewNeedsInitialRender = true;
+                    editor.MarkSceneDocumentDirty();
+                    return;
+                }
+                if (sceneChanged) editor.RestoreHistoryScene(target);
                 if (sceneChanged) editor.RefreshEditedVoxelAssetsAfterHistory();
-                editor.RestoreHistoryUi(forward ? after : before, sceneChanged, assetsChanged);
+                editor.RestoreHistoryUi(target, sceneChanged, assetsChanged);
                 if (sceneChanged)
                     editor.MarkSceneDocumentDirty();
 
             }
             catch
             {
+                verifiedSceneJson = null;
                 foreach (var command in completed.AsEnumerable().Reverse())
                     if (forward) command.Undo(); else command.Execute();
                 if (filesApplied) { if (forward) files!.Undo(); else files!.Execute(); }
@@ -355,7 +395,13 @@ internal sealed partial class ImGuiEditorWindow
             finally
             {
                 editor._historyReplaying = false;
-                editor._historyBefore = editor.CaptureEditorHistory(null);
+                try { editor._historyBefore = editor.CaptureEditorHistory(null, verifiedSceneJson); }
+                catch (Exception exception)
+                {
+                    // 命令已经完成，快照失败不能使同一条命令留在原栈并再次执行。
+                    editor._historyBefore = null;
+                    MVoxelLog.Error("历史基线捕获失败，将在下一帧重建", exception);
+                }
             }
         }
         public void Dispose()

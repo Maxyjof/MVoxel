@@ -403,6 +403,7 @@ public static class ShortcutCommands
         new("viewport.recolor", UiText.Get("换色"), "R", UiText.Get("绘制模式"), true),
         new("viewport.eyedropper", UiText.Get("吸管"), "I", UiText.Get("绘制模式"), true),
         new("viewport.line", UiText.Get("直线"), "L", UiText.Get("绘制模式"), true),
+        new("viewport.boxErase", UiText.Get("框选擦除"), "Shift+X", UiText.Get("绘制模式"), true),
         new("viewport.box", UiText.Get("框选填充"), "X", UiText.Get("绘制模式"), true),
         new("viewport.fill", UiText.Get("填充"), "K", UiText.Get("绘制模式"), true),
         new("viewport.geometry", UiText.Get("几何体"), "H", UiText.Get("绘制模式"), true),

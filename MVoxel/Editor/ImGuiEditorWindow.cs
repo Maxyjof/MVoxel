@@ -1437,6 +1437,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var welcomeIsOpen = _welcomeWindow?.IsOpen == true;
         var operation = _projectOperation.Snapshot;
         var inputBlocked = welcomeIsOpen || operation is not null || _historyConfirmation is not null;
+        FinishPendingVoxelStroke();
         if (!inputBlocked && !_screenColorSampling && _liveBrush is null) HandleVoxelShortcuts();
         inputBlocked |= _historyConfirmation is not null;
         BeginEditorHistory();
@@ -1670,9 +1671,10 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (ImGui.MenuItem(UiText.Get("选择"), null, _activeTool == EditorTool.Pick)) _activeTool = EditorTool.Pick;
             ImGui.Separator();
             ImGui.TextDisabled(UiText.Get("体素编辑工具"));
-            if (ImGui.MenuItem(UiText.Get("绘制"), null, _activeTool == EditorTool.Draw, _voxelEditTargetId is not null)) _activeTool = EditorTool.Draw;
-            if (ImGui.MenuItem(UiText.Get("擦除"), null, _activeTool == EditorTool.Erase, _voxelEditTargetId is not null)) _activeTool = EditorTool.Erase;
-            if (ImGui.MenuItem(UiText.Get("换色"), null, _activeTool == EditorTool.Recolor, _voxelEditTargetId is not null)) _activeTool = EditorTool.Recolor;
+            var toolBindings = _editorSettings.ActiveScheme().Bindings;
+            foreach (var (id, label, tool) in DrawingTools)
+                if (ImGui.MenuItem(UiText.Get(label), toolBindings.GetValueOrDefault(id), _activeTool == tool,
+                        _voxelEditTargetId is not null)) SelectDrawingTool(tool);
             ImGui.Separator();
             if (ImGui.MenuItem(UiText.Get("阵列填充"), enabled: _project is not null)) _showArrayWindow = true;
             if (ImGui.MenuItem(UiText.Get("验证当前场景"), enabled: _project is not null)) ValidateCurrentScene();
@@ -2468,7 +2470,7 @@ DockId=0x6A3C3007,0
             ContinueLiveBrush(ImGui.GetIO().MousePos, origin, size, camera);
         DrawSceneFloatingTools(drawList, origin, size);
         // 工具模式不再挡住场景输入：否则切到移动/旋转/缩放后点别的对象选不中
-        var allowVoxelInput = !_screenColorSampling && _project is not null && (_pulling || (!gizmoHovered && !floatingToolsHovered && !gizmoInput)) &&
+        var allowVoxelInput = !_screenColorSampling && _project is not null && (_pulling || _toolDragAnchor is not null || (!gizmoHovered && !floatingToolsHovered && !gizmoInput)) &&
             (showVoxelWorld || GetVoxelWorldObject() is null);
         if (allowVoxelInput)
         {

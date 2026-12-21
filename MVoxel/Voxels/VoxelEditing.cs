@@ -304,6 +304,7 @@ public sealed class VoxelStrokeCommand : IEditorCommand
     public int ChangedCellCount => _edits.Length;
 
     internal VoxelWorld EditedWorld => _world;
+    internal StableId? IncrementalTarget { get; init; }
 
     /// <summary>
     /// 逐格前后差异，供事务日志记录

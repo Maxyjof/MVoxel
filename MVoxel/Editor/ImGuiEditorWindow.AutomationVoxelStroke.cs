@@ -26,8 +26,8 @@ internal sealed partial class ImGuiEditorWindow
         var points = ReadStrokePoints(arguments);
         if (points.Count == 0) throw new ArgumentException(UiText.Get("points 至少需要一个 [x, y] 屏幕点"));
         var toolText = (ReadString(arguments, "tool") ?? "draw").Trim().ToLowerInvariant();
-        if (toolText is not ("draw" or "erase" or "recolor" or "box" or "geometry" or "curve"))
-            throw new ArgumentException(UiText.Get("tool 只能是 draw、erase、recolor、box、geometry 或 curve"));
+        if (toolText is not ("draw" or "erase" or "recolor" or "line" or "box" or "boxerase" or "geometry" or "curve"))
+            throw new ArgumentException(UiText.Get("tool 只能是 draw、erase、recolor、line、box、boxErase、geometry 或 curve"));
         var shift = ReadBoolean(arguments, "shift") ?? false;
         var commit = ReadBoolean(arguments, "commit") ?? false;
         // hold 用于验收：提交后保持笔划冻结状态，便于截图确认区域缓冲是否显示新方块
@@ -51,8 +51,8 @@ internal sealed partial class ImGuiEditorWindow
         //Shift 在画笔与橡皮擦之间互换，和界面上的左右手规则一致
         var erase = toolText switch
         {
-            "draw" or "box" or "geometry" or "curve" => shift,
-            "erase" => !shift,
+            "draw" or "recolor" or "line" or "box" or "geometry" or "curve" => shift,
+            "erase" or "boxerase" => !shift,
             _ => false,
         };
 
@@ -67,10 +67,12 @@ internal sealed partial class ImGuiEditorWindow
         try
         {
             _voxelEditTargetId = target.Id;
-            var resolved = toolText is "geometry" or "curve"
+            var dragShape = toolText is "line" or "box" or "boxerase";
+            List<VoxelCoord64> resolved = dragShape ? []
+                : toolText is "geometry" or "curve"
                 ? points.Select(point => PickShapeSurface(point, origin, size, camera, erase))
                     .OfType<VoxelDda.Hit>().Select(hit => erase ? hit.Coordinate : hit.Coordinate + hit.Normal).ToList()
-                : toolText is "recolor" or "erase" || erase
+                : toolText == "recolor" || erase
                 ? ResolveHitCells(points, origin, size, camera)
                 : ResolvePlaneCells(points, origin, size, camera, out planeActive, out planeNormal, out planeCell);
 
@@ -93,16 +95,30 @@ internal sealed partial class ImGuiEditorWindow
                     if (truncated) throw new InvalidOperationException(ShapeBudgetMessage());
                     foreach (var cell in tube.EnumerateOccupied()) cells.Add(cell.Coordinate + resolved[0]);
                     break;
+                case "line":
+                case "boxerase":
                 case "box":
-                    if (resolved.Count >= 2)
-                        foreach (var cell in VoxelEditingTools.BoxCells(resolved[0], resolved[^1], hollow: false))
-                            cells.Add(cell);
+                    if (PickShapeSurface(points[0], origin, size, camera, erase) is not { } hit ||
+                        AxisIndexOf(hit.Normal) < 0) break;
+                    planeActive = true;
+                    planeNormal = hit.Normal;
+                    var start = erase ? hit.Coordinate : hit.Coordinate + planeNormal;
+                    planeCell = AxisValue(start, AxisIndexOf(planeNormal));
+                    var end = start;
+                    foreach (var point in points)
+                        if (TryPickCellOnPlane(planeNormal, planeCell, point, origin, size, camera,
+                                out var projected, erase ? .5F : -.5F)) end = projected;
+                    var line = toolText == "line";
+                    if (!line) end = BoxEnd(end, planeNormal, Math.Clamp(ReadInteger(arguments, "depth") ?? _boxDepth, 1, 256), erase);
+                    if (!WithinDragBudget(start, end, line)) throw new InvalidOperationException(DragBudgetMessage());
+                    cells.UnionWith(line ? VoxelEditingTools.LineCells(start, end)
+                        : VoxelEditingTools.BoxCells(start, end, ReadBoolean(arguments, "hollow") ?? _hollowBox));
                     break;
                 case "recolor":
                 case "erase":
                     foreach (var cell in resolved)
                         foreach (var brushCell in VoxelBrush.CellsAround(cell, _brushShape,
-                                     erase ? Math.Max(1, (radius + 1) / 2) : radius))
+                                     radius))
                             cells.Add(brushCell);
                     break;
                 default:
@@ -123,9 +139,10 @@ internal sealed partial class ImGuiEditorWindow
             {
                 CommitCells(toolText switch
                 {
-                    "erase" => UiText.Get("擦除体素"),
+                    "erase" => UiText.Get(erase ? "擦除体素" : "绘制体素"),
                     "recolor" => UiText.Get("换色体素"),
-                    "box" => UiText.Get("填充长方体"),
+                    "box" or "boxerase" => UiText.Get(erase ? "框选擦除" : "框选填充"),
+                    "line" => UiText.Get(erase ? "擦除直线" : "绘制直线"),
                     "geometry" => ShapeLabel(_stamp.Shape),
                     "curve" => UiText.Get("绘制曲线"),
                     _ => erase ? UiText.Get("擦除体素") : UiText.Get("绘制体素"),

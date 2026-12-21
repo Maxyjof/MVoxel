@@ -209,8 +209,10 @@ internal sealed partial class ImGuiEditorWindow
         new("voxel.stroke", UiText.Get("编辑动作"), UiText.Get("模拟体素笔画"),
             UiText.Get("按屏幕点列复现一次绘制，默认只计算落格不写入；返回平面法线、层值与格子明细，便于验证一笔是否锁在同一平面"),
             [Param("points", "number[][]", true, UiText.Get("屏幕坐标点列，相对场景视口左上角")),
-             Param("tool", "string", false, UiText.Get("draw、erase、recolor、box、geometry 或 curve，默认 draw")),
-             Param("shift", "boolean", false, UiText.Get("按住 Shift，画笔与橡皮擦互换")),
+             Param("tool", "string", false, UiText.Get("draw、erase、recolor、line、box、boxErase、geometry 或 curve，默认 draw")),
+             Param("shift", "boolean", false, UiText.Get("按住 Shift 反转操作")),
+             Param("depth", "integer", false, UiText.Get("框选层数")),
+             Param("hollow", "boolean", false, UiText.Get("空心长方体")),
              Param("commit", "boolean", false, UiText.Get("是否真正写入，默认 false 只计算")),
              Param("radius", "integer", false, UiText.Get("笔刷半径，默认用当前笔刷设置")),
              Param("target", "string", false, UiText.Get("目标对象标识或名称，省略时用当前绘制目标"))]),
@@ -401,11 +403,11 @@ internal sealed partial class ImGuiEditorWindow
             [.. TargetIdOrName, Param("operand", "string", true, UiText.Get("运算对象")),
              Param("operation", "string", true, "Union / Difference / Intersection"),
              Param("hide", "boolean", false, UiText.Get("应用后隐藏运算对象"))]),
-        new("model.extrude", UiText.Get("模型"), UiText.Get("展开"), UiText.Get("从指定格的外露面向外展开"),
+        new("model.extrude", UiText.Get("模型"), UiText.Get("展开"), UiText.Get("沿外露面展开，负深度向内擦除"),
             [.. TargetIdOrName, Param("cell", "integer[3]", true, "XYZ"), Param("normal", "integer[3]", true, "XYZ"),
              Param("depth", "integer", true, UiText.Get("深度"))]),
         new("model.tool", UiText.Get("模型"), UiText.Get("选择绘制工具"), UiText.Get("进入指定模型的绘制模式并选择工具"),
-            [.. TargetIdOrName, Param("tool", "string", true, "Draw / Erase / Recolor / Eyedropper / Line / Box / Fill / Geometry / Curve / Extrude")]),
+            [.. TargetIdOrName, Param("tool", "string", true, "Draw / Erase / Recolor / Eyedropper / Line / Box / BoxErase / Fill / Geometry / Curve / Extrude")]),
         new("tree.instantiate", UiText.Get("程序化体素"), UiText.Get("实例化树为模型"), UiText.Get("把树生成器替换成体素模型组件：之后可以进入绘制模式，撤销可恢复生成器"),
             [.. TargetIdOrName]),
         new("tree.create", UiText.Get("程序化体素"), UiText.Get("新建树对象"), UiText.Get("新建带树生成器的对象并生成一棵树"),
@@ -707,8 +709,8 @@ internal sealed partial class ImGuiEditorWindow
                 var depth = ReadInteger(payload, "depth") ?? 0;
                 if (Math.Abs((double)normal.X) + Math.Abs((double)normal.Y) + Math.Abs((double)normal.Z) != 1 ||
                     !_objectVoxels.TryGetWorld(target.Id, out var world) ||
-                    ModelFace.Find(world, Coord("cell"), normal) is not { } face || depth < 1 ||
-                    depth > ProceduralVoxelBudget / face.Cells.Count) throw new ArgumentException(UiText.Get("展开参数无效"));
+                    ModelFace.Find(world, Coord("cell"), normal) is not { } face || depth == 0 ||
+                    Math.Abs((long)depth) > ProceduralVoxelBudget / face.Cells.Count) throw new ArgumentException(UiText.Get("展开参数无效"));
                 return new { area = face.Cells.Count, changed = ApplyModelChanges(target, UiText.Get("展开"), face.Extrude(depth)) };
             }),
             "model.tool" => RunOnUi(() =>

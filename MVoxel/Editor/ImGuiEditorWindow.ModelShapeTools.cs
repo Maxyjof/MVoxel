@@ -28,8 +28,9 @@ internal sealed partial class ImGuiEditorWindow
         ("viewport.recolor", "换色", EditorTool.Recolor),
         ("viewport.eyedropper", "吸管", EditorTool.Eyedropper),
         ("viewport.line", "直线", EditorTool.Line),
-        ("viewport.box", "框选填充", EditorTool.Box),
         ("viewport.fill", "填充", EditorTool.Fill),
+        ("viewport.box", "框选填充", EditorTool.Box),
+        ("viewport.boxErase", "框选擦除", EditorTool.BoxErase),
         ("viewport.geometry", "几何体", EditorTool.Geometry),
         ("viewport.curve", "曲线", EditorTool.Curve),
         ("viewport.extrude", "展开", EditorTool.Extrude),
@@ -40,12 +41,14 @@ internal sealed partial class ImGuiEditorWindow
         if (_activeTool == tool) return;
         if (tool == EditorTool.Eyedropper)
             _toolBeforeSample = _activeTool is EditorTool.Recolor or EditorTool.Fill or EditorTool.Curve
-                or EditorTool.Geometry or EditorTool.Line or EditorTool.Box ? _activeTool : EditorTool.Draw;
+                or EditorTool.Geometry or EditorTool.Line or EditorTool.Box or EditorTool.BoxErase ? _activeTool : EditorTool.Draw;
         else
         {
             _pathPoints.Clear();
             _shapeErase = false;
         }
+        CancelPull();
+        CancelShapeDrag();
         _activeTool = tool;
         _brushPreview = null;
     }
@@ -109,9 +112,16 @@ internal sealed partial class ImGuiEditorWindow
             _shortcutSearch = UiText.Get("绘制模式");
             OpenSettings(0, 2, "editor.input.shortcuts");
         }
+        if (IsBoxTool) ImGui.TextWrapped(UiText.Get(_activeTool == EditorTool.Box
+            ? "左键填充 · Shift+左键擦除" : "左键擦除 · Shift+左键填充"));
+        if (_activeTool == EditorTool.Extrude) ImGui.TextWrapped(UiText.Get("向外拖动展开，向内拖动擦除。正对面时上拉展开、下拉擦除。Shift 反转方向，Esc 取消。"));
+        if (IsBoxTool)
+        {
+            SliderInt(UiText.Get("框选层数"), ref _boxDepth, 1, 256);
+            ImGui.Checkbox(UiText.Get("空心长方体"), ref _hollowBox);
+            ImGui.TextWrapped(UiText.Get("沿起始面框选。填充向外延伸，擦除从表面向内。Shift 反转，右键或 Esc 取消。"));
+        }
         if (_activeTool != EditorTool.Extrude) DrawModelBrushPalette();
-        if (_activeTool == EditorTool.Extrude) ImGui.TextWrapped(UiText.Get("按住高亮面向外拖动，松开确认。正对面时向上拖，Esc 取消。"));
-        if (_activeTool == EditorTool.Box) ImGui.Checkbox(UiText.Get("空心长方体"), ref _hollowBox);
         if (_activeTool is EditorTool.Geometry or EditorTool.Curve)
         {
             ImGui.Separator();
@@ -161,7 +171,11 @@ internal sealed partial class ImGuiEditorWindow
         _cachedStamp = _stamp;
     }
 
-    private VoxelCoord64 ShapeAnchor(VoxelDda.Hit hit) => _shapeErase ? hit.Coordinate : hit.Coordinate + hit.Normal;
+    private bool _curveReverse;
+    private bool ShapeErase => _shapeErase ^ (_activeTool == EditorTool.Curve && _pathPoints.Count > 0
+        ? _curveReverse : IsShiftPressed());
+
+    private VoxelCoord64 ShapeAnchor(VoxelDda.Hit hit) => ShapeErase ? hit.Coordinate : hit.Coordinate + hit.Normal;
 
     private void HandleModelShapeInput(Vector2 mouse, Vector2 origin, Vector2 size, SceneCamera camera)
     {
@@ -172,11 +186,12 @@ internal sealed partial class ImGuiEditorWindow
             if (ImGui.IsKeyPressed(ImGuiKey.Escape, false)) _pathPoints.Clear();
             if (ImGui.IsKeyPressed(ImGuiKey.Enter, false)) { CommitModelCurve(); return; }
         }
-        _brushPreview = PickShapeSurface(mouse, origin, size, camera, _shapeErase);
+        _brushPreview = PickShapeSurface(mouse, origin, size, camera, ShapeErase);
         if (_brushPreview is not { } hit || !ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return;
         var anchor = ShapeAnchor(hit);
         if (_activeTool == EditorTool.Curve)
         {
+            if (_pathPoints.Count == 0) _curveReverse = IsShiftPressed();
             if (_pathPoints.Count >= CurveRendererComponentData.MaximumPointCount)
                 SetStatus(UiText.Get("已达到曲线控制点上限，请先应用曲线。"));
             else if (_pathPoints.Count == 0 || _pathPoints[^1] != anchor) _pathPoints.Add(anchor);
@@ -185,7 +200,7 @@ internal sealed partial class ImGuiEditorWindow
         EnsureStamp();
         if (_stampOverBudget) { SetStatus(ShapeBudgetMessage()); return; }
         CommitCells(ShapeLabel(_stamp.Shape), _stampCells.Select(c => c + anchor).ToArray(),
-            CurrentBrushValue(_shapeErase), _voxelEditTargetId);
+            CurrentBrushValue(ShapeErase), _voxelEditTargetId);
     }
 
     // 用首点作局部原点，避免远离世界原点时单精度坐标吞掉半格。
@@ -210,15 +225,15 @@ internal sealed partial class ImGuiEditorWindow
         var world = CurveSpline.Rasterize(ModelCurve(_pathPoints), ProceduralVoxelBudget, out bool truncated);
         if (truncated) { SetStatus(ShapeBudgetMessage()); return; }
         var anchor = _pathPoints[0];
-        CommitCells(UiText.Get("绘制曲线"), world.EnumerateOccupied().Select(c => c.Coordinate + anchor).ToArray(),
-            CurrentBrushValue(_shapeErase), _voxelEditTargetId);
+        CommitCells(UiText.Get(ShapeErase ? "擦除曲线" : "绘制曲线"), world.EnumerateOccupied().Select(c => c.Coordinate + anchor).ToArray(),
+            CurrentBrushValue(ShapeErase), _voxelEditTargetId);
         _pathPoints.Clear();
     }
 
     private void DrawModelShapePreview(ImDrawListPtr draw, Vector2 origin, Vector2 size, SceneCamera camera)
     {
         if (_voxelEditTargetId is null) return;
-        uint color = ToPackedColor(_shapeErase ? System.Drawing.Color.IndianRed : System.Drawing.Color.DeepSkyBlue);
+        uint color = ToPackedColor(ShapeErase ? System.Drawing.Color.IndianRed : System.Drawing.Color.DeepSkyBlue);
         VoxelCoord64? hover = _brushPreview is { } hit ? ShapeAnchor(hit) : null;
         bool Project(ViewPoint p, out Vector2 screen) => SceneProjection.Project(p, origin, size, camera, out screen, out _);
         ViewPoint Center(VoxelCoord64 c) => new(c.X+.5f, c.Y+.5f, c.Z+.5f);

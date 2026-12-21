@@ -56,7 +56,7 @@ internal static class ViewportInputPolicy
         {
             return button switch
             {
-                EditorMouseButton.Left => mcMode ? ViewportMouseAction.Destroy : ViewportMouseAction.Place,
+                EditorMouseButton.Left => mcMode ^ shiftPressed ? ViewportMouseAction.Destroy : ViewportMouseAction.Place,
                 EditorMouseButton.Right => mcMode ? ViewportMouseAction.Place : ViewportMouseAction.Destroy,
                 _ => ViewportMouseAction.None,
             };

@@ -1838,7 +1838,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 _voxelEditTargetId = null;
                 if (_activeTool is EditorTool.Draw or EditorTool.Erase or EditorTool.Recolor
-                    or EditorTool.Line or EditorTool.Box or EditorTool.Fill or EditorTool.Geometry or EditorTool.Curve or EditorTool.Extrude)
+                    or EditorTool.Line or EditorTool.Box or EditorTool.BoxErase or EditorTool.Fill or EditorTool.Geometry or EditorTool.Curve or EditorTool.Extrude)
                     _activeTool = EditorTool.Pick;
             }
             _pendingDrawModeObjectId = sceneObject.Id;

@@ -62,10 +62,24 @@ internal sealed partial class ImGuiEditorWindow
 
         // 逐层记住无碰撞的距离，来回拖动时只检查尚未经过的新层。
         private int _clearDepth;
+        private int _solidDepth = 1;
+        private bool _gap;
         private bool _blocked;
 
         internal int ReachableDepth(int requested)
         {
+            // 整面齐平推进。首层就是命中的表面，任何一列遇到空格都停止。
+            if (requested < 0)
+            {
+                while (!_gap && _solidDepth < -requested)
+                {
+                    var offset = new VoxelCoord64(Normal.X * _solidDepth, Normal.Y * _solidDepth, Normal.Z * _solidDepth);
+                    foreach (var cell in Cells)
+                        if (!World.TryGet(cell - offset, out _)) { _gap = true; break; }
+                    if (!_gap) _solidDepth++;
+                }
+                return Math.Max(requested, -_solidDepth);
+            }
             while (!_blocked && _clearDepth < requested)
             {
                 int next = _clearDepth + 1;
@@ -86,6 +100,11 @@ internal sealed partial class ImGuiEditorWindow
             {
                 if (!World.TryGet(cell, out var value)) continue;
                 var next = cell;
+                for (int i = 0; i > depth; i--)
+                {
+                    yield return (next, default);
+                    next -= Normal;
+                }
                 for (int i = 0; i < depth; i++)
                 {
                     next += Normal;
@@ -137,6 +156,7 @@ internal sealed partial class ImGuiEditorWindow
             // 正对面时法线几乎没有屏幕投影，向上拖动仍可展开。
             if (MathF.Abs(Point3.Dot(camera.Forward, ModelFace.Point(hit.Normal))) > .995f || _pullStep.LengthSquared() < .0001f) _pullStep = new Vector2(0, -ImGui.GetFontSize()*.6f);
             else _pullStep = Vector2.Normalize(_pullStep) * Math.Max(_pullStep.Length(), ImGui.GetFontSize()*.2f);
+            if (IsShiftPressed()) _pullStep = -_pullStep;
             _pullStart = mouse;
             _pulling = true;
         }
@@ -146,9 +166,10 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
         int depth = (int)MathF.Round(Vector2.Dot(mouse - _pullStart, _pullStep) / _pullStep.LengthSquared());
-        _pullDepth = face.ReachableDepth(Math.Clamp(depth, 0, ProceduralVoxelBudget / face.Cells.Count));
+        var limit = ProceduralVoxelBudget / face.Cells.Count;
+        _pullDepth = face.ReachableDepth(Math.Clamp(depth, -limit, limit));
         if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
-        if (ImGui.IsMouseReleased(ImGuiMouseButton.Left) && _pullDepth > 0)
+        if (ImGui.IsMouseReleased(ImGuiMouseButton.Left) && _pullDepth != 0)
         {
             var target = _sceneDocument.Objects.FirstOrDefault(o => o.Id == id);
             if (target is not null) ApplyModelChanges(target, UiText.Get("展开"), face.Extrude(_pullDepth));
@@ -167,17 +188,18 @@ internal sealed partial class ImGuiEditorWindow
             if (Project(a, out var p) && Project(b, out var q) && Project(b+step, out var r) && Project(a+step, out var s))
                 draw.AddQuadFilled(p,q,r,s,color);
         }
-        foreach (var (a,b) in face.Strips) Strip(a+delta,b+delta,v,0x884EDAFF);
+        var edge = _pullDepth < 0 ? 0xFF6060FFu : 0xFF22CFFFu;
+        foreach (var (a,b) in face.Strips) Strip(a+delta,b+delta,v,_pullDepth < 0 ? 0x886060FFu : 0x884EDAFFu);
         foreach (var (a,b) in face.Edges)
         {
-            if (_pullDepth > 0) Strip(a,b,delta,0x553EBBFF);
-            if (Project(a+delta, out var p) && Project(b+delta, out var q)) draw.AddLine(p,q,0xFF22CFFF,2f);
+            if (_pullDepth != 0) Strip(a,b,delta,_pullDepth < 0 ? 0x555050FFu : 0x553EBBFFu);
+            if (Project(a+delta, out var p) && Project(b+delta, out var q)) draw.AddLine(p,q,edge,2f);
         }
         if (_pulling)
         {
             var mouse = ImGui.GetIO().MousePos;
-            draw.AddLine(_pullStart,mouse,0xFF22CFFF,2f);
-            draw.AddText(mouse + new Vector2(ImGui.GetFontSize()),0xFFFFFFFF,UiText.Format($"+{_pullDepth} 格"));
+            draw.AddLine(_pullStart,mouse,edge,2f);
+            draw.AddText(mouse + new Vector2(ImGui.GetFontSize()),edge,UiText.Format($"{_pullDepth:+0;-0;0} 格"));
         }
     }
 }

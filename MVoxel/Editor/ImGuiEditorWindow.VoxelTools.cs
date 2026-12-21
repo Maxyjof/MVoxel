@@ -35,6 +35,7 @@ internal enum EditorTool
     Geometry,
     Curve,
     Extrude,
+    BoxErase,
 }
 
 /// <summary>
@@ -69,16 +70,12 @@ internal sealed partial class ImGuiEditorWindow
     private bool _hollowBox;
     private VoxelCoord64? _previewShapeAnchor;
     private VoxelCoord64? _previewShapeEnd;
-    private EditorTool _previewShapeTool;
-    private bool _previewShapeHollow;
     private IReadOnlyList<VoxelCoord64> _previewShapeCells = [];
-    private bool _previewShapeForceLine;
     private VoxelCoord64? _toolDragAnchor;
     private VoxelCoord64? _toolDragCurrent;
     private StableId? _toolDragTargetId;
     private bool _toolDragErase;
     //Ctrl 直线模式：绘制/擦除工具按住 Ctrl 时从锚点拉一条直线，松开一次提交
-    private bool _toolDragForceLine;
     private IReadOnlyList<VoxelCoord64>? _pendingFloodCells;
     private VoxelValue _pendingFloodValue;
     private StableId? _pendingFloodTargetId;
@@ -92,7 +89,7 @@ internal sealed partial class ImGuiEditorWindow
     /// 绘制期间收起对象的选中外轮廓，避免描边盖住正在编辑的体素边界
     /// </summary>
     private bool IsVoxelDrawingMode => _voxelEditTargetId is not null &&
-        _activeTool is EditorTool.Draw or EditorTool.Erase or EditorTool.Line or EditorTool.Box
+        _activeTool is EditorTool.Draw or EditorTool.Erase or EditorTool.Line or EditorTool.Box or EditorTool.BoxErase
             or EditorTool.Fill or EditorTool.Recolor or EditorTool.Eyedropper or EditorTool.Geometry or EditorTool.Curve or EditorTool.Extrude;
 
     /// <summary>
@@ -112,6 +109,22 @@ internal sealed partial class ImGuiEditorWindow
     private VoxelCoord64? _strokeLastCell;
     private StableId? _strokeTargetId;
     private bool _strokeErase;
+    private bool? _leftStrokeErase;
+
+    private void FinishPendingVoxelStroke()
+    {
+        if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && IsFocused) return;
+        _leftStrokeErase = null;
+        if (_strokeTargetId is null && _strokePendingCells.Count == 0) return;
+        FlushVoxelStroke();
+        _strokeAppliedCells.Clear();
+        _strokePendingCells.Clear();
+        _strokeLastCell = null;
+        _strokeTargetId = null;
+        _strokeErase = false;
+        _strokeLastFlushTicks = 0;
+        ResetStrokeEditRegion();
+    }
     private long _strokeLastFlushTicks;
     /// <summary>
     /// 本笔划锁定的绘制平面：法线为单轴单位向量，深度是沿该轴的绘制层格坐标。
@@ -2895,7 +2908,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_welcomeWindow?.IsOpen == true || _projectOperation.IsRunning || !IsFocused)
         {
             CancelPull();
-            _brushPreview = null;
+            CancelShapeDrag();
             return;
         }
 
@@ -3006,10 +3019,8 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (_toolDragAnchor is not null)
             {
-                _toolDragAnchor = null;
-                _toolDragCurrent = null;
-                _toolDragTargetId = null;
-                _toolDragForceLine = false;
+                CancelShapeDrag();
+                return;
             }
             _ = ApplyMouseVoxelAction(rightAction, ImGuiMouseButton.Right, mouse, origin, size, camera);
             return;
@@ -3025,7 +3036,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!capsLockMode && !navigatingCamera)
         {
             var hoverHit = PickVoxel(mouse, origin, size, camera);
-            var hoverErase = ResolveBrushErase(_activeTool, leftAction, ImGuiMouseButton.Left, shiftPressed);
+            var hoverErase = _leftStrokeErase ?? ResolveBrushErase(_activeTool, leftAction, ImGuiMouseButton.Left, shiftPressed);
             _brushPreview = hoverHit;
             if (hoverHit is null && !hoverErase &&
                 TryResolveBrushCell(null, mouse, origin, size, camera, out var hoverNormal, out var hoverCell))
@@ -3042,21 +3053,14 @@ internal sealed partial class ImGuiEditorWindow
             _brushPreview = null;
         }
 
-        //Ctrl 在绘制/擦除工具上只用于临时直线模式；否则仍交给逐帧涂抹，
-        //拖动时不能把普通绘制误当成直线或长方体，那会让一次拖拽覆盖整块体积
-        var modifierLine = ImGui.GetIO().KeyCtrl &&
-            (_activeTool is EditorTool.Draw or EditorTool.Erase);
-        //拖动途中松开 Ctrl 仍要留在直线状态机里，否则松手会被普通涂抹吞掉并留下未清除的锚点
-        var draggingLine = _toolDragForceLine && _toolDragAnchor is not null;
-        if ((_activeTool is EditorTool.Line or EditorTool.Box || modifierLine || draggingLine) &&
-            HandleDragShapeToolInput(mouse, origin, size, camera, leftAction, rightAction,
-                modifierLine || draggingLine))
+        if (_activeTool is EditorTool.Line or EditorTool.Box or EditorTool.BoxErase &&
+            HandleDragShapeToolInput(mouse, origin, size, camera, leftAction))
         {
             return;
         }
 
         if (_activeTool == EditorTool.Fill &&
-            HandleFillToolInput(mouse, origin, size, camera, leftAction, rightAction))
+            HandleFillToolInput(mouse, origin, size, camera, leftAction))
         {
             _brushPreview = null;
             return;
@@ -3102,9 +3106,8 @@ internal sealed partial class ImGuiEditorWindow
     private static bool ResolveBrushErase(EditorTool tool, ViewportMouseAction action, ImGuiMouseButton button,
         bool shift)
     {
-        var erase = tool == EditorTool.Erase || action == ViewportMouseAction.Destroy;
-        if (button == ImGuiMouseButton.Left && tool == EditorTool.Erase && shift) erase = false;
-        return erase;
+        if (button == ImGuiMouseButton.Left && tool is EditorTool.Erase or EditorTool.BoxErase) return !shift;
+        return action == ViewportMouseAction.Destroy;
     }
 
     private bool ApplyMouseVoxelAction(ViewportMouseAction action, ImGuiMouseButton button,
@@ -3147,6 +3150,12 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var erase = ResolveBrushErase(_activeTool, action, button, IsShiftPressed());
+        if (button == ImGuiMouseButton.Left)
+        {
+            if (ImGui.IsMouseClicked(button)) _leftStrokeErase = erase;
+            if (_leftStrokeErase is not { } lockedErase) return false;
+            erase = lockedErase;
+        }
         //换色本身不改平面铺格；画笔与「橡皮擦+Shift」都走平面绘制
         var painting = _activeTool != EditorTool.Recolor && !erase;
         // 普通画笔只能从视口内的按下事件起笔，取消后按住移动也不会重新起笔。
@@ -3166,7 +3175,7 @@ internal sealed partial class ImGuiEditorWindow
 
             _brushPreview = recolorHit;
             _brushPreviewErase = erase;
-            var recolorRadius = erase ? Math.Max(1, (_brushRadius + 1) / 2) : Math.Clamp(_brushRadius, 1, 8);
+            var recolorRadius = Math.Clamp(_brushRadius, 1, 8);
             if (targetId is { } model && _objectVoxels.TryGetWorld(model, out var world) &&
                 world.TryGet(recolorHit.Coordinate, out _))
             {
@@ -3348,7 +3357,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="cell">平面内的绘制格</param>
     /// <returns>射线与平面在有效距离内相交时为 true</returns>
     private bool TryPickCellOnPlane(VoxelCoord64 normal, long planeCell, Vector2 mouse, Vector2 origin,
-        Vector2 size, SceneCamera camera, out VoxelCoord64 cell)
+        Vector2 size, SceneCamera camera, out VoxelCoord64 cell, float normalOffset = 0F)
     {
         cell = default;
         var axis = AxisIndexOf(normal);
@@ -3358,7 +3367,7 @@ internal sealed partial class ImGuiEditorWindow
         if (MathF.Abs(direction) < 1e-5F) return false;
         var start = SceneProjection.RayOrigin(mouse, origin, size, camera);
         var originValue = axis == 0 ? start.X : axis == 1 ? start.Y : start.Z;
-        var t = (planeCell + 0.5F - originValue) / direction;
+        var t = (planeCell + 0.5F + normalOffset * AxisValue(normal, axis) - originValue) / direction;
         if (t <= 0F || t > _sceneCameraDistance * 8F + 256F) return false;
         var point = start + ray * t;
         cell = axis switch
@@ -3513,7 +3522,7 @@ internal sealed partial class ImGuiEditorWindow
         // 命中格已经在本笔划里处理过就直接跳过——否则按住不动时，射线会不断命中
         // 刚放出的方块，一格格朝相机方向堆出来
         if (!erase && _strokeAppliedCells.Contains(hit.Coordinate)) return;
-        var radius = erase ? Math.Max(1, (_brushRadius + 1) / 2) : _brushRadius;
+        var radius = _brushRadius;
         // 两帧之间鼠标可能已经跨过好几格：用三维直线补齐，否则快速拖动只剩零散的点
         if (_strokeLastCell is { } previous && previous != hit.Coordinate)
         {
@@ -3635,18 +3644,18 @@ internal sealed partial class ImGuiEditorWindow
         var objects = _sceneDocument?.Objects ?? [];
         targetId ??= ResolveVoxelEditTarget(null);
         var target = objects.FirstOrDefault(item => item.Id == targetId);
-        if (target is null || !target.Visible || !(_sceneDocument?.IsLayerVisible(target.LayerIndex) ?? false) ||
+        if (target is null || target.Locked || !target.Visible || !(_sceneDocument?.IsLayerVisible(target.LayerIndex) ?? false) ||
             !IsSceneObjectAncestorsVisible(target, objects.ToDictionary(item => item.Id)) ||
             !target.Components.Any(component => SceneComponentTypes.IsVoxelModel(component) && component.Enabled))
         {
-            SetStatus(UiText.Get("编辑目标不可见或模型组件未启用；请显示目标对象及其图层后再编辑"));
+            SetStatus(UiText.Get("请解锁并显示编辑目标和图层，启用模型组件后再编辑"));
             return;
         }
         // 缩放状态下继续雕刻时，先把当前尺寸定为新的 1x 基准，
         // 否则下次改缩放会从旧基准重采样，把这次新增的方块丢掉
         BakeScaleForEditing(target);
         var command = new VoxelStrokeCommand(name, _objectVoxels.GetOrCreate(target.Id), cells, value,
-            ObjectEditCallback(target.Id, changedCells: cells));
+            ObjectEditCallback(target.Id, changedCells: cells)) { IncrementalTarget = target.Id };
         if (command.ChangedCellCount == 0)
         {
             SetStatus(UiText.Get("此操作没有改变方块，撤销历史保持不变"));
@@ -3684,112 +3693,82 @@ internal sealed partial class ImGuiEditorWindow
         SetStatus(UiText.Format($"已创建 {name}，可在网格上绘制；Ctrl+S 保存项目"));
     }
 
-    /// <summary>
-    /// 直线与长方体工具的拖动状态机：按下取锚点，拖动更新终点预览，松开一次性提交；
-    /// forceLine 时绘制/擦除工具按住 Ctrl 也走同一套直线语义
-    /// </summary>
-    private bool HandleDragShapeToolInput(Vector2 mouse, Vector2 origin, Vector2 size, SceneCamera camera,
-        ViewportMouseAction leftAction, ViewportMouseAction rightAction, bool forceLine)
+    private int _boxDepth = 1;
+    private bool IsBoxTool => _activeTool is EditorTool.Box or EditorTool.BoxErase;
+
+    private void CancelShapeDrag()
     {
-        if (_toolDragAnchor is not null && ImGui.IsMouseClicked(ImGuiMouseButton.Right))
+        if (_toolDragAnchor is not null) _strokePlaneActive = false;
+        _toolDragAnchor = _toolDragCurrent = null;
+        _toolDragTargetId = null;
+        _brushPreview = null;
+    }
+
+    private static VoxelCoord64 BoxEnd(VoxelCoord64 cell, VoxelCoord64 normal, int depth, bool erase)
+    {
+        int layers = (depth - 1) * (erase ? -1 : 1);
+        return cell + new VoxelCoord64(normal.X * layers, normal.Y * layers, normal.Z * layers);
+    }
+
+    private static bool WithinDragBudget(VoxelCoord64 a, VoxelCoord64 b, bool line)
+    {
+        var x = Math.Abs((double)a.X - b.X) + 1;
+        var y = Math.Abs((double)a.Y - b.Y) + 1;
+        var z = Math.Abs((double)a.Z - b.Z) + 1;
+        return (line ? Math.Max(x, Math.Max(y, z)) : x * y * z) <= ProceduralVoxelBudget;
+    }
+
+    private static string DragBudgetMessage() => UiText.Format($"范围超过 {ProceduralVoxelBudget:N0} 格，请缩小范围");
+
+    private bool HandleDragShapeToolInput(Vector2 mouse, Vector2 origin, Vector2 size, SceneCamera camera,
+        ViewportMouseAction leftAction)
+    {
+        const ImGuiMouseButton button = ImGuiMouseButton.Left;
+        if (_toolDragAnchor is not null && (ImGui.IsMouseClicked(ImGuiMouseButton.Right) ||
+            ImGui.IsKeyPressed(ImGuiKey.Escape, false) || _toolDragTargetId != _voxelEditTargetId))
         {
-            _toolDragAnchor = null;
-            _toolDragCurrent = null;
-            _toolDragTargetId = null;
-            _toolDragForceLine = false;
-            _brushPreview = null;
+            CancelShapeDrag();
             SetStatus(UiText.Get("已取消绘制"));
             return true;
         }
-        var destroy = ResolveBrushErase(_activeTool, leftAction, ImGuiMouseButton.Left, IsShiftPressed());
-        var place = !destroy && leftAction == ViewportMouseAction.Place;
-        if (!place && !destroy)
-        {
-            return false;
-        }
 
-        var button = ImGuiMouseButton.Left;
-        var ioState = ImGui.GetIO();
-        if (ioState.MouseClicked[(int)button])
+        if (ImGui.IsMouseClicked(button))
         {
-            var hit = PickShapeSurface(mouse, origin, size, camera, destroy);
-            if (destroy)
-            {
-                if (hit is null) return true;
-                _toolDragTargetId = _voxelEditTargetId ?? ResolveVoxelEditTarget(hit.Value.Coordinate);
-                _strokePlaneActive = false;
-                var eraseCell = hit.Value.Coordinate;
-                _toolDragAnchor = eraseCell;
-                _toolDragCurrent = eraseCell;
-                _toolDragErase = true;
-                _toolDragForceLine = forceLine;
-                _brushPreview = null;
-                return true;
-            }
-
-            //绘制：先锁定平面，拖动与松手都投影到同一平面，不会沿射线在不同深度跳层
-            if (!TryBeginStrokePlane(hit, mouse, origin, size, camera, out var planeCell)) return true;
-            _toolDragTargetId = _voxelEditTargetId ?? ResolveVoxelEditTarget(hit?.Coordinate);
-            _toolDragAnchor = planeCell;
-            _toolDragCurrent = planeCell;
-            _toolDragErase = false;
-            _toolDragForceLine = forceLine;
+            var erase = ResolveBrushErase(_activeTool, leftAction, button, IsShiftPressed());
+            if (PickShapeSurface(mouse, origin, size, camera, erase) is not { } hit) return true;
+            var axis = AxisIndexOf(hit.Normal);
+            if (axis < 0 || _voxelEditTargetId is null) return true;
+            _toolDragTargetId = _voxelEditTargetId;
+            _toolDragErase = erase;
+            _strokePlaneNormal = hit.Normal;
+            _toolDragAnchor = erase ? hit.Coordinate : hit.Coordinate + hit.Normal;
+            _strokePlaneCell = AxisValue(_toolDragAnchor.Value, axis);
+            _strokePlaneActive = true;
+            _toolDragCurrent = _toolDragAnchor;
             _brushPreview = null;
         }
-        else if (ImGui.IsMouseDown(button) && _toolDragAnchor is not null)
+        if (_toolDragAnchor is not { } anchor) return true;
+
+        // 用起始面而非格子中心做射线求交，斜视时首尾不会偏移半层。
+        if (TryPickCellOnPlane(_strokePlaneNormal, _strokePlaneCell, mouse, origin, size, camera,
+                out var end, _toolDragErase ? .5F : -.5F))
+            _toolDragCurrent = end;
+        var to = _toolDragCurrent ?? anchor;
+        if (ImGui.IsMouseDown(button)) return true;
+        if (ImGui.IsMouseReleased(button))
         {
-            if (!_toolDragErase)
-            {
-                if (TryPickCellOnStrokePlane(mouse, origin, size, camera, out var draggedCell))
-                    _toolDragCurrent = draggedCell;
-            }
+            if (IsBoxTool) to = BoxEnd(to, _strokePlaneNormal, _boxDepth, _toolDragErase);
+            if (!WithinDragBudget(anchor, to, !IsBoxTool)) SetStatus(DragBudgetMessage());
             else
             {
-                var hit = PickShapeSurface(mouse, origin, size, camera, true);
-                if (hit is not null) _toolDragCurrent = hit.Value.Coordinate;
+                var cells = IsBoxTool ? VoxelEditingTools.BoxCells(anchor, to, _hollowBox)
+                    : VoxelEditingTools.LineCells(anchor, to);
+                var title = IsBoxTool ? (_toolDragErase ? "框选擦除" : "框选填充")
+                    : (_toolDragErase ? "擦除直线" : "绘制直线");
+                CommitCells(UiText.Get(title), cells, CurrentBrushValue(_toolDragErase), _toolDragTargetId);
             }
         }
-        else if (ioState.MouseReleased[(int)button] && _toolDragAnchor is { } anchor)
-        {
-            var to = _toolDragCurrent ?? anchor;
-            VoxelDda.Hit? releaseHit = null;
-            if (!_toolDragErase)
-            {
-                if (TryPickCellOnStrokePlane(mouse, origin, size, camera, out var releaseCell))
-                {
-                    to = releaseCell;
-                    releaseHit = new VoxelDda.Hit(releaseCell - _strokePlaneNormal, _strokePlaneNormal, 0F,
-                        new NumVector3(releaseCell.X + 0.5F, releaseCell.Y + 0.5F, releaseCell.Z + 0.5F));
-                }
-            }
-            else
-            {
-                releaseHit = PickShapeSurface(mouse, origin, size, camera, true);
-                if (releaseHit is { } finalHit) to = finalHit.Coordinate;
-            }
-
-            var lineShape = _toolDragForceLine || _activeTool == EditorTool.Line;
-            var cells = lineShape
-                ? VoxelEditingTools.LineCells(anchor, to)
-                : VoxelEditingTools.BoxCells(anchor, to, hollow: _activeTool == EditorTool.Box && _hollowBox);
-            CommitCells(lineShape
-                ? (_toolDragErase ? UiText.Get("擦除直线") : UiText.Get("绘制直线"))
-                : (_toolDragErase ? UiText.Get("擦除长方体") : UiText.Get("绘制长方体")), cells, CurrentBrushValue(_toolDragErase),
-                _toolDragTargetId);
-            _toolDragAnchor = null;
-            _toolDragCurrent = null;
-            _toolDragTargetId = null;
-            _toolDragForceLine = false;
-            _strokePlaneActive = false;
-            // 仅第一人称：松手提交后留下蓝色放置框或红色擦除框；
-            // 普通模式继续由下一帧的悬停框接管，不改动原有外观
-            if (IsCapsLockEnabled())
-            {
-                _brushPreview = releaseHit;
-                _brushPreviewErase = _toolDragErase;
-            }
-        }
-
+        CancelShapeDrag();
         return true;
     }
 
@@ -3807,16 +3786,16 @@ internal sealed partial class ImGuiEditorWindow
     /// 洪水填充：点击起点格扩散同值连通域，命中预算上限时进入二次确认弹窗
     /// </summary>
     private bool HandleFillToolInput(Vector2 mouse, Vector2 origin, Vector2 size, SceneCamera camera,
-        ViewportMouseAction leftAction, ViewportMouseAction rightAction)
+        ViewportMouseAction leftAction)
     {
         var place = leftAction == ViewportMouseAction.Place;
-        var destroy = !place && rightAction == ViewportMouseAction.Destroy;
+        var destroy = leftAction == ViewportMouseAction.Destroy;
         if (!place && !destroy)
         {
             return false;
         }
 
-        if (!ImGui.IsMouseClicked(place ? ImGuiMouseButton.Left : ImGuiMouseButton.Right))
+        if (!ImGui.IsMouseClicked(ImGuiMouseButton.Left))
         {
             return true;
         }
@@ -4116,11 +4095,12 @@ internal sealed partial class ImGuiEditorWindow
                 _undoHeldSeconds += Math.Max(0F, io.DeltaTime);
                 var delay = _editorSettings.UndoRepeatDelayMs / 1000F;
                 _undoRepeatAccumulator += Math.Max(0F, _undoHeldSeconds - Math.Max(previous, delay));
-                var interval = _editorSettings.UndoRepeatIntervalMs / 1000F;
-                for (var count = 0; count < 8 && _undoRepeatAccumulator >= interval; count++)
+                var interval = Math.Max(1, _editorSettings.UndoRepeatIntervalMs) / 1000F;
+                // 慢帧不追赶积压的撤销次数，先显示本次回放结果再继续。
+                if (_undoRepeatAccumulator >= interval)
                 {
-                    _undoRepeatAccumulator -= interval;
-                    if (!(direction < 0 ? ApplyUndo() : ApplyRedo())) { _undoRepeatAccumulator = 0F; break; }
+                    _undoRepeatAccumulator %= interval;
+                    if (!(direction < 0 ? ApplyUndo() : ApplyRedo())) _undoRepeatAccumulator = 0F;
                 }
             }
         }
@@ -4189,6 +4169,25 @@ internal sealed partial class ImGuiEditorWindow
     private bool ApplyHistory(bool forward)
     {
         if (_historyReplaying || _historyConfirmation is not null || _projectOperation.Snapshot is not null || _screenColorSampling) return false;
+        if (_liveBrush is not null || _leftStrokeErase is not null && ImGui.IsMouseDown(ImGuiMouseButton.Left)) return false;
+        try
+        {
+            MVoxelLog.Info(forward ? "开始重做" : "开始撤销");
+            FinishPendingVoxelStroke();
+            CancelPull();
+            CancelShapeDrag();
+            return PrepareHistory(forward);
+        }
+        catch (Exception exception)
+        {
+            MVoxelLog.Error("准备撤销/重做失败", exception);
+            SetStatus(UiText.Format($"操作未完成，历史记录已保留：{exception.Message}"));
+            return false;
+        }
+    }
+
+    private bool PrepareHistory(bool forward)
+    {
         if (_sceneGizmoDragging) EndSceneGizmoDrag();
         _sceneFocusAnimation = null;
         _renderFocusAnimation = null;
@@ -4215,7 +4214,9 @@ internal sealed partial class ImGuiEditorWindow
         { SetStatus(UiText.Get("历史已变化，请重新选择操作")); return false; }
         try
         {
+            MVoxelLog.Info($"历史回放：{command.Name}，前进={forward}");
             if (!(forward ? _voxelHistory.Redo() : _voxelHistory.Undo())) return false;
+            MVoxelLog.Info($"历史回放完成：{command.Name}");
             SetStatus(UiText.Format($"已{(forward ? UiText.Get("重做") : UiText.Get("撤销"))}：{command.Name}（剩余 {(forward ? _voxelHistory.RedoCount : _voxelHistory.UndoCount)} 步）"));
             return true;
         }
@@ -4242,23 +4243,35 @@ internal sealed partial class ImGuiEditorWindow
         if (_toolDragAnchor is { } anchor)
         {
             var end = _toolDragCurrent ?? anchor;
-            if (_previewShapeAnchor != anchor || _previewShapeEnd != end ||
-                _previewShapeTool != _activeTool || _previewShapeHollow != _hollowBox ||
-                _previewShapeForceLine != _toolDragForceLine)
+            if (IsBoxTool) end = BoxEnd(end, _strokePlaneNormal, _boxDepth, _toolDragErase);
+            var valid = WithinDragBudget(anchor, end, !IsBoxTool);
+            var color = ToPackedColor(_toolDragErase || !valid
+                ? Color.FromArgb(235, 255, 112, 120) : Color.FromArgb(235, 93, 187, 255));
+            var label = ImGui.GetIO().MousePos + new Vector2(ImGui.GetFontSize());
+            if (!valid) drawList.AddText(label, color, DragBudgetMessage());
+            else if (IsBoxTool)
             {
-                _previewShapeAnchor = anchor;
-                _previewShapeEnd = end;
-                _previewShapeTool = _activeTool;
-                _previewShapeHollow = _hollowBox;
-                _previewShapeForceLine = _toolDragForceLine;
-                _previewShapeCells = _toolDragForceLine || _activeTool == EditorTool.Line
-                    ? VoxelEditingTools.LineCells(anchor, end)
-                    : VoxelEditingTools.BoxCells(anchor, end, _activeTool == EditorTool.Box && _hollowBox);
+                var x = Math.Abs(end.X - anchor.X) + 1;
+                var y = Math.Abs(end.Y - anchor.Y) + 1;
+                var z = Math.Abs(end.Z - anchor.Z) + 1;
+                var title = UiText.Get(_toolDragErase ? "框选擦除" : "框选填充");
+                drawList.AddText(label, color, $"{title}  {x} × {y} × {z}");
+                // 只绘制十二条边，大范围框选也不必每帧枚举体积内的格子。
+                var min = new Vector3(Math.Min(anchor.X,end.X), Math.Min(anchor.Y,end.Y), Math.Min(anchor.Z,end.Z));
+                var max = new Vector3(Math.Max(anchor.X,end.X), Math.Max(anchor.Y,end.Y), Math.Max(anchor.Z,end.Z)) + Vector3.One;
+                DrawBoxWireframe(drawList, origin, size, camera, min, max, color, 2F);
             }
-            var color = ToPackedColor(_toolDragErase
-                ? Color.FromArgb(210, 255, 112, 120) : Color.FromArgb(235, 93, 187, 255));
-            foreach (var cell in _previewShapeCells)
-                DrawCellWireframe(drawList, origin, size, camera, cell, 0.5F, color, 1.25F);
+            else
+            {
+                if (_previewShapeAnchor != anchor || _previewShapeEnd != end)
+                {
+                    _previewShapeAnchor = anchor;
+                    _previewShapeEnd = end;
+                    _previewShapeCells = VoxelEditingTools.LineCells(anchor, end);
+                }
+                foreach (var cell in _previewShapeCells)
+                    DrawCellWireframe(drawList, origin, size, camera, cell, .5F, color, 1.25F);
+            }
             return;
         }
 
@@ -4361,12 +4374,17 @@ internal sealed partial class ImGuiEditorWindow
         VoxelCoord64 cell, float half, uint color, float thickness)
     {
         var center = new Vector3((float)cell.X + 0.5F, (float)cell.Y + 0.5F, (float)cell.Z + 0.5F);
+        return DrawBoxWireframe(drawList, origin, size, camera, center - new Vector3(half),
+            center + new Vector3(half), color, thickness);
+    }
+
+    private static bool DrawBoxWireframe(ImDrawListPtr drawList, Vector2 origin, Vector2 size, SceneCamera camera,
+        Vector3 min, Vector3 max, uint color, float thickness)
+    {
         Span<Vector3> corners = stackalloc Vector3[]
         {
-            center + new Vector3(-half, -half, -half), center + new Vector3(half, -half, -half),
-            center + new Vector3(half, half, -half), center + new Vector3(-half, half, -half),
-            center + new Vector3(-half, -half, half), center + new Vector3(half, -half, half),
-            center + new Vector3(half, half, half), center + new Vector3(-half, half, half),
+            min, new(max.X,min.Y,min.Z), new(max.X,max.Y,min.Z), new(min.X,max.Y,min.Z),
+            new(min.X,min.Y,max.Z), new(max.X,min.Y,max.Z), max, new(min.X,max.Y,max.Z),
         };
         Span<Vector2> points = stackalloc Vector2[8];
         for (var index = 0; index < corners.Length; index++)
@@ -4701,7 +4719,7 @@ internal sealed partial class ImGuiEditorWindow
         SliderInt(UiText.Get("半径（1=单格）"), ref _brushRadius, 1, 8);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Format($"当前笔刷包围尺寸：{_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} 格；轮廓只标出中心格"));
-        if (_activeTool == EditorTool.Box)
+        if (IsBoxTool)
         {
             ImGui.Checkbox(UiText.Get("空心长方体"), ref _hollowBox);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("只绘制边界，厚度为一格"));
