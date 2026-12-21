@@ -4926,7 +4926,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     bool intersects = IntersectBox(rayOrigin, rayDirection, voxelMin, voxelMax,
                         distance, normal, !anyHit);
                     if (intersects && distance < closestDistance &&
-                        !(ignoreTranslucent && (cell.metadata.x >> 16 & 1u) != 0u))
+                        !(ignoreTranslucent && (cell.metadata.x >> 16 & (values[P_SCENE_PREVIEW] > 0.5 && values[P_SLICE_GHOST] >= 0.0 ? 128u : 1u)) != 0u))
                     {
                         closestDistance = distance;
                         hitNormal = normal;
@@ -4973,7 +4973,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                             distance, normal, !anyHit);
                         if (intersects &&
                             distance < closestDistance &&
-                            !(ignoreTranslucent && (cell.metadata.x >> 16 & 1u) != 0u))
+                            !(ignoreTranslucent && (cell.metadata.x >> 16 & (values[P_SCENE_PREVIEW] > 0.5 && values[P_SLICE_GHOST] >= 0.0 ? 128u : 1u)) != 0u))
                         {
                             closestDistance = distance;
                             hitNormal = normal;
@@ -5132,7 +5132,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         }
                         // 完全透明的格子不能占据最近命中，否则会挡住后方实体。
                         if (candidate.color.a <= 0.0) continue;
-                        if (ignoreTranslucent && (candidate.metadata.x >> 16 & 1u) != 0u) continue;
+                        if (ignoreTranslucent && (candidate.metadata.x >> 16 & (values[P_SCENE_PREVIEW] > 0.5 && values[P_SLICE_GHOST] >= 0.0 ? 128u : 1u)) != 0u) continue;
                         ivec3 extent = ivec3(max(candidate.position.w & 0xFF,1),
                             max((candidate.position.w >> 8) & 0xFF,1), max((candidate.position.w >> 16) & 0xFF,1));
                         // 编辑区域内的几何由上面的软件求交负责，加速结构里的旧结果必须跳过
@@ -5211,7 +5211,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                             all(lessThan(rayOrigin, voxelMax))) distance = 0.0;
                         if (intersects &&
                             distance < closestDistance &&
-                            !(ignoreTranslucent && (cell.metadata.x >> 16 & 1u) != 0u))
+                            !(ignoreTranslucent && (cell.metadata.x >> 16 & (values[P_SCENE_PREVIEW] > 0.5 && values[P_SLICE_GHOST] >= 0.0 ? 128u : 1u)) != 0u))
                         {
                             closestDistance = distance;
                             hitNormal = normal;
@@ -6598,6 +6598,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             // 编辑水面只作颜色参考，保留水下模型的深度、描边和选择标记。
             vec4 editSea = vec4(0.0);
+            vec4 sliceGhost = vec4(0.0);
             primarySelected = false;
             primarySurfaceHit = false;
             primarySurfaceDistance = 3.402823e+38;
@@ -6629,7 +6630,18 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 ivec3 hitExtent;
                 bool groundHit = false;
                 bool waterHit = false;
-                bool voxelHit = TraceClosest(rayOrigin, rayDirection, hitDistance, hitNormal, hitColor, hitFlags, hitSlot, hitCell, hitExtent, false, hasPendingInterface);
+                bool voxelHit;
+                bool skipShell = false;
+                // 只合成最近一层外壳，第二次查询直接穿过所有幽灵格，保留实体的深度。
+                for (;;)
+                {
+                    voxelHit = TraceClosest(rayOrigin, rayDirection, hitDistance, hitNormal, hitColor, hitFlags, hitSlot, hitCell, hitExtent, skipShell, hasPendingInterface);
+                    if (values[P_SCENE_PREVIEW] < 0.5 || values[P_SLICE_GHOST] < 0.0 ||
+                        !voxelHit || (hitFlags & 128u) == 0u || skipShell) break;
+                    vec3 shell = mix(SrgbToLinear(hitColor.rgb), vec3(0.15, 0.48, 0.83), 0.45);
+                    sliceGhost = vec4(shell * (0.65 + 0.35 * abs(dot(rayDirection, hitNormal))), values[P_SLICE_GHOST]);
+                    skipShell = true;
+                }
                 float groundDistance = (values[35] > 0.5 || (!pathMode && values[90] > 0.5 && values[115] < 0.5)) && abs(rayDirection.y) > 0.00001
                     ? (values[P_TERRAIN_HEIGHT]-rayOrigin.y) / rayDirection.y : 3.402823e+38;
                 if (groundDistance <= 0.001 || (groundDistance < seaMiss &&
@@ -6831,6 +6843,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 // 其余体素退回普通场景预览着色，避免整场景铺满网格线
                 bool outlineSelected = !waterHit && values[57] > 0.5 &&
                     (values[P_OUTLINE_MASK_ACTIVE] <= 0.5 || (hitFlags & 512u) != 0u);
+                bool sliceEdge = values[P_SCENE_PREVIEW] > 0.5 && values[P_SLICE_EDGES] > 0.5 &&
+                    !waterHit && !groundHit && (hitFlags & 64u) != 0u;
+                outlineSelected = outlineSelected || sliceEdge;
                 if (!pathMode && values[115] > 0.5 && !outlineSelected)
                 {
                     // 场景窗口的 GPU 基础显示：只做确定性的面向明暗，不进入实时特效路径。
@@ -6888,7 +6903,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     }
                     // 描边只记录权重，由显示空间的 PostProcess 做反色：
                     // 和 MC 准星一样对最终画面取反，深色方块得到浅色棱线，浅色方块得到深色棱线
-                    gSceneOutlineMask = outlineAmount;
+                    gSceneOutlineMask = sliceEdge ? 0.0 : outlineAmount;
+                    if (sliceEdge) faceColor = mix(faceColor, vec3(1.0, 0.48, 0.07), 0.14 + 0.84 * outlineAmount);
                     radiance += faceColor;
                     break;
                 }
@@ -7349,6 +7365,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 // 保留原深度，水面本身不挡住网格或水下模型。
                 primarySurfaceHit = true;
                 radiance = mix(radiance, editSea.rgb, editSea.a);
+            }
+            if (values[P_SCENE_PREVIEW] > 0.5 && sliceGhost.a > 0.0)
+            {
+                primarySurfaceHit = true;
+                radiance = mix(radiance, sliceGhost.rgb, sliceGhost.a);
             }
             return min(radiance, vec3(max(values[77], 0.001)));
         }

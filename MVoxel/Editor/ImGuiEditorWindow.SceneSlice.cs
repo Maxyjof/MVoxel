@@ -20,10 +20,11 @@ internal sealed partial class ImGuiEditorWindow
 
     private long? SlicePosition
     {
-        get => _sceneSliceAxis switch { 0 => _slicePositions.X, 1 => _slicePositions.Y, _ => _slicePositions.Z };
+        get => _sliceOblique ? _sliceOffset : _sceneSliceAxis switch { 0 => _slicePositions.X, 1 => _slicePositions.Y, _ => _slicePositions.Z };
         set
         {
-            if (_sceneSliceAxis == 0) _slicePositions.X = value;
+            if (_sliceOblique) _sliceOffset = value;
+            else if (_sceneSliceAxis == 0) _slicePositions.X = value;
             else if (_sceneSliceAxis == 1) _slicePositions.Y = value;
             else _slicePositions.Z = value;
         }
@@ -57,35 +58,171 @@ internal sealed partial class ImGuiEditorWindow
         }
     }
 
+    private bool _sliceGhost, _sliceEdges = true, _sliceHandle = true, _sliceOblique;
+    private float _sliceOpacity = .22F, _sliceYaw = 35, _slicePitch = 18;
+    private long? _sliceOffset;
+    private (SliceInterval? X, SliceInterval? Y, SliceInterval? Z) _slicePins;
+    private VoxelCoord64 _slicePivot;
+    private long _sliceLow, _sliceHigh;
+    private SliceInterval? Pinned => _sceneSliceAxis switch { 0 => _slicePins.X, 1 => _slicePins.Y, _ => _slicePins.Z };
+    private void Pin(SliceInterval? range)
+    {
+        if (_sceneSliceAxis == 0) _slicePins.X = range;
+        else if (_sceneSliceAxis == 1) _slicePins.Y = range;
+        else _slicePins.Z = range;
+    }
+
+    private Vector3 SliceNormal
+    {
+        get
+        {
+            if (!_sliceOblique) return _sceneSliceAxis switch { 0 => Vector3.UnitX, 1 => Vector3.UnitY, _ => Vector3.UnitZ };
+            float a = _sliceYaw*MathF.PI/180, b = _slicePitch*MathF.PI/180;
+            return new(MathF.Cos(a)*MathF.Cos(b), MathF.Sin(b), MathF.Sin(a)*MathF.Cos(b));
+        }
+    }
+
+    private readonly record struct CutVolume(SliceInterval? X, SliceInterval? Y, SliceInterval? Z,
+        SliceInterval? Angled, Vector3 Normal, VoxelCoord64 Pivot, VoxelCoord64 Shift = default)
+    {
+        public bool Contains(VoxelCoord64 cell)
+        {
+            var p = cell + Shift;
+            if (X is { } x && !x.Contains(p.X) || Y is { } y && !y.Contains(p.Y) ||
+                Z is { } z && !z.Contains(p.Z)) return false;
+            if (Angled is not { } plane) return true;
+            double projection = ((double)p.X-Pivot.X)*Normal.X + ((double)p.Y-Pivot.Y)*Normal.Y +
+                ((double)p.Z-Pivot.Z)*Normal.Z;
+            return projection >= plane.Low-.5 && projection < plane.High+.5;
+        }
+
+        public VoxelWorld Clip(VoxelWorld source)
+        {
+            if (Angled == null)
+            {
+                if (X is { } x && Y == null && Z == null) return Axis(0,x.ShiftBack(Shift.X));
+                if (Y is { } y && X == null && Z == null) return Axis(1,y.ShiftBack(Shift.Y));
+                if (Z is { } z && X == null && Y == null) return Axis(2,z.ShiftBack(Shift.Z));
+            }
+            // 交集为凸集。沿每个约束的法向取区块极值，仅裁切跨界区块。
+            var result = new VoxelWorld();
+            foreach (var key in source.LoadedChunks)
+            {
+                if (!source.TryGetChunk(key,out var chunk)) continue;
+                var start = new VoxelCoord64(key.X*VoxelWorld.ChunkSize,key.Y*VoxelWorld.ChunkSize,key.Z*VoxelWorld.ChunkSize);
+                const int side = VoxelWorld.ChunkSize-1;
+                var lo = start + Shift;
+                var hi = lo + new VoxelCoord64(side,side,side);
+                if (X is { } xx && (lo.X>xx.High || hi.X<xx.Low) ||
+                    Y is { } yy && (lo.Y>yy.High || hi.Y<yy.Low) ||
+                    Z is { } zz && (lo.Z>zz.High || hi.Z<zz.Low)) continue;
+                bool whole = true, any = false;
+                for (int i=0;i<8;i++)
+                {
+                    var corner = start + new VoxelCoord64((i&1)*side,((i>>1)&1)*side,((i>>2)&1)*side);
+                    bool inside = Contains(corner);
+                    whole &= inside;
+                    any |= inside;
+                }
+                if (whole) { result.AdoptChunk(key,chunk.Clone()); continue; }
+                if (!any && Angled is { } a && X == null && Y == null && Z == null)
+                {
+                    double d = ((double)lo.X-Pivot.X+side*.5)*Normal.X + ((double)lo.Y-Pivot.Y+side*.5)*Normal.Y +
+                        ((double)lo.Z-Pivot.Z+side*.5)*Normal.Z;
+                    double radius = side*.5*(Math.Abs(Normal.X)+Math.Abs(Normal.Y)+Math.Abs(Normal.Z));
+                    if (d+radius < a.Low-.5 || d-radius >= a.High+.5) continue;
+                }
+                var part = new SparseVoxelChunk();
+                foreach (var (index,value) in chunk.Snapshot)
+                {
+                    var p = SparseVoxelChunk.FromIndex(index);
+                    if (Contains(start + new VoxelCoord64(p.X,p.Y,p.Z))) part.Set(p,value);
+                }
+                if (part.OccupiedCount>0) result.AdoptChunk(key,part);
+            }
+            return result;
+
+            VoxelWorld Axis(int axis, SliceInterval range) => VoxelWorldSlice.CreateRange(source,axis,range.Low,range.High);
+        }
+    }
+
+    private CutVolume CurrentCut
+    {
+        get
+        {
+            var (x,y,z) = _slicePins;
+            if (_sliceOblique) return new(x,y,z,SliceRange,SliceNormal,_slicePivot);
+            if (_sceneSliceAxis == 0) x = SliceRange;
+            else if (_sceneSliceAxis == 1) y = SliceRange;
+            else z = SliceRange;
+            return new(x,y,z,null,default,default);
+        }
+    }
+
     private sealed class SliceCache
     {
-        private VoxelWorld? _source, _result;
-        private (int Version, int Axis, SliceInterval Range) _key;
+        private VoxelWorld? _source, _result, _display;
+        private (int Version, CutVolume Cut) _key;
+        private bool _ghost;
         private int _occupied;
-        public int? VisibleCount(VoxelWorld world, int axis, SliceInterval range) =>
-            ReferenceEquals(world, _source) && _key == (world.ContentVersion, axis, range) ? _occupied : null;
-
-        public void Clear() => _source = _result = null;
-
-        public VoxelWorld Get(VoxelWorld source, int axis, SliceInterval range)
+        public int? VisibleCount(VoxelWorld world, CutVolume cut) =>
+            ReferenceEquals(world,_source) && _key == (world.ContentVersion,cut) ? _occupied : null;
+        public void Clear() => _source = _result = _display = null;
+        public VoxelWorld Get(VoxelWorld source, CutVolume cut)
         {
-            var key = (source.ContentVersion, axis, range);
-            if (_result is not null && ReferenceEquals(_source, source) && _key == key) return _result;
-            _result = VoxelWorldSlice.CreateRange(source, axis, range.Low, range.High);
+            var key = (source.ContentVersion,cut);
+            if (_result != null && ReferenceEquals(_source,source) && _key == key) return _result;
+            _result = cut.Clip(source);
+            _display = null;
             _occupied = _result.OccupiedVoxelCount;
             _source = source;
             _key = key;
             return _result;
         }
+
+        // 只有提交到场景 GPU 的副本携带辅助标志。拾取、笔刷和导出始终使用原始值。
+        private static readonly VoxelCoord64[] Neighbors =
+            [new(-1,0,0),new(1,0,0),new(0,-1,0),new(0,1,0),new(0,0,-1),new(0,0,1)];
+        public VoxelWorld Display(VoxelWorld source, CutVolume cut, bool ghost, bool edges)
+        {
+            var visible = Get(source,cut);
+            if (!ghost && !edges) return visible;
+            if (_display != null && _ghost == ghost) return _display;
+            var output = new VoxelWorld();
+            foreach (var (point,value) in (ghost ? source : visible).EnumerateOccupied())
+            {
+                bool hidden = ghost && !cut.Contains(point);
+                bool boundary = false;
+                foreach (var delta in Neighbors)
+                {
+                    var other = point + delta;
+                    if (hidden ? !source.TryGet(other,out _) : !cut.Contains(other) && source.TryGet(other,out _))
+                    { boundary = true; break; }
+                }
+                if (hidden && !boundary) continue;
+                byte flags = (byte)((value.Flags & 63) | (hidden ? 128 : boundary ? 64 : 0));
+                output.Set(point,value with { Flags = flags });
+            }
+            _ghost = ghost;
+            return _display = output;
+        }
     }
 
     private VoxelWorld GetSceneInspectionWorld(VoxelWorld source) =>
-        _sceneSliceEnabled ? _sliceCache.Get(source, _sceneSliceAxis, SliceRange) : source;
+        _sceneSliceEnabled ? _sliceCache.Get(source,CurrentCut) : source;
+
+    private VoxelWorld SliceDisplay(VoxelWorld source) =>
+        _sceneSliceEnabled ? _sliceCache.Display(source,CurrentCut,_sliceGhost,_sliceEdges) : source;
 
     private void ResetSceneSlice()
     {
         _sceneSliceEnabled = false;
         _slicePositions = default;
+        _slicePins = default;
+        _sliceOffset = null;
+        _sliceOblique = _sliceDragging = _sliceGhost = false;
+        _sliceEdges = _sliceHandle = true;
+        _sliceYaw = 35; _slicePitch = 18; _sliceOpacity = .22F;
         _sliceMode = SliceMode.Negative;
         _sceneSliceAxis = 0;
         _sliceThickness = 5;
@@ -104,7 +241,9 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
-        var previous = (_sceneSliceAxis, SliceRange);
+        var previous = (CurrentCut, _sliceGhost, _sliceEdges);
+        static long Middle(long l, long h) => SliceClamp(l + decimal.Floor(((decimal)h-l)/2));
+        _slicePivot = new(Middle(min.X,max.X),Middle(min.Y,max.Y),Middle(min.Z,max.Z));
         ImGui.PushID("SceneSliceBar");
         var style = ImGui.GetStyle();
         float font = ImGui.GetFontSize(), gap = style.ItemInnerSpacing.X;
@@ -125,14 +264,37 @@ internal sealed partial class ImGuiEditorWindow
         for (int i = 0; i < 3; ++i)
         {
             if (i > 0) Next(axisWidth, gap);
-            if (Choice("XYZ"[i].ToString(), _sceneSliceAxis == i, axisWidth)) _sceneSliceAxis = i;
+            if (Choice("XYZ"[i].ToString(), !_sliceOblique && _sceneSliceAxis == i, axisWidth))
+            {
+                _sceneSliceAxis = i;
+                _sliceOblique = false;
+                if (Pinned is { } pin)
+                {
+                    _sliceMode = pin.Low == long.MinValue ? SliceMode.Negative : pin.High == long.MaxValue
+                        ? SliceMode.Positive : pin.Low == pin.High ? SliceMode.Layer : SliceMode.Slab;
+                    if (_sliceMode == SliceMode.Slab) _sliceThickness = (int)((decimal)pin.High-pin.Low+1);
+                }
+            }
             var a = ImGui.GetItemRectMin();
             var b = ImGui.GetItemRectMax();
             ImGui.GetWindowDrawList().AddRectFilled(new Vector2(a.X, b.Y - Math.Max(2, font * .14F)), b,
                 ToPackedColor(AxisColor(i)));
         }
 
+        float freeWidth = ImGui.CalcTextSize(UiText.Get("斜切")).X + 2*style.FramePadding.X;
+        Next(freeWidth,gap);
+        if (Choice(UiText.Get("斜切"),_sliceOblique,freeWidth)) _sliceOblique = true;
         long low = SliceComponent(min), high = SliceComponent(max);
+        if (_sliceOblique)
+        {
+            var n = SliceNormal;
+            double extent = Math.Abs(n.X)*Math.Ceiling(((double)max.X-min.X)/2) +
+                Math.Abs(n.Y)*Math.Ceiling(((double)max.Y-min.Y)/2) +
+                Math.Abs(n.Z)*Math.Ceiling(((double)max.Z-min.Z)/2);
+            high = (long)Math.Min(long.MaxValue/2,Math.Round(extent));
+            low = -high;
+        }
+        _sliceLow = low; _sliceHigh = high;
         decimal span = (decimal)high - low;
         long middle = SliceClamp(low + decimal.Floor(span / 2));
         long position = Math.Clamp(SlicePosition ?? middle, low, high);
@@ -165,7 +327,7 @@ internal sealed partial class ImGuiEditorWindow
         Next(axisWidth, gap);
         if (ImGui.Button("+1", new Vector2(axisWidth, 0)) && position < high) ++position;
 
-        if (_sliceCache.VisibleCount(world, _sceneSliceAxis, SliceRange) is { } count)
+        if (_sliceCache.VisibleCount(world, CurrentCut) is { } count)
         {
             string summary = UiText.Get("可见体素") + $"  {count:N0}";
             float left = right - ImGui.CalcTextSize(summary).X;
@@ -178,8 +340,8 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
 
-        string title = UiText.Get("切面位置");
-        float pixels = BeginInspectorField(title, UiText.Get("世界坐标，横拖标签调整，按住 Shift 微调。"), true, font * 5);
+        string title = UiText.Get(_sliceOblique ? "中心偏移" : "切面位置");
+        float pixels = BeginInspectorField(title, UiText.Get(_sliceOblique ? "相对场景中心，沿切面法线移动。" : "世界坐标，横拖标签调整，按住 Shift 微调。"), true, font * 5);
         if (pixels != 0) position = SliceClamp((decimal)position + LabelSteps(pixels, .25F), low, high);
         float field = Math.Max(font * 5, ImGui.CalcTextSize(position.ToString()).X + style.FramePadding.X * 2);
         string bounds = $"{low} … {high}";
@@ -207,7 +369,7 @@ internal sealed partial class ImGuiEditorWindow
             float w = b.X - radius - 2 - x;
             Vector2 Point(long value) => new(x + w * (float)(((decimal)Math.Clamp(value, low, high) - low) / span), y);
             var draw = ImGui.GetWindowDrawList();
-            var tint = ToPackedColor(AxisColor(_sceneSliceAxis));
+            var tint = SliceTint;
             draw.AddLine(Point(low), Point(high), ImGui.GetColorU32(ImGuiCol.TextDisabled, .55F), font * .14F);
             draw.AddLine(Point(range.Low), Point(range.High), tint, font * .24F);
             draw.AddCircleFilled(Point(position), radius, tint);
@@ -221,7 +383,50 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.SameLine(0, font);
             ImGui.TextDisabled(bounds);
         }
+        if (!_sliceOblique && Pinned != null) Pin(SliceRange);
+        bool Toggle(string name, bool active, bool first = false)
+        {
+            string label = UiText.Get(name);
+            float width = ImGui.CalcTextSize(label).X + style.FramePadding.X*2 + font*.4F;
+            if (!first) Next(width,gap);
+            return Choice(label,active,width);
+        }
+        if (Toggle("三维手柄",_sliceHandle,true)) _sliceHandle = !_sliceHandle;
+        if (Toggle("切面描边",_sliceEdges)) _sliceEdges = !_sliceEdges;
+        if (Toggle("幽灵显示",_sliceGhost)) _sliceGhost = !_sliceGhost;
+        if (!_sliceOblique && Toggle("固定当前轴",Pinned != null)) Pin(Pinned == null ? SliceRange : null);
+        for (int i=0;i<3;i++)
+        {
+            var pin = i==0 ? _slicePins.X : i==1 ? _slicePins.Y : _slicePins.Z;
+            if (pin == null) continue;
+            string label = "XYZ"[i] + " ×";
+            float width = ImGui.CalcTextSize(label).X + style.FramePadding.X*2;
+            Next(width,gap);
+            if (Choice(label,true,width))
+            {
+                if (i==0) _slicePins.X=null;
+                else if (i==1) _slicePins.Y=null;
+                else _slicePins.Z=null;
+            }
+        }
+        if (Toggle("重置切面",false))
+        {
+            ResetSceneSlice();
+            _sceneSliceEnabled = true;
+            SlicePosition = Middle(min.X,max.X);
+        }
+        if (_sliceGhost)
+        {
+            int percent = (int)MathF.Round(_sliceOpacity * 100);
+            if (InspectorSliderIntField(UiText.Get("幽灵不透明度"), UiText.Get("幽灵不透明度，0 至 100%。"), ref percent, 0, 100, "%d %"))
+                _sliceOpacity = percent * .01F;
+        }
+        if (_sliceOblique)
+        {
+            InspectorSliderFloatField(UiText.Get("水平旋转"),null,ref _sliceYaw,-180,180,"%.1f°");
+            InspectorSliderFloatField(UiText.Get("俯仰角度"),null,ref _slicePitch,-90,90,"%.1f°");
+        }
         ImGui.PopID();
-        if (previous != (_sceneSliceAxis, SliceRange)) DiscardPendingSceneSettle();
+        if (previous != (CurrentCut,_sliceGhost,_sliceEdges)) DiscardPendingSceneSettle();
     }
 }

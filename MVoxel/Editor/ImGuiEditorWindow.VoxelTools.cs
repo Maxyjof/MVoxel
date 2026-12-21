@@ -2279,13 +2279,13 @@ internal sealed partial class ImGuiEditorWindow
             if (dragInstance)
             {
                 var dragObjectWorld = _sceneSliceEnabled
-                    ? _sliceDragCache.Get(_dragInstanceObjectWorld!, _sceneSliceAxis,
-                        SliceRange.ShiftBack(SliceComponent(_sceneGizmoGridDragCells)))
+                    ? _sliceDragCache.Display(_dragInstanceObjectWorld!, CurrentCut with { Shift = _sceneGizmoGridDragCells },
+                        _sliceGhost, _sliceEdges)
                     : _dragInstanceObjectWorld!;
-                pipeline.SyncWorldDragPreview(GetSceneInspectionWorld(_dragInstanceStaticWorld!), dragObjectWorld,
+                pipeline.SyncWorldDragPreview(SliceDisplay(_dragInstanceStaticWorld!), dragObjectWorld,
                     _sceneGizmoGridDragCells, 0, settings.SceneLod,
                     new System.Numerics.Vector3(camera.Position.X, camera.Position.Y, camera.Position.Z),
-                    greedyMerge: false, includeInterior: IncludeInteriorVoxels,
+                    greedyMerge: false, includeInterior: IncludeInteriorVoxels || (_sceneSliceEnabled && _sliceGhost),
                     //旋转预览的档内残差交给实例变换，逐帧只更新 TLAS，不重建体素几何
                     rotation: _sceneGizmoGridDragRotation, pivot: _sceneGizmoGridDragPivot,
                     //选中对象时已在空闲帧把静态世界工作集建好；内部体素变体参数不同，不能复用
@@ -2344,11 +2344,11 @@ internal sealed partial class ImGuiEditorWindow
                         _initialSceneWorksetTask = null;
                         _initialSceneWorksetWorld = null;
                     }
-                    pipeline.SyncWorld(sceneWorld is not null ? GetSceneInspectionWorld(sceneWorld) : _emptyScenePreviewWorld,
+                    pipeline.SyncWorld(sceneWorld is not null ? SliceDisplay(sceneWorld) : _emptyScenePreviewWorld,
                         0, settings.SceneLod,
                         new System.Numerics.Vector3(camera.Position.X, camera.Position.Y, camera.Position.Z),
                         greedyMerge: false,
-                        includeInterior: IncludeInteriorVoxels,
+                        includeInterior: IncludeInteriorVoxels || (_sceneSliceEnabled && _sliceGhost),
                         chunkFilter: sceneChunkFilter,
                         visibilitySignature: sceneVisibilitySignature,
                         modelLod: sceneModelLod, prebuilt: initialPrepared?.Workset, prepared: initialPrepared);
@@ -2384,6 +2384,8 @@ internal sealed partial class ImGuiEditorWindow
                 pathMode: false, outlines: ShowVoxelSurfaceGrid, scenePreview: true,
                 showGrid: _showGrid, gridStep: 1F, sourcePipeline: pipeline) with
             {
+                SliceGhostOpacity = _sceneSliceEnabled && _sliceGhost ? _sliceOpacity : -1F,
+                SliceCutEdges = _sceneSliceEnabled && _sliceEdges,
                 EditWaterOpacity = IsVoxelEditingMode ? _editWaterPercent / 100F : 1F
             };
             var submitsBefore = pipeline.SubmitCount;
@@ -3476,7 +3478,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             foreach (var point in VoxelBrush.CellsAround(center, stroke.Shape, stroke.Radius))
             {
-                if (_sceneSliceEnabled && !SliceRange.Contains(SliceComponent(point))) continue;
+                if (_sceneSliceEnabled && !CurrentCut.Contains(point)) continue;
                 if (!stroke.Cells.Add(point)) continue;
                 if (stroke.Cells.Count > ProceduralVoxelBudget)
                 {
@@ -3668,8 +3670,8 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_sceneSliceEnabled)
         {
-            var range = SliceRange;
-            cells = cells.Where(point => range.Contains(SliceComponent(point))).ToArray();
+            var range = CurrentCut;
+            cells = cells.Where(point => range.Contains(point)).ToArray();
         }
         if (cells.Count == 0) return;
         if (_project is null)
@@ -3854,7 +3856,7 @@ internal sealed partial class ImGuiEditorWindow
             return true;
         }
         var fillWorld = _sceneSliceEnabled
-            ? VoxelWorldSlice.CreateRange(targetWorld, _sceneSliceAxis, SliceRange.Low, SliceRange.High)
+            ? CurrentCut.Clip(targetWorld)
             : targetWorld;
         var cells = VoxelEditingTools.FloodFillCells(fillWorld, hit.Value.Coordinate, MaximumFloodCells, out var truncated);
         var value = CurrentBrushValue(destroy);
@@ -4362,7 +4364,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_sceneSliceEnabled)
         {
             hash.Add(_sceneSliceAxis);
-            hash.Add(SliceRange);
+            hash.Add(CurrentCut);
         }
         foreach (var item in _sceneDocument.Objects)
         {
@@ -4400,7 +4402,7 @@ internal sealed partial class ImGuiEditorWindow
                     writer.Set(coordinate + shift, RemapRuntimeMaterial(item.Id, value));
             }
             _selectedSubtreeWorld = _sceneSliceEnabled
-                ? VoxelWorldSlice.CreateRange(combined, _sceneSliceAxis, SliceRange.Low, SliceRange.High)
+                ? CurrentCut.Clip(combined)
                 : combined;
             _selectedSubtreeSignature = signature;
         }

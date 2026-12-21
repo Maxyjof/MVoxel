@@ -1761,7 +1761,8 @@ internal sealed partial class ImGuiEditorWindow
         _sceneSettleWorld = null;
         _sceneSettleDiagLogged = false;
         if (_scenePipeline is null) { _sceneSettlePending = false; _sceneSettleDisplay = false; return; }
-        var world = GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true));
+        var world = SliceDisplay(GetRenderWorld(uint.MaxValue, sceneVisibility: true));
+        bool includeGhost = _sceneSliceEnabled && _sliceGhost;
         var lod = CurrentSceneRenderSettings.CreateScenePreview().SceneLod;
         _sceneSettleWorld = world;
         _sceneSettlePending = true;
@@ -1770,7 +1771,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             try
             {
-                return (VoxelGpuWorkset.Build(world, 0, lod, null, false, false, null, null, out _), string.Empty);
+                return (VoxelGpuWorkset.Build(world, 0, lod, null, false, includeGhost, null, null, out _), string.Empty);
             }
             catch (Exception exception)
             {

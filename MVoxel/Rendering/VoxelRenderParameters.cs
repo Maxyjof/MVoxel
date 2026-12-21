@@ -259,6 +259,7 @@ public sealed class VoxelRenderParameters
     public const int TerrainTint = 333;
     public const int OceanSwell = 336, OceanLength = 337, OceanCurl = 338, OceanReturn = 339;
     public const int RainFilm = 340, SnowCover = 341;
+    public const int SliceGhostOpacity = 342, SliceCutEdges = 343;
     public const int SlotCount = 344;
 
     /// <summary>
@@ -271,6 +272,7 @@ public sealed class VoxelRenderParameters
         {
             ("P_OCEAN_SWELL", OceanSwell), ("P_OCEAN_LENGTH", OceanLength),
             ("P_OCEAN_CURL", OceanCurl), ("P_OCEAN_RETURN", OceanReturn),
+            ("P_SLICE_GHOST", SliceGhostOpacity), ("P_SLICE_EDGES", SliceCutEdges),
             ("P_RAIN_FILM", RainFilm), ("P_SNOW_COVER", SnowCover),
             ("P_SKY_ART_ENABLED", SkyArtEnabled),
             ("P_SKY_ART_ZENITH", SkyArtZenith),
@@ -765,6 +767,8 @@ public sealed class VoxelRenderParameters
         parameters[SceneShading] = settings.SceneShading ? 1F : 0F;
         parameters[ScenePreview] = frame.ScenePreview ? 1F : 0F;
         parameters[WaterEnabled] = settings.ShowWater ? 1F : 0F;
+        parameters[SliceGhostOpacity] = frame.ScenePreview ? frame.SliceGhostOpacity : -1F;
+        parameters[SliceCutEdges] = frame.ScenePreview && frame.SliceCutEdges ? 1F : 0F;
         parameters[EditWaterOpacity] = frame.ScenePreview ? frame.EditWaterOpacity : 1F;
         parameters[WaterHeight] = settings.WaterHeight;
         void PackArea(int slot, EnvironmentArea area)
@@ -902,6 +906,8 @@ public sealed class VoxelRenderParameters
         bool ShowGrid = false,
         bool ScenePreview = false)
     {
+        public float SliceGhostOpacity { get; init; } = -1F;
+        public bool SliceCutEdges { get; init; }
         public float EditWaterOpacity { get; init; } = 1F;
         public float WaterTime { get; init; }
         public float WaterDuration { get; init; }

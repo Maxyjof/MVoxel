@@ -2375,7 +2375,10 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             ImGui.IsMouseHoveringRect(_gizmoPanelMinimum, _gizmoPanelMaximum)) floatingToolsHovered = true;
         _colorSampleSceneOrigin = origin;
         _colorSampleSceneSize = size;
-        var gizmoInput = !_screenColorSampling && HandleSceneGizmoInput(origin, size, camera, gizmoHovered || floatingToolsHovered);
+        var sliceInput = HandleSliceInput(origin, size, camera,
+            viewportHovered && !gizmoHovered && !floatingToolsHovered && !_screenColorSampling);
+        floatingToolsHovered |= sliceInput;
+        var gizmoInput = sliceInput || !_screenColorSampling && HandleSceneGizmoInput(origin, size, camera, gizmoHovered || floatingToolsHovered);
         MVoxelLog.SetRuntimeContext(
             UiText.Format($"场景视图，视口={size.X:0}x{size.Y:0}，相机位置=({camera.Position.X:0.000},{camera.Position.Y:0.000},{camera.Position.Z:0.000})，") +
             UiText.Format($"距离={_sceneCameraDistance:0.000}，体素={_world.OccupiedVoxelCount}"));
@@ -2531,6 +2534,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         // ImGui 绘制列表没有场景深度，轴线在体素图像之后提交并按体素射线裁剪遮挡段
         DrawSceneWorldAxes(drawList, origin, size, camera);
         DrawSceneGizmos(drawList, origin, size, camera);
+        DrawSliceHandle(drawList, origin, size, camera);
 
         // 工具列在场景辅助线之后提交，避免轴线穿过图标。
         DrawSceneFloatingTools(drawList, origin, size);

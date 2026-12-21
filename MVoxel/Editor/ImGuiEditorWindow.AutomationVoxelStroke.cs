@@ -211,8 +211,8 @@ internal sealed partial class ImGuiEditorWindow
 
             if (_sceneSliceEnabled)
             {
-                var range = SliceRange;
-                cells.RemoveWhere(cell => !range.Contains(SliceComponent(cell)));
+                var range = CurrentCut;
+                cells.RemoveWhere(cell => !range.Contains(cell));
             }
 
             if (commit && cells.Count > 0)
