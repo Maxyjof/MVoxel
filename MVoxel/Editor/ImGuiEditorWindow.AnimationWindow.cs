@@ -37,6 +37,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!_showAnimationWindow) return;
         var font = ImGui.GetFontSize();
         ImGui.SetNextWindowSize(Vector2.Min(new Vector2(font * 43, font * 33), ImGui.GetIO().DisplaySize * .9F), ImGuiCond.FirstUseEver);
+        if (_applyPreset && _layoutPreset == LayoutPreset.Animation) ImGui.SetNextWindowFocus();
         var visible = BeginToolWindow(UiText.Get("动画##AnimationWindow"), PanelWindowFlags, () =>
         {
             _showAnimationWindow = false;

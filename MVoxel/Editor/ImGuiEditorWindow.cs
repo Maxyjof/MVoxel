@@ -623,7 +623,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         EndSceneMouseCapture();
         if (!UiDiagnostics.Enabled && _imguiLayoutPath is not null)
         {
-            ImGui.SaveIniSettingsToDisk(_imguiLayoutPath);
+            try { AtomicFile.WriteText(_imguiLayoutPath, CaptureLayout()); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { MVoxelLog.Error("保存工作区失败", ex); }
         }
 
         SaveEditorSettings();
@@ -1307,6 +1309,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (hasCurrentPanelLayout)
         {
             ImGui.LoadIniSettingsFromMemory(MigrateLayoutWindowNames(savedLayout));
+            RestoreLayoutPanels(savedLayout, startup: true);
             if (!hasCurrentLayoutVersion) AtomicFile.WriteText(layoutVersionPath, layoutVersion);
         }
         else
@@ -1327,7 +1330,11 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             }
 
             ImGui.LoadIniSettingsFromMemory(fallbackLayout);
-            _requestedInspectorTab = 0;
+            if (_layoutPreset != LayoutPreset.Custom)
+            {
+                _applyPreset = true;
+                FocusLayout(_layoutPreset);
+            }
             AtomicFile.WriteText(layoutVersionPath, layoutVersion);
         }
 
@@ -1520,6 +1527,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             BlockingOperationDialog.Draw(snapshot, CancelProjectOperation);
         }
         MeasureSince(mark, ref _analysisLive.DialogsMs);
+        SelectWorkspaceTabs();
         _applyPreset = false;
         SyncComponentEditingState();
         SyncToolModeWithSelection();
@@ -1890,40 +1898,12 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         ImGui.End();
     }
 
-    private const string DefaultDockLayout = """
-[Docking][Data]
-DockSpace ID=0x6A3C3001 Pos=0,24 Size=1440,840 Split=Y Selected=0x6A3C3002
-  DockNode ID=0x6A3C3002 Parent=0x6A3C3001 SizeRef=1440,615 Split=X Selected=0x6A3C3003
-    DockNode ID=0x6A3C3003 Parent=0x6A3C3002 SizeRef=300,615
-    DockNode ID=0x6A3C3004 Parent=0x6A3C3002 SizeRef=1140,615 Split=X Selected=0x6A3C3005
-      DockNode ID=0x6A3C3005 Parent=0x6A3C3004 SizeRef=780,615 Selected=0xD7AC1002
-      DockNode ID=0x6A3C3006 Parent=0x6A3C3004 SizeRef=360,615
-  DockNode ID=0x6A3C3007 Parent=0x6A3C3001 SizeRef=1440,225 Selected=0xD7AC1004
-[Window][层级##层级面板]
-DockId=0x6A3C3003,0
-[Window][场景##场景窗口]
-DockId=0x6A3C3005,0
-[Window][渲染##渲染窗口]
-DockId=0x6A3C3005,1
-[Window][检查器##检查器窗口]
-DockId=0x6A3C3006,0
-[Window][调色盘##建模工具窗口]
-DockId=0x6A3C3006,1
-[Window][渲染配置##渲染配置窗口]
-DockId=0x6A3C3006,2
-[Window][项目资产##资源浏览器]
-DockId=0x6A3C3007,0
-""";
-
     private void DrawHierarchy()
     {
         var display = ImGui.GetIO().DisplaySize;
         var layout = GetLayoutMetrics(display);
+        if (!_showHierarchy) return;
         SetPanelDefaults(new Vector2(0F, WorkspaceTop + 1F), new Vector2(layout.LeftWidth, layout.MainHeight));
-        if (!_showHierarchy)
-        {
-            return;
-        }
 
         if (!ImGui.Begin(UiText.Get("层级##层级面板"), PanelWindowFlags))
         {
@@ -6559,15 +6539,8 @@ DockId=0x6A3C3007,0
 
     private LayoutMetrics GetLayoutMetrics(Vector2 display)
     {
-        var metrics = _layoutPreset switch
-        {
-            LayoutPreset.Modeling => new LayoutMetrics(310F, 360F, 250F),
-            LayoutPreset.Rendering => new LayoutMetrics(250F, 400F, 300F),
-            LayoutPreset.Assets => new LayoutMetrics(270F, 320F, 380F),
-            LayoutPreset.Generator => new LayoutMetrics(250F, 440F, 260F),
-            LayoutPreset.Analysis => new LayoutMetrics(260F, 400F, 310F),
-            _ => new LayoutMetrics(300F, 360F, 280F),
-        };
+        var workspace = WorkspaceFor(_layoutPreset);
+        var metrics = new LayoutMetrics(workspace.Left, workspace.Right, workspace.Bottom);
         var availableWidth = Math.Max(1F, display.X - metrics.LeftWidth - metrics.RightWidth);
         var availableHeight = Math.Max(1F, display.Y - WorkspaceTop - 1F - StatusHeight - metrics.AssetsHeight);
         return metrics with { CenterWidth = availableWidth, MainHeight = availableHeight };
@@ -6595,15 +6568,17 @@ DockId=0x6A3C3007,0
 
     private void ApplyPresetPanels(LayoutPreset preset, bool openDiagnostics = true)
     {
-        _showModelingTools = true;
-        _showPaletteWindow = true;
-        _showInspector = true;
-        _showRenderConfig = preset == LayoutPreset.Rendering;
-        _showHierarchy = true;
-        _showSceneWindow = true;
-        _showRenderWindow = true;
-        _showProjectAssets = true;
+        var focus = preset == LayoutPreset.Focus;
+        _showModelingTools = _showPaletteWindow = preset is LayoutPreset.Default or LayoutPreset.Painting
+            or LayoutPreset.Modeling or LayoutPreset.Assets or LayoutPreset.Generator;
+        _showInspector = !focus;
+        _showRenderConfig = preset is LayoutPreset.Rendering or LayoutPreset.Lighting;
+        _showHierarchy = !focus;
+        _showSceneWindow = _showRenderWindow = true;
+        _showProjectAssets = !focus && preset is not (LayoutPreset.Painting or LayoutPreset.Lighting);
         _showGeneratorPanel = preset == LayoutPreset.Generator;
+        _showEnvironmentWindow = _showProbeVolumeWindow = preset == LayoutPreset.Lighting;
+        SetWorkspaceAnimation(preset == LayoutPreset.Animation, preset == LayoutPreset.Timeline);
         if (!openDiagnostics) return;
         _showVoxelMeasurements = preset == LayoutPreset.Analysis;
         _showPerformanceAnalyzer = preset == LayoutPreset.Analysis;
@@ -7732,6 +7707,11 @@ DockId=0x6A3C3007,0
         Assets,
         Generator,
         Analysis,
+        Painting,
+        Lighting,
+        Timeline,
+        Animation,
+        Focus,
         Custom,
     }
 }

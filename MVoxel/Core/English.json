@@ -1,4 +1,9 @@
 {
+  "动画布局": "Animation Layout",
+  "时间轴布局": "Timeline Layout",
+  "配色布局": "Painting Layout",
+  "布光布局": "Lighting Layout",
+  "专注布局": "Focus Layout",
   "无法保存文件撤销副本，当前编辑已保留，撤销历史已重置": "File history could not be saved. Edits were kept and undo history was reset.",
   "打开时间轴": "Open timeline",
   "%d 格": "%d cells",

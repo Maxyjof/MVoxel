@@ -45,6 +45,9 @@ internal sealed partial class ImGuiEditorWindow
         new("ui.inspect", "UI", "Inspect visible controls", "Capture one ImGui frame. Filter visible items by label or window. Coordinates are client pixels.",
             [Param("query", "string", false, "Label substring"), Param("window", "string", false, "Window substring"),
              Param("offset", "integer", false, "First item"), Param("limit", "integer", false, "Page size, 1–1000")]),
+        new("ui.layout", "UI", "Workspace layouts", "List or apply a built-in preset or a saved layout. Inspect again after the next frame.",
+            [Param("preset", "string", false, "Built-in preset ID"), Param("custom", "string", false, "Saved layout name"),
+             Param("saveAs", "string", false, "Save the current workspace under a new name")]),
         new("ui.panels", "UI", "List panels", "Panel identifiers for ui.setPanel", []),
         new("editor.history", UiText.Get("编辑动作"), UiText.Get("撤销历史"), UiText.Get("读取编辑器撤销和重做步数、栈顶操作、笔划与确认状态"), []),
         new("editor.undo", UiText.Get("编辑动作"), UiText.Get("撤销"), UiText.Get("撤销一次编辑器操作"), []),
@@ -565,6 +568,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             "editor.undo" or "editor.redo" or "editor.history" => HandleHistoryCommand(commandId),
             "voxel.brush" => ControlLiveBrush(payload),
+            "ui.layout" => ControlWorkspace(payload),
             "ui.panels" => new { panels = PanelIds.Select(x => new { id = x.Id, title = x.Title }).ToArray() },
             "ui.inspect" => InspectControls(payload),
             _ when commandId.StartsWith("ui.input", StringComparison.Ordinal) => ExecuteInputCommand(commandId, payload),

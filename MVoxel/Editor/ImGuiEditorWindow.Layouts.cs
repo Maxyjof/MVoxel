@@ -1,4 +1,5 @@
 using ImGuiNET;
+using System.Runtime.InteropServices;
 using MVoxel.Core;
 using Vector2 = System.Numerics.Vector2;
 
@@ -39,7 +40,7 @@ internal sealed partial class ImGuiEditorWindow
             if (name.Length == 0) return;
             if (name.StartsWith("@builtin:", StringComparison.Ordinal))
             {
-                if (Enum.TryParse<LayoutPreset>(name[9..], out var preset) && preset != LayoutPreset.Custom)
+                if (Enum.TryParse<LayoutPreset>(name[9..], out var preset) && Enum.IsDefined(preset) && preset != LayoutPreset.Custom)
                 {
                     _layoutPreset = preset;
                     // 启动恢复布局只恢复停靠结构，诊断窗口仍需由用户主动打开
@@ -52,7 +53,7 @@ internal sealed partial class ImGuiEditorWindow
             _activeLayoutName = name;
             _activeLayoutFile = path;
             _layoutPreset = LayoutPreset.Custom;
-            RestoreLayoutPanels(File.ReadAllText(path));
+            RestoreLayoutPanels(File.ReadAllText(path), startup: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -100,36 +101,123 @@ internal sealed partial class ImGuiEditorWindow
         _pendingDockLayoutIni = null;
         _resetDockLayoutRequested = false;
         ImGui.LoadIniSettingsFromMemory(LocalizeLayout(ini));
+        _workspaceFrames = 0;
         _applyPreset = _layoutPreset != LayoutPreset.Custom;
-        _focusModelingTools = _layoutPreset == LayoutPreset.Modeling;
-        if (_layoutPreset == LayoutPreset.Custom) return;
-        _requestedCenterTab = _layoutPreset == LayoutPreset.Rendering ? 1 : 0;
-        _requestedInspectorTab = _layoutPreset == LayoutPreset.Modeling
-            ? null
-            : _layoutPreset == LayoutPreset.Rendering ? 1 : 0;
+        if (_layoutPreset != LayoutPreset.Custom) FocusLayout(_layoutPreset);
     }
+
+    [DllImport("cimgui", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void mvSelectDockTab([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    private int _workspaceFrames;
+
+    private void SelectWorkspaceTabs()
+    {
+        if (_layoutPreset == LayoutPreset.Custom) _workspaceFrames = 0;
+        if (_workspaceFrames <= 0 || _resetDockLayoutRequested) return;
+        --_workspaceFrames;
+        var preset = _layoutPreset;
+        mvSelectDockTab(UiText.Get(preset is LayoutPreset.Lighting or LayoutPreset.Rendering
+            ? "渲染##渲染窗口" : "场景##场景窗口"));
+        if (preset == LayoutPreset.Focus) return;
+        mvSelectDockTab(UiText.Get(preset == LayoutPreset.Painting ? "调色盘##建模工具窗口" : "层级##层级面板"));
+        mvSelectDockTab(UiText.Get(preset switch
+        {
+            LayoutPreset.Modeling => "调色盘##建模工具窗口",
+            LayoutPreset.Lighting => "环境配置##EnvironmentWindow",
+            LayoutPreset.Rendering => "渲染配置##渲染配置窗口",
+            LayoutPreset.Generator => "生成器##生成器面板",
+            LayoutPreset.Analysis => "性能分析器",
+            _ => "检查器##检查器窗口"
+        }));
+        mvSelectDockTab(UiText.Get(preset switch
+        {
+            LayoutPreset.Animation => "动画##AnimationWindow",
+            LayoutPreset.Timeline => "时间轴##TimelineWindow",
+            LayoutPreset.Analysis => "体素度量",
+            _ => "项目资产##资源浏览器"
+        }));
+    }
+
+    private void FocusLayout(LayoutPreset preset)
+    {
+        // 刚打开的窗口会在下一帧加入标签栏，等新增标签完成后再确认一次。
+        _workspaceFrames = 2;
+        _requestedCenterTab = preset is LayoutPreset.Rendering or LayoutPreset.Lighting ? 1 : 0;
+        _requestedInspectorTab = preset switch
+        {
+            LayoutPreset.Rendering => 1,
+            LayoutPreset.Modeling or LayoutPreset.Lighting or LayoutPreset.Generator or LayoutPreset.Analysis => null,
+            _ => 0
+        };
+        _focusEnvironmentWindow = preset == LayoutPreset.Lighting;
+        _focusModelingTools = preset is LayoutPreset.Modeling or LayoutPreset.Painting;
+    }
+
+    // 以 1440×840 为比例基准。停靠树、浮动面板默认尺寸和两个布局入口共用这张表。
+    private sealed record Workspace(LayoutPreset Id, string Title, int Left, int Right, int Bottom);
+    private static readonly Workspace[] Workspaces =
+    [
+        new(LayoutPreset.Default, "默认布局", 300, 360, 225),
+        new(LayoutPreset.Modeling, "建模布局", 320, 360, 250),
+        new(LayoutPreset.Painting, "配色布局", 320, 340, 180),
+        new(LayoutPreset.Animation, "动画布局", 250, 340, 345),
+        new(LayoutPreset.Timeline, "时间轴布局", 235, 305, 365),
+        new(LayoutPreset.Lighting, "布光布局", 280, 420, 210),
+        new(LayoutPreset.Rendering, "渲染布局", 270, 400, 300),
+        new(LayoutPreset.Assets, "资产布局", 270, 320, 380),
+        new(LayoutPreset.Generator, "生成器布局", 250, 440, 260),
+        new(LayoutPreset.Analysis, "分析布局", 260, 400, 310),
+        new(LayoutPreset.Focus, "专注布局", 260, 320, 200)
+    ];
+
+    private static Workspace WorkspaceFor(LayoutPreset preset) =>
+        Array.Find(Workspaces, w => w.Id == preset) ?? Workspaces[0];
 
     private static string GetPresetDockLayout(LayoutPreset preset)
     {
-        var (left, right, bottom) = preset switch
-        {
-            LayoutPreset.Modeling => (320, 360, 250),
-            LayoutPreset.Rendering => (270, 400, 300),
-            LayoutPreset.Assets => (270, 320, 380),
-            LayoutPreset.Generator => (250, 440, 260),
-            LayoutPreset.Analysis => (260, 400, 310),
-            _ => (300, 360, 225),
-        };
-        var layout = DefaultDockLayout
-            .Replace("SizeRef=300,615", $"SizeRef={left},615")
-            .Replace("SizeRef=1140,615 Split=X", $"SizeRef={1440 - left},615 Split=X")
-            .Replace("SizeRef=780,615 Selected", $"SizeRef={1440 - left - right},615 Selected")
-            .Replace("SizeRef=360,615", $"SizeRef={right},615")
-            .Replace("SizeRef=1440,225", $"SizeRef=1440,{bottom}");
-        if (preset == LayoutPreset.Generator)
-            layout += "\n[Window][生成器##生成器面板]\nDockId=0x6A3C3006,3\n";
-        if (preset == LayoutPreset.Analysis)
-            layout += "\n[Window][体素度量]\nDockId=0x6A3C3007,1\n[Window][性能分析器]\nDockId=0x6A3C3006,3\n";
+        var (_, _, left, right, bottom) = WorkspaceFor(preset);
+        var top = 840 - bottom;
+        var palette = preset == LayoutPreset.Painting ? "3003,1" : "3006,1";
+        var layout = $$"""
+[Docking][Data]
+DockSpace ID=0x6A3C3001 Pos=0,24 Size=1440,840 Split=Y
+  DockNode ID=0x6A3C3002 Parent=0x6A3C3001 SizeRef=1440,{{top}} Split=X
+    DockNode ID=0x6A3C3003 Parent=0x6A3C3002 SizeRef={{left}},{{top}}
+    DockNode ID=0x6A3C3004 Parent=0x6A3C3002 SizeRef={{1440-left}},{{top}} Split=X
+      DockNode ID=0x6A3C3005 Parent=0x6A3C3004 SizeRef={{1440-left-right}},{{top}} CentralNode=1
+      DockNode ID=0x6A3C3006 Parent=0x6A3C3004 SizeRef={{right}},{{top}}
+  DockNode ID=0x6A3C3007 Parent=0x6A3C3001 SizeRef=1440,{{bottom}}
+[Window][层级##层级面板]
+DockId=0x6A3C3003,0
+[Window][场景##场景窗口]
+DockId=0x6A3C3005,0
+[Window][渲染##渲染窗口]
+DockId=0x6A3C3005,1
+[Window][检查器##检查器窗口]
+DockId=0x6A3C3006,0
+[Window][调色盘##建模工具窗口]
+DockId=0x6A3C{{palette}}
+[Window][渲染配置##渲染配置窗口]
+DockId=0x6A3C3006,2
+[Window][项目资产##资源浏览器]
+DockId=0x6A3C3007,0
+[Window][动画##AnimationWindow]
+DockId=0x6A3C3007,1
+[Window][时间轴##TimelineWindow]
+DockId=0x6A3C3007,2
+[Window][环境配置##EnvironmentWindow]
+DockId=0x6A3C3006,3
+[Window][探针体积##ProbeVolumeWindow]
+DockId=0x6A3C3003,2
+[Window][生成器##生成器面板]
+DockId=0x6A3C3006,4
+[Window][体素度量]
+DockId=0x6A3C3007,3
+[Window][性能分析器]
+DockId=0x6A3C3006,5
+
+""";
         return LocalizeLayout(layout);
     }
 
@@ -138,7 +226,8 @@ internal sealed partial class ImGuiEditorWindow
     {
         string[] panels = ["层级##层级面板", "场景##场景窗口", "渲染##渲染窗口", "检查器##检查器窗口",
             "调色盘##建模工具窗口", "渲染配置##渲染配置窗口", "项目资产##资源浏览器", "生成器##生成器面板",
-            "体素度量", "性能分析器"];
+            "体素度量", "性能分析器", "动画##AnimationWindow", "时间轴##TimelineWindow",
+            "环境配置##EnvironmentWindow", "探针体积##ProbeVolumeWindow"];
         foreach (var panel in panels)
         {
             var english = UiText.Translate(panel);
@@ -149,21 +238,57 @@ internal sealed partial class ImGuiEditorWindow
         return ini;
     }
 
+    private object ControlWorkspace(System.Text.Json.JsonElement args)
+    {
+        RequireAutomationArguments(args, "ui.layout", "preset", "custom", "saveAs", "commandId");
+        var keys = new[] { "preset", "custom", "saveAs" }.Where(key => args.TryGetProperty(key, out _)).ToArray();
+        if (keys.Length > 1) throw new ArgumentException("Choose one of preset, custom, saveAs");
+        if (keys.Length == 1)
+        {
+            EnsureCellCommitReady();
+            if (_resetDockLayoutRequested || _timelineCloseConfirmation || (keys[0] == "saveAs" && _workspaceFrames > 0)) throw new InvalidOperationException("Layout change pending");
+            var value = ReadString(args, keys[0]);
+            if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException(keys[0]);
+            if (keys[0] == "preset")
+            {
+                var workspace = Array.Find(Workspaces, w => w.Id.ToString().Equals(value, StringComparison.OrdinalIgnoreCase));
+                SelectLayout(workspace?.Id ?? throw new ArgumentException("Unknown layout preset"));
+            }
+            else if (keys[0] == "custom")
+            {
+                var layout = GetCustomLayouts().FirstOrDefault(x => x.Name.Equals(value, StringComparison.OrdinalIgnoreCase));
+                if (layout.Path is null) throw new ArgumentException("Unknown custom layout");
+                ApplyCustomLayout(layout.Path, layout.Name);
+                if (!_resetDockLayoutRequested) throw new InvalidOperationException(_statusText);
+            }
+            else
+            {
+                if (value.Length > 64 || value != SanitizeLayoutName(value) || value.Contains("##"))
+                    throw new ArgumentException("Invalid layout name");
+                var path = LayoutFileName(value);
+                if (File.Exists(path)) throw new IOException("Layout already exists");
+                SaveCurrentLayoutTo(path, value);
+                if (_activeLayoutFile != path) throw new IOException(_statusText);
+            }
+        }
+        return new
+        {
+            active = _layoutPreset.ToString(), custom = _activeLayoutFile is null ? null : _activeLayoutName,
+            pending = _resetDockLayoutRequested || _workspaceFrames > 0,
+            presets = Workspaces.Select(w => new { id = w.Id.ToString(), title = UiText.Get(w.Title) }).ToArray(),
+            saved = GetCustomLayouts().Select(x => x.Name).ToArray(),
+            panels = new { hierarchy = _showHierarchy, inspector = _showInspector, palette = _showModelingTools,
+                assets = _showProjectAssets, animation = _showAnimationWindow, timeline = _showTimelineWindow,
+                environment = _showEnvironmentWindow, probes = _showProbeVolumeWindow, renderConfig = _showRenderConfig }
+        };
+    }
+
     private void DrawLayoutMenu()
     {
         if (!ImGui.BeginMenu(UiText.Get("布局"))) return;
-        if (ImGui.MenuItem(UiText.Get("默认布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Default))
-            SelectLayout(LayoutPreset.Default);
-        if (ImGui.MenuItem(UiText.Get("建模布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Modeling))
-            SelectLayout(LayoutPreset.Modeling);
-        if (ImGui.MenuItem(UiText.Get("渲染布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Rendering))
-            SelectLayout(LayoutPreset.Rendering);
-        if (ImGui.MenuItem(UiText.Get("资产布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Assets))
-            SelectLayout(LayoutPreset.Assets);
-        if (ImGui.MenuItem(UiText.Get("生成器布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Generator))
-            SelectLayout(LayoutPreset.Generator);
-        if (ImGui.MenuItem(UiText.Get("分析布局"), null, _activeLayoutFile is null && _layoutPreset == LayoutPreset.Analysis))
-            SelectLayout(LayoutPreset.Analysis);
+        foreach (var workspace in Workspaces)
+            if (ImGui.MenuItem(UiText.Get(workspace.Title), null, _layoutPreset == workspace.Id))
+                SelectLayout(workspace.Id);
 
         var layouts = GetCustomLayouts();
         if (layouts.Count > 0)
@@ -311,23 +436,44 @@ internal sealed partial class ImGuiEditorWindow
     {
         var panels = string.Concat(_showHierarchy ? "1" : "0", _showModelingTools ? "1" : "0",
             _showInspector ? "1" : "0", _showProjectAssets ? "1" : "0", _showGeneratorPanel ? "1" : "0",
-            _showRenderConfig ? "1" : "0");
+            _showRenderConfig ? "1" : "0", _showSceneWindow ? "1" : "0", _showRenderWindow ? "1" : "0",
+            _showAnimationWindow ? "1" : "0", _showTimelineWindow ? "1" : "0", _showEnvironmentWindow ? "1" : "0",
+            _showProbeVolumeWindow ? "1" : "0", _showVoxelMeasurements ? "1" : "0", _showPerformanceAnalyzer ? "1" : "0");
         return $";MVoxelPanels={panels}\n" + ImGui.SaveIniSettingsToMemory();
     }
 
-    private void RestoreLayoutPanels(string contents)
+    private void RestoreLayoutPanels(string contents, bool startup = false)
     {
         const string marker = ";MVoxelPanels=";
         var line = contents.Split('\n').FirstOrDefault(value => value.StartsWith(marker, StringComparison.Ordinal));
         if (line is null) return;
         var panels = line[marker.Length..].Trim();
-        if (panels.Length is not (5 or 6) || panels.Any(value => value is not ('0' or '1'))) return;
+        if (panels.Length is not (5 or 6 or 14) || panels.Any(value => value is not ('0' or '1'))) return;
         _showHierarchy = panels[0] == '1';
         _showModelingTools = panels[1] == '1';
         _showInspector = panels[2] == '1';
         _showProjectAssets = panels[3] == '1';
         _showGeneratorPanel = panels[4] == '1';
-        _showRenderConfig = panels.Length == 6 && panels[5] == '1';
+        _showPaletteWindow = _showModelingTools;
+        _showRenderConfig = panels.Length >= 6 && panels[5] == '1';
+        if (panels.Length < 14) return;
+        _showSceneWindow = panels[6] == '1';
+        _showRenderWindow = panels[7] == '1';
+        if (!_showSceneWindow && !_showRenderWindow) _showSceneWindow = true;
+        SetWorkspaceAnimation(panels[8] == '1', panels[9] == '1');
+        _showEnvironmentWindow = panels[10] == '1';
+        _showProbeVolumeWindow = panels[11] == '1';
+        _showVoxelMeasurements = !startup && panels[12] == '1';
+        _showPerformanceAnalyzer = !startup && panels[13] == '1';
+    }
+
+    private void SetWorkspaceAnimation(bool animation, bool timeline)
+    {
+        if (_showAnimationWindow && !animation) StopAnimationPreview();
+        _showAnimationWindow = animation;
+        // 切换布局不会丢弃尚未保存的时间轴或遮住确认框。
+        _showTimelineWindow = timeline || _timelineCloseConfirmation || (_showTimelineWindow && TimelineIsDirty);
+        if (!_showTimelineWindow) _timelineWeatherPlaying = false;
     }
 
     // ImGui 保存时会用多个空格对齐 DockSpace 与 ID。

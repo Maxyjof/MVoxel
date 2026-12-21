@@ -583,17 +583,9 @@ internal sealed partial class ImGuiEditorWindow
             if (BeginSettingsSubTab(UiText.Get("面板"), "editor.layout.panels"))
             {
                 ImGui.TextDisabled(UiText.Get("选择一个适合当前任务的工作区，之后仍可手动拖拽面板调整。"));
-                foreach (var (name, preset) in new[]
+                foreach (var workspace in Workspaces)
                 {
-                    (UiText.Get("默认布局"), LayoutPreset.Default),
-                    (UiText.Get("建模布局"), LayoutPreset.Modeling),
-                    (UiText.Get("渲染布局"), LayoutPreset.Rendering),
-                    (UiText.Get("资产布局"), LayoutPreset.Assets),
-                    (UiText.Get("生成器布局"), LayoutPreset.Generator),
-                    (UiText.Get("分析布局"), LayoutPreset.Analysis),
-                })
-                {
-                    if (ImGui.Button(name, new Vector2(-1F, 0F))) SelectLayout(preset);
+                    if (ImGui.Button(UiText.Get(workspace.Title), new Vector2(-1F, 0F))) SelectLayout(workspace.Id);
                 }
                 ImGui.EndTabItem();
             }

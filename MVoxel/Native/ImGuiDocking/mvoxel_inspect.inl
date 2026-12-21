@@ -1,3 +1,14 @@
+// Docked windows in separate tab bars cannot all own keyboard focus.
+// Schedule each choice after the host has submitted its tabs.
+extern "C" __declspec(dllexport) void mvSelectDockTab(const char* name)
+{
+    ImGuiWindow* window = ImGui::FindWindowByName(name);
+    if (!window || !window->Active || !window->DockNode) return;
+    ImGuiDockNode* node = window->DockNode;
+    node->SelectedTabId = window->TabId;
+    if (node->TabBar) node->TabBar->NextSelectedTabId = window->TabId;
+}
+
 // One requested frame only. All access is on the editor UI thread.
 namespace MVInspect
 {

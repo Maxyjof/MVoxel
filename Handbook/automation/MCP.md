@@ -65,3 +65,14 @@
 ```
 
 clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编辑场景取样。targetId 指向子对象，默认根对象。Position 的网格坐标为整数，Quaternion 按 xyzw 排列，Rotation 用弧度，VoxelData 用 capture。插值支持 Step、Linear、Smooth、Bezier。clip.track 按轨道移帧、复制、删除、调曲线和改绑。clip.update 调整帧率、长度、循环和录制。clip.seek 和 clip.sample 支持小数帧或秒。用 clip.play、pause、stop 控制预览，clip.state 读取播放头和轨道。
+
+## 布局和画笔
+
+调用 `ui.layout` 查看 active、presets、saved 和 panels。用 `{"preset":"Animation"}` 切到动画布局，`{"saveAs":"我的动画工作区"}` 新建自定义布局，`{"custom":"我的动画工作区"}` 恢复。切换会在下一帧生效，等待 pending 为 false 后再操作控件或保存。面板切换后重新执行 ui.inspect。
+
+### 用 MCP 查看笔划和历史
+
+1. 在模型组件进入绘制模式，选择画笔。也可以用 `editor.exec` 调用 `model.tool`，参数为模型的 `id` 或 `name` 及 `tool: "Draw"`。
+2. 调用 `editor.history` 查看当前模型格数、场景视口宽高、撤销与重做步数、下一步名称及预览状态。
+3. 调用 `voxel.brush`，依次发送 `{"phase":"begin","points":[[100,120]]}` 和 `{"phase":"move","points":[[130,125],[160,140]]}`。确认预览后发送 `{"phase":"commit"}`，或用 `{"phase":"cancel"}` 放弃。每次最多 4096 个点，单笔最多 60 万格。实时笔划和 `voxel.stroke` 默认以场景视口左上角为原点，沿用旧窗口坐标时传 `windowSpace: true`。
+4. `editor.undo` 和 `editor.redo` 每次只执行一步。若返回 `confirmation: true`，先用 `editor.pendingDialog` 读取警告。新编辑会清空重做分支。

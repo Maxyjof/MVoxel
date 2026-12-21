@@ -135,6 +135,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (!_showTimelineWindow) return;
         ImGui.SetNextWindowSize(Vector2.Min(new Vector2(49, 30) * ImGui.GetFontSize(), ImGui.GetIO().DisplaySize * .9F), ImGuiCond.FirstUseEver);
+        if (_applyPreset && _layoutPreset == LayoutPreset.Timeline) ImGui.SetNextWindowFocus();
         if (_timelineCloseConfirmation)
         {
             //确认框在时间轴窗口内，关窗或退出时把它显式抬到前面，避免提示被其他面板挡住

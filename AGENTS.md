@@ -10,6 +10,11 @@
 
 - 编译 MVoxel 前，如目标 Release 程序正在运行，按项目所有者要求强制退出该程序，再编译更新可启动的 Release 输出，不改用临时输出目录。
 - 每次更新最新版都运行仓库根目录的 `打包绿色版.bat` 或 `tools/package-portable.ps1`，同步交付 `构建/最新版/MVoxel.exe` 和 `构建/绿色版/MVoxel-vX.X.X-win-x64.zip`，保留最近三个版本。
-- 每次更新完成修复后，提升版本号，构建打包并用交付版本复查本次问题。先清理本次产生且确认不再需要的临时文件，再执行 git diff --check 并将本次修改提交到 Git。没有改动时不创建空提交。
-- 每次软件更新均同步发布到 [MVoxel 的 itch.io 主页](https://maxyjof.itch.io/mvoxel)。用 Kimi WebBridge 上传新版 Windows x64 绿色包，确认公开可下载后直接删除线上旧版绿色包。本地保留最近三版。发布一篇附新版 ZIP 的英文开发日志，以 Maxy 的第一人称自然开场，只讲实际更新、已修复的行为和用法。不要写未解决的问题、未能复现的过程或请读者协助排查。实测范围和不确定性记入内部记录，向项目所有者如实汇报。
-- 核对公开主页、日志正文与附件，将链接和包摘要补入 Showcase/itch/README.md，清理发布临时文件并提交发布记录，最后检查工作区。详见本机 C:\Users\Maxy\.kimi-webbridge\文件上传与itch发布.md。
+- 按[版本与发布](Handbook/releases/版本与发布.md)执行完整流程。补丁、功能、整代升级分别递增第三、第二、第一段，低位清零。同一批按最高级别推进一次，文档和重复打包不升版本。
+- 每版用交付包的 MCP 复查，清理本次临时文件，执行 git diff --check，中文提交。用 Kimi WebBridge 上传 itch.io，核对新版可下载后删除线上旧包。发布只讲改动与用法的英文日志，核对附件，在[发布记录](Handbook/releases/发布记录.md)补链接、摘要及实测范围，再提交并核对工作区。无改动不建空提交。本机操作见 C:\Users\Maxy\.kimi-webbridge\文件上传与itch发布.md。
+
+## 文档放置
+
+- 根 README 保留快速开始、当前版本和按任务组织的链接。面向编辑器用户的帮助维护在 MVoxel/Editor/Guide/Docs 及 en 镜像，保持程序加载路径稳定。
+- 公开专题手册放在 Handbook 下。创作流程放 creation，MCP 放 automation，开发与研究按 editor、rendering 归入 engineering，版本规则和发布记录放 releases。优先补充已有主题，独立工作流再拆页，移动后更新入口和引用。
+- 素材说明、第三方许可和组件构建说明随所属目录保留。根目录 Docs 为被忽略的作者私有笔记，不纳入公开文档。
