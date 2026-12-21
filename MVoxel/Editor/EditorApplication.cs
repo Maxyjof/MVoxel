@@ -18,7 +18,9 @@ public static class EditorApplication
             if (message == "Win32: Failed to create interface")
                 Core.MVoxelLog.Info(message);
             else
-                throw new OpenTK.Windowing.GraphicsLibraryFramework.GLFWException(message, code);
+                // 不能让托管异常跨越 GLFW 的原生回调边界，否则可能直接终止进程。
+                // 初始化与设备创建仍由调用方检查返回值并报告失败。
+                Core.MVoxelLog.Warn($"GLFW {code}: {message}");
         });
         using (var editor = ImGuiEditorWindow.Create(args))
         {

@@ -314,18 +314,18 @@ public sealed class VoxelStrokeCommand : IEditorCommand
     /// <summary>
     /// 执行（或重做）描边
     /// </summary>
-    public void Execute()
+    public void Execute() => Apply(true);
+
+    // 完整场景恢复会重设组件并合成世界，普通笔划只需要回写原始格子。
+    internal void Apply(bool forward, bool notify = true)
     {
-        foreach (var (coordinate, _, after) in _edits) _world.Set(coordinate, after);
-        _onApplied?.Invoke(true);
+        foreach (var (coordinate, before, after) in _edits)
+            _world.Set(coordinate, forward ? after : before);
+        if (notify) _onApplied?.Invoke(forward);
     }
 
     /// <summary>
     /// 撤销描边，逐格恢复到执行前的值
     /// </summary>
-    public void Undo()
-    {
-        foreach (var (coordinate, before, _) in _edits) _world.Set(coordinate, before);
-        _onApplied?.Invoke(false);
-    }
+    public void Undo() => Apply(false);
 }

@@ -544,7 +544,7 @@ internal static class Program
             {
                 protocolVersion = "2025-06-18",
                 capabilities = new { tools = new { listChanged = false } },
-                serverInfo = new { name = "mvoxel-cli", version = "0.1.0" },
+                serverInfo = new { name = "mvoxel-cli", version = typeof(Program).Assembly.GetName().Version?.ToString(3) },
             },
             "ping" => new { },
             "tools/list" => new { tools = ToolDefinitions },
@@ -573,6 +573,7 @@ internal static class Program
             "project.enablePlugin" => SetPlugin(arguments, true),
             "project.disablePlugin" => SetPlugin(arguments, false),
             "plugin.install" => InstallPlugin(arguments),
+            "editor.undo" or "editor.redo" or "editor.history" or "voxel.brush" => CallEditor(name, arguments),
             "editor.status" => CallEditor("editor.status", arguments),
             "scene.validate" => CallEditor("scene.validate", arguments),
             "editor.saveProject" => CallEditor("editor.saveProject", arguments),
@@ -833,6 +834,27 @@ internal static class Program
         new { name = "editor.captureWindow", description = UiText.Get("从 Vulkan 帧捕获编辑器画面（不含系统标题栏），不受窗口遮挡影响；使用 editor.captureStatus 查询"), inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
         new { name = "editor.captureView", description = UiText.Get("保存渲染PNG；默认路径追踪，pathTracing=false 使用实时渲染，captureStatus返回采样元数据，已有文件不会覆盖"), inputSchema = new { type = "object", properties = new { path = new { type = "string" }, cameraName = new { type = "string", description = UiText.Get("可选的场景相机名称，名称必须唯一") }, width = new { type = "integer", minimum = 16, maximum = 8192 }, height = new { type = "integer", minimum = 16, maximum = 8192 }, samples = new { type = "integer", minimum = 1, maximum = 16384, description = UiText.Get("路径追踪累积样本数，默认128") }, pathTracing = new { type = "boolean", description = UiText.Get("是否使用路径追踪，默认 true") }, sunShadowMethod = new { type = "string", @enum = new[] { "Progressive", "Reconstructed", "ShadowMap" } }, rain = new { type = "number", minimum = 0, maximum = 1 }, snow = new { type = "number", minimum = 0, maximum = 1 }, heatHaze = new { type = "number", minimum = 0, maximum = 1 }, storm = new { type = "number", minimum = 0, maximum = 1 }, lightning = new { type = "number", minimum = 0, maximum = 4 }, weatherSeed = new { type = "integer", minimum = 0, maximum = 65535 }, weatherViewDistance = new { type = "number", minimum = 1, maximum = 256 }, weatherTime = new { type = "number", minimum = 0, maximum = 1000000, description = UiText.Get("固定天气时刻（秒）；省略时使用当前时间轴帧") }, timelinePath = new { type = "string", description = UiText.Get("相对 Assets 的 .mvtimeline.json；给出后按时间轴采样对象轨道") }, timelineFrame = new { type = "integer", minimum = 0, maximum = 10000000, description = UiText.Get("按该帧应用对象与天气轨道；指定了 timelinePath 时省略为 0") }, waterFiltering = new { type = "number", minimum = 0, maximum = 2 }, hardwareAcceleration = new { type = "boolean" }, timeoutSeconds = new { type = "integer", minimum = 1, maximum = 600 }, directSampling = new { type = "boolean" }, lightTree = new { type = "boolean" }, denoise = new { type = "boolean" }, position = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 }, target = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 } }, required = new[] { "path" } } },
         new { name = "editor.selectObject", description = UiText.Get("选中场景对象，供界面验证使用"), inputSchema = new { type = "object", properties = new { id = new { type = "string", description = UiText.Get("对象标识，优先使用") }, name = new { type = "string", description = UiText.Get("对象名称，id 缺省时按名称精确匹配") } } } },
+        new
+        {
+            name = "voxel.brush",
+            description = UiText.Get("在当前绘制模型上开始、延长、提交或取消实时笔划"),
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    phase = new { type = "string", @enum = new[] { "begin", "move", "commit", "cancel" } },
+                    points = new { type = "array", maxItems = 4096,
+                        items = new { type = "array", items = new { type = "number" }, minItems = 2, maxItems = 2 },
+                        description = UiText.Get("屏幕坐标点列，相对场景视口左上角") },
+                    windowSpace = new { type = "boolean", description = UiText.Get("使用窗口坐标，默认使用场景视口内坐标") },
+                },
+                required = new[] { "phase" },
+            },
+        },
+        new { name = "editor.history", description = UiText.Get("读取编辑器撤销和重做步数、栈顶操作、笔划与确认状态"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.undo", description = UiText.Get("撤销一次编辑器操作"), inputSchema = new { type = "object", properties = new { } } },
+        new { name = "editor.redo", description = UiText.Get("重做一次编辑器操作"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.selection", description = UiText.Get("读取当前选中对象的摘要与缩放倍数"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.commands", description = UiText.Get("列出编辑器里全部可由 MCP 调用的命令：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目与性能。先用它发现能力，再用 editor.exec 调用"), inputSchema = new { type = "object", properties = new { category = new { type = "string", description = UiText.Get("可选分类过滤：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目、性能") } } } },
         new { name = "editor.exec", description = UiText.Get("执行一条编辑器命令，等同在界面里做同样的操作（新建/改名/删除对象、改变换、改相机、改材质、改渲染设置、缩放模型、编排时间轴、导出视频、开关面板、读写曲线渲染器与树生成器、创建与管理资产、保存资产编辑空间）"), inputSchema = new { type = "object", properties = new { commandId = new { type = "string", description = UiText.Get("命令编号，见 editor.commands") }, arguments = new { type = "object", description = UiText.Get("命令参数对象") } }, required = new[] { "commandId" } } },

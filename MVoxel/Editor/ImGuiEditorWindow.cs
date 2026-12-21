@@ -839,8 +839,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             "editor.exitEditor" => QueueExitEditor(Unwrap(request)),
             "editor.selectObject" => QueueSelectObject(request),
             "editor.selection" => DescribeSelection(),
-            "editor.undo" => RunOnUi(() => new { changed = ApplyUndo() }),
-            "editor.redo" => RunOnUi(() => new { changed = ApplyRedo() }),
+            "voxel.brush" => ControlLiveBrush(Unwrap(request)),
+            "editor.undo" or "editor.redo" or "editor.history" => HandleHistoryCommand(method),
             "editor.commands" => ListEditorCommands(request),
             "editor.exec" => ExecuteEditorCommand(request),
             "editor.invokeAutomation" => InvokeAutomation(request),
@@ -1437,13 +1437,13 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var welcomeIsOpen = _welcomeWindow?.IsOpen == true;
         var operation = _projectOperation.Snapshot;
         var inputBlocked = welcomeIsOpen || operation is not null || _historyConfirmation is not null;
-        FinishPendingVoxelStroke();
-        if (!inputBlocked && !_screenColorSampling && _liveBrush is null) HandleVoxelShortcuts();
-        inputBlocked |= _historyConfirmation is not null;
         BeginEditorHistory();
         using var fileHistoryScope = _historyFiles.Activate();
-        // 在本帧绘制场景前提交，鼠标在视口外松开也要收笔。
+        // 释放与 Ctrl+Z 可能同帧到达。先收笔，避免撤销落在前一笔或被吞掉。
+        FinishPendingVoxelStroke();
         FinishLiveBrushIfNeeded(inputBlocked);
+        if (!inputBlocked && !_screenColorSampling && _liveBrush is null) HandleVoxelShortcuts();
+        inputBlocked |= _historyConfirmation is not null;
         if (inputBlocked) ImGui.BeginDisabled();
         var mark = PerformanceMark();
         var sectionWatch = System.Diagnostics.Stopwatch.StartNew();
@@ -2466,7 +2466,7 @@ DockId=0x6A3C3007,0
         var floatingClipTop = Math.Min(origin.Y,
             SceneGizmoRowTop(origin, Math.Max(28F, ImGui.GetFrameHeight() * 1.25F)).Y);
         drawList.PushClipRect(new Vector2(origin.X, floatingClipTop), origin + size, true);
-        if (_liveBrush is not null && viewportHovered && !gizmoHovered && !floatingToolsHovered)
+        if (_liveBrush is { Remote: false } && viewportHovered && !gizmoHovered && !floatingToolsHovered)
             ContinueLiveBrush(ImGui.GetIO().MousePos, origin, size, camera);
         DrawSceneFloatingTools(drawList, origin, size);
         // 工具模式不再挡住场景输入：否则切到移动/旋转/缩放后点别的对象选不中

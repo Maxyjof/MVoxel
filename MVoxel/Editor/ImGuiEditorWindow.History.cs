@@ -26,6 +26,33 @@ internal sealed partial class ImGuiEditorWindow
     private HistoryEnvironment _historyEnvironment = new([], 0, 0);
     private FileEditHistory _historyFiles => _fileEditHistory ??= new FileEditHistory(AcceptsHistoryFile);
 
+    private object HandleHistoryCommand(string method) => RunOnUi(() =>
+    {
+        var changed = method switch
+        {
+            "editor.undo" => ApplyUndo(),
+            "editor.redo" => ApplyRedo(),
+            _ => false,
+        };
+        return new
+        {
+            changed,
+            undoCount = _voxelHistory.UndoCount,
+            redoCount = _voxelHistory.RedoCount,
+            undoName = _voxelHistory.PeekUndo()?.Name,
+            redoName = _voxelHistory.PeekRedo()?.Name,
+            pendingCommands = _historyCommands.Count,
+            confirmation = _historyConfirmation is not null,
+            strokeActive = _liveBrush is not null || _leftStrokeErase is not null || _pulling || _toolDragAnchor is not null,
+            remoteBrush = _liveBrush?.Remote == true,
+            previewCells = _liveBrush?.Cells.Count ?? 0,
+            viewport = new { width = _lastVoxelViewportSize.X, height = _lastVoxelViewportSize.Y },
+            targetId = _voxelEditTargetId?.ToString(),
+            voxelCount = _voxelEditTargetId is { } id && _objectVoxels.TryGetWorld(id, out var world)
+                ? world.OccupiedVoxelCount : (long?)null,
+        };
+    });
+
     private void DrawHistoryConfirmationDialog()
     {
         var title = UiText.Get("确认撤销或重做##HistoryWarning");
@@ -118,6 +145,13 @@ internal sealed partial class ImGuiEditorWindow
 
     private void ResetEditorHistory()
     {
+        if (_liveBrush is { } stroke) EndLiveBrush(stroke, cancel: true);
+        CancelShapeDrag();
+        CancelPull();
+        ClearPendingStroke();
+        _simulatedStrokeHold = false;
+        _historyRepeatDirection = 0;
+        _undoHeldSeconds = _undoRepeatAccumulator = 0F;
         _historyConfirmation = null;
         _historyConfirmationResolved = false;
         _openHistoryConfirmation = false;
@@ -360,9 +394,16 @@ internal sealed partial class ImGuiEditorWindow
                 foreach (var command in forward ? commands : commands.Reverse())
                 {
                     // 笔划先写格子再通知合成世界，回调异常时也必须逆转已写入的格子。
-                    if (direct) completed.Add(command);
-                    if (forward) command.Execute(); else command.Undo();
-                    if (!direct) completed.Add(command);
+                    if (command is VoxelStrokeCommand { IncrementalTarget: not null } stroke)
+                    {
+                        completed.Add(stroke);
+                        stroke.Apply(forward, notify: direct);
+                    }
+                    else
+                    {
+                        if (forward) command.Execute(); else command.Undo();
+                        completed.Add(command);
+                    }
                 }
                 // 缩放烘焙等操作可能同时修改了组件，核对序列化结果后再决定是否跳过全量恢复。
                 if (direct && SceneSerializer.ToJson(editor._sceneDocument!) == target.SceneJson)
@@ -385,8 +426,14 @@ internal sealed partial class ImGuiEditorWindow
             catch
             {
                 verifiedSceneJson = null;
+                // 发生异常时不再次触发失败的合成回调，数据回滚后只重建一次。
                 foreach (var command in completed.AsEnumerable().Reverse())
-                    if (forward) command.Undo(); else command.Execute();
+                {
+                    if (command is VoxelStrokeCommand { IncrementalTarget: not null } stroke)
+                        stroke.Apply(!forward, notify: false);
+                    else if (forward) command.Undo();
+                    else command.Execute();
+                }
                 if (filesApplied) { if (forward) files!.Undo(); else files!.Execute(); }
                 if (sceneChanged) editor.RestoreHistoryScene(forward ? before : after);
                 editor.RestoreHistoryUi(forward ? before : after, sceneChanged, assetsChanged);

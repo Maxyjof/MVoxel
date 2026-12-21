@@ -117,6 +117,12 @@ internal sealed partial class ImGuiEditorWindow
         _leftStrokeErase = null;
         if (_strokeTargetId is null && _strokePendingCells.Count == 0) return;
         FlushVoxelStroke();
+        ClearPendingStroke();
+    }
+
+    private void ClearPendingStroke()
+    {
+        _leftStrokeErase = null;
         _strokeAppliedCells.Clear();
         _strokePendingCells.Clear();
         _strokeLastCell = null;
@@ -3115,31 +3121,10 @@ internal sealed partial class ImGuiEditorWindow
     {
         // 左键按下开始一笔、抬起结束一笔：笔划内的落点去重、直线补齐与分批提交
         // 都依赖这组状态，结束时把剩余格子一次性写完
-        if (button == ImGuiMouseButton.Left)
+        if (button == ImGuiMouseButton.Left && ImGui.IsMouseClicked(button))
         {
-            if (ImGui.IsMouseClicked(button))
-            {
-                _strokeAppliedCells.Clear();
-                _strokePendingCells.Clear();
-                _strokeLastCell = null;
-                _strokeTargetId = null;
-                _strokeErase = false;
-                _strokeLastFlushTicks = 0;
-                _strokePlaneActive = false;
-                ResetStrokeEditRegion();
-            }
-            else if (!ImGui.IsMouseDown(button))
-            {
-                FlushVoxelStroke();
-                _strokeAppliedCells.Clear();
-                _strokePendingCells.Clear();
-                _strokeLastCell = null;
-                _strokeTargetId = null;
-                _strokeErase = false;
-                _strokeLastFlushTicks = 0;
-                _strokePlaneActive = false;
-                ResetStrokeEditRegion();
-            }
+            ClearPendingStroke();
+            _strokePlaneActive = false;
         }
 
         if (action is ViewportMouseAction.None or ViewportMouseAction.Orbit ||
@@ -3414,6 +3399,7 @@ internal sealed partial class ImGuiEditorWindow
     // 笔迹与模型分开，避免拖动中反复重建合成世界、加速结构和撤销快照。
     private sealed class LiveBrush(StableId target, VoxelValue value, VoxelBrushShape shape, int radius, VoxelWorld scene)
     {
+        public bool Remote { get; init; }
         public readonly StableId Target = target;
         public readonly VoxelValue Value = value;
         public readonly VoxelBrushShape Shape = shape;
@@ -3445,12 +3431,21 @@ internal sealed partial class ImGuiEditorWindow
     private void AddLiveBrushPoint(LiveBrush stroke, VoxelCoord64 cell, SceneCamera camera, Vector2 origin, Vector2 size)
     {
         if (stroke.Last == cell) return;
+        if (stroke.Last is { } start && !WithinDragBudget(start, cell, line: true))
+        {
+            EndLiveBrush(stroke, cancel: true);
+            SetStatus(DragBudgetMessage());
+            return;
+        }
         _brushPreview = new VoxelDda.Hit(cell - _strokePlaneNormal, _strokePlaneNormal, 0F,
             new NumVector3(cell.X + 0.5F, cell.Y + 0.5F, cell.Z + 0.5F));
         _brushPreviewErase = false;
         if (stroke.Last is { } previous)
             foreach (var step in VoxelEditingTools.LineCells(previous, cell))
+            {
                 if (step != previous && step != cell) Stamp(step);
+                if (_liveBrush != stroke) return;
+            }
         Stamp(cell);
         stroke.Last = cell;
 
@@ -3459,6 +3454,12 @@ internal sealed partial class ImGuiEditorWindow
             foreach (var point in VoxelBrush.CellsAround(center, stroke.Shape, stroke.Radius))
             {
                 if (!stroke.Cells.Add(point)) continue;
+                if (stroke.Cells.Count > ProceduralVoxelBudget)
+                {
+                    EndLiveBrush(stroke, cancel: true);
+                    SetStatus(DragBudgetMessage());
+                    return;
+                }
                 var layer = _sceneSliceAxis switch { 0 => point.X, 1 => point.Y, _ => point.Z };
                 if (_sceneSliceEnabled && (_sceneSliceKeepGreater ? layer < _sceneSliceCoordinate : layer > _sceneSliceCoordinate))
                     continue;
@@ -3496,12 +3497,23 @@ internal sealed partial class ImGuiEditorWindow
         if (_liveBrush is not { } stroke) return;
         var cancel = blocked || _voxelEditTargetId != stroke.Target || _project is null ||
                      ImGui.IsMouseClicked(ImGuiMouseButton.Right) || ImGui.IsKeyPressed(ImGuiKey.Escape);
+        if (stroke.Remote)
+        {
+            if (cancel || ImGui.IsMouseClicked(ImGuiMouseButton.Left)) EndLiveBrush(stroke, cancel: true);
+            return;
+        }
         if (!cancel && ImGui.IsMouseDown(ImGuiMouseButton.Left) && IsFocused) return;
         // 鼠标快速移动并松开时，最后一个坐标可能只出现在释放帧。
         var mouse = ImGui.GetIO().MousePos;
         if (!cancel && IsFocused && ImGui.IsMouseReleased(ImGuiMouseButton.Left) &&
             ImGui.IsMouseHoveringRect(_lastVoxelViewportOrigin, _lastVoxelViewportOrigin + _lastVoxelViewportSize, false))
             ContinueLiveBrush(mouse, _lastVoxelViewportOrigin, _lastVoxelViewportSize, GetSceneCamera());
+        EndLiveBrush(stroke, cancel);
+    }
+
+    private void EndLiveBrush(LiveBrush stroke, bool cancel)
+    {
+        if (stroke != _liveBrush) return;
         _liveBrush = null;
         _strokePlaneActive = false;
         _brushPreview = null;
@@ -4169,11 +4181,14 @@ internal sealed partial class ImGuiEditorWindow
     private bool ApplyHistory(bool forward)
     {
         if (_historyReplaying || _historyConfirmation is not null || _projectOperation.Snapshot is not null || _screenColorSampling) return false;
-        if (_liveBrush is not null || _leftStrokeErase is not null && ImGui.IsMouseDown(ImGuiMouseButton.Left)) return false;
+        if (_liveBrush is not null || _pulling || _toolDragAnchor is not null ||
+            (_leftStrokeErase is not null && ImGui.IsMouseDown(ImGuiMouseButton.Left))) return false;
         try
         {
             MVoxelLog.Info(forward ? "开始重做" : "开始撤销");
             FinishPendingVoxelStroke();
+            _simulatedStrokeHold = false;
+            ResetStrokeEditRegion();
             CancelPull();
             CancelShapeDrag();
             return PrepareHistory(forward);

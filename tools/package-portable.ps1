@@ -48,6 +48,14 @@ try {
         -p:NuGetAudit=false -p:NoWarn=NU1900 `
         -p:DebugType=None -p:DebugSymbols=false --output $package
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
+    # MCP 客户端与编辑器共用自包含运行时，单独发布后只合并 CLI 的入口文件。
+    $cliPublish = Join-Path $stage 'cli'
+    & dotnet publish (Join-Path $repo 'MVoxel.Cli\MVoxel.Cli.csproj') -c Release -r win-x64 --self-contained true `
+        -p:NuGetAudit=false -p:DebugType=None -p:DebugSymbols=false --output $cliPublish
+    if ($LASTEXITCODE -ne 0) { throw "MCP publish failed with exit code $LASTEXITCODE." }
+    foreach ($extension in @('exe', 'dll', 'runtimeconfig.json', 'deps.json')) {
+        Copy-Item -LiteralPath (Join-Path $cliPublish "MVoxel.Cli.$extension") -Destination $package -ErrorAction Stop
+    }
     $exe = Join-Path $package 'MVoxel.exe'
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ne $version) {
         throw "发布程序的产品版本与 $version 不一致。"

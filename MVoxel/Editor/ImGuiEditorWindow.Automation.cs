@@ -39,6 +39,13 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>全部可调用命令的登记表，editor.commands 原样返回</summary>
     private static readonly EditorCommandEntry[] CommandTable =
     [
+        new("editor.history", UiText.Get("编辑动作"), UiText.Get("撤销历史"), UiText.Get("读取编辑器撤销和重做步数、栈顶操作、笔划与确认状态"), []),
+        new("editor.undo", UiText.Get("编辑动作"), UiText.Get("撤销"), UiText.Get("撤销一次编辑器操作"), []),
+        new("editor.redo", UiText.Get("编辑动作"), UiText.Get("重做"), UiText.Get("重做一次编辑器操作"), []),
+        new("voxel.brush", UiText.Get("编辑动作"), UiText.Get("连续画笔"), UiText.Get("在当前绘制模型上开始、延长、提交或取消实时笔划"),
+            [Param("phase", "string", true, "begin / move / commit / cancel"),
+             Param("windowSpace", "boolean", false, UiText.Get("使用窗口坐标，默认使用场景视口内坐标")),
+             Param("points", "number[][]", false, UiText.Get("屏幕坐标点列，相对场景视口左上角"))]),
         new("scene.list", UiText.Get("场景"), UiText.Get("列出场景对象"), UiText.Get("按文档顺序列出全部对象的父子关系、可见性、图层与模型摘要"), []),
         new("scene.create", UiText.Get("场景"), UiText.Get("新建对象"), UiText.Get("在场景根或指定父级下新建对象"),
             [Param("name", "string", true, UiText.Get("对象名称")), Param("parentId", "string", false, UiText.Get("父对象标识，缺省挂到场景根")),
@@ -209,6 +216,7 @@ internal sealed partial class ImGuiEditorWindow
         new("voxel.stroke", UiText.Get("编辑动作"), UiText.Get("模拟体素笔画"),
             UiText.Get("按屏幕点列复现一次绘制，默认只计算落格不写入；返回平面法线、层值与格子明细，便于验证一笔是否锁在同一平面"),
             [Param("points", "number[][]", true, UiText.Get("屏幕坐标点列，相对场景视口左上角")),
+             Param("windowSpace", "boolean", false, UiText.Get("使用窗口坐标，默认使用场景视口内坐标")),
              Param("tool", "string", false, UiText.Get("draw、erase、recolor、line、box、boxErase、geometry 或 curve，默认 draw")),
              Param("shift", "boolean", false, UiText.Get("按住 Shift 反转操作")),
              Param("depth", "integer", false, UiText.Get("框选层数")),
@@ -540,6 +548,8 @@ internal sealed partial class ImGuiEditorWindow
             RejectLegacyMaterialSlot(payload);
         return commandId switch
         {
+            "editor.undo" or "editor.redo" or "editor.history" => HandleHistoryCommand(commandId),
+            "voxel.brush" => ControlLiveBrush(payload),
             "scene.list" => ListSceneObjects(),
             "scene.create" => CreateSceneObject(payload),
             "scene.rename" => RenameSceneObject(payload),
@@ -579,7 +589,7 @@ internal sealed partial class ImGuiEditorWindow
             "model.scale" => SetModelScale(payload),
             "model.mirrorX" => SetModelMirrorX(payload),
             "model.mirror" => SetModelMirrorAxis(payload),
-            "voxel.stroke" => SimulateVoxelStroke(payload),
+            "voxel.stroke" => ExecuteVoxelStroke(payload),
             "timeline.list" => ListTimelineAssets(),
             "timeline.get" => GetTimelineAsset(payload),
             "timeline.create" => CreateTimelineAsset(payload),

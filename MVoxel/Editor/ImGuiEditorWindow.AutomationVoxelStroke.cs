@@ -12,6 +12,76 @@ namespace MVoxel.Editor;
 /// </summary>
 internal sealed partial class ImGuiEditorWindow
 {
+    // 由编辑器主线程驱动真实画笔，跨帧保留预览。只有 commit 允许写模型。
+    private object ControlLiveBrush(JsonElement arguments) => RunOnUi(() =>
+    {
+        RequireAutomationArguments(arguments, UiText.Get("连续画笔"), "phase", "points", "windowSpace");
+        var phase = ReadString(arguments, "phase");
+        if (phase is not ("begin" or "move" or "commit" or "cancel"))
+            throw new ArgumentException("phase: begin / move / commit / cancel");
+        if (phase == "cancel")
+        {
+            if (_liveBrush is { Remote: true } pending) EndLiveBrush(pending, cancel: true);
+            return HandleHistoryCommand("editor.history");
+        }
+
+        if (_project is null || _sceneDocument is null || _voxelEditTargetId is not { } id ||
+            _activeTool != EditorTool.Draw || _historyConfirmation is not null || _projectOperation.IsRunning ||
+            _sceneGizmoDragging || _pulling || _toolDragAnchor is not null || _leftStrokeErase is not null ||
+            _liveBrush is { Remote: false } || _screenColorSampling)
+            throw new InvalidOperationException(UiText.Get("请先在模型组件中进入绘制模式"));
+        if (phase == "begin" ? _liveBrush is not null : _liveBrush?.Target != id)
+            throw new InvalidOperationException(UiText.Get("笔划状态不匹配，请先检查撤销历史"));
+        var points = ReadStrokePoints(arguments);
+        var origin = _lastVoxelViewportOrigin;
+        var size = _lastVoxelViewportSize;
+        if (points.Count == 0 && phase != "commit")
+            throw new ArgumentException(UiText.Get("points 至少需要一个 [x, y] 屏幕点"));
+        ResolveStrokeCoordinates(arguments, points, origin, size);
+        var camera = GetSceneCamera();
+        if (phase == "begin")
+        {
+            var hit = PickVoxel(points[0], origin, size, camera);
+            if (!TryBeginStrokePlane(hit, points[0], origin, size, camera, out _))
+                throw new InvalidOperationException(UiText.Get("射线无法建立绘制平面，请把点放在视口内"));
+            _simulatedStrokeHold = false;
+            _liveBrush = new LiveBrush(id, CurrentBrushValue(false), _brushShape, _brushRadius,
+                GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true))) { Remote = true };
+        }
+        var stroke = _liveBrush!;
+        try
+        {
+            foreach (var point in points)
+            {
+                ContinueLiveBrush(point, origin, size, camera);
+                if (_liveBrush is null) throw new InvalidOperationException(DragBudgetMessage());
+            }
+            if (phase == "commit")
+            {
+                BeginEditorHistory();
+                using (_historyFiles.Activate()) EndLiveBrush(stroke, cancel: false);
+                EndEditorHistory(force: true);
+            }
+            return HandleHistoryCommand("editor.history");
+        }
+        catch
+        {
+            if (_liveBrush == stroke) EndLiveBrush(stroke, cancel: true);
+            throw;
+        }
+    });
+
+    private object ExecuteVoxelStroke(JsonElement arguments) => RunOnUi(() =>
+    {
+        if (ReadBoolean(arguments, "commit") != true) return SimulateVoxelStroke(arguments);
+        BeginEditorHistory();
+        object result;
+        using (_historyFiles.Activate()) result = SimulateVoxelStroke(arguments);
+        // 即便连续请求落在同一个刷新周期，一次提交仍是独立的撤销步骤。
+        EndEditorHistory(force: true);
+        return result;
+    });
+
     /// <summary>返回的格子明细上限，避免一次响应塞进几十万格</summary>
     private const int MaximumReportedStrokeCells = 4096;
 
@@ -23,6 +93,9 @@ internal sealed partial class ImGuiEditorWindow
     private object SimulateVoxelStroke(JsonElement arguments) => RunOnUi(() =>
     {
         if (_sceneDocument is null) throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        if (_liveBrush is not null || _leftStrokeErase is not null || _historyConfirmation is not null ||
+            _projectOperation.IsRunning || _toolDragAnchor is not null || _pulling || _sceneGizmoDragging)
+            throw new InvalidOperationException(UiText.Get("笔划状态不匹配，请先检查撤销历史"));
         var points = ReadStrokePoints(arguments);
         if (points.Count == 0) throw new ArgumentException(UiText.Get("points 至少需要一个 [x, y] 屏幕点"));
         var toolText = (ReadString(arguments, "tool") ?? "draw").Trim().ToLowerInvariant();
@@ -39,6 +112,7 @@ internal sealed partial class ImGuiEditorWindow
         if (size.X <= 1F || size.Y <= 1F)
             throw new InvalidOperationException(UiText.Get("场景视口还没有尺寸，请先让编辑器渲染过至少一帧"));
 
+        ResolveStrokeCoordinates(arguments, points, origin, size);
         var target = _voxelEditTargetId is { } current
             ? _sceneDocument.Objects.FirstOrDefault(item => item.Id == current)
             : null;
@@ -273,18 +347,35 @@ internal sealed partial class ImGuiEditorWindow
         return resolved;
     }
 
+    private static void ResolveStrokeCoordinates(JsonElement arguments, List<Vector2> points, Vector2 origin, Vector2 size)
+    {
+        var windowSpace = ReadBoolean(arguments, "windowSpace") ?? false;
+        for (int i = 0; i < points.Count; i++)
+        {
+            if (!windowSpace) points[i] += origin;
+            var p = points[i];
+            if (!(p.X >= origin.X && p.X < origin.X + size.X && p.Y >= origin.Y && p.Y < origin.Y + size.Y))
+                throw new ArgumentException(UiText.Get("笔划超出视口或点数超过 4096"));
+        }
+    }
+
     /// <summary>读取 points 参数：二维屏幕坐标数组</summary>
     /// <param name="arguments">命令参数</param>
     /// <returns>屏幕点列</returns>
     private static List<Vector2> ReadStrokePoints(JsonElement arguments)
     {
         var points = new List<Vector2>();
-        if (!arguments.TryGetProperty("points", out var array) || array.ValueKind != JsonValueKind.Array)
-            return points;
+        if (!arguments.TryGetProperty("points", out var array)) return points;
+        if (array.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException(UiText.Get("points 至少需要一个 [x, y] 屏幕点"));
+        if (array.GetArrayLength() > MaximumReportedStrokeCells)
+            throw new ArgumentException(UiText.Get("笔划超出视口或点数超过 4096"));
         foreach (var item in array.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.Array || item.GetArrayLength() != 2) continue;
-            if (!item[0].TryGetSingle(out var x) || !item[1].TryGetSingle(out var y)) continue;
+            if (item.ValueKind != JsonValueKind.Array || item.GetArrayLength() != 2 ||
+                item[0].ValueKind != JsonValueKind.Number || item[1].ValueKind != JsonValueKind.Number ||
+                !item[0].TryGetSingle(out var x) || !item[1].TryGetSingle(out var y))
+                throw new ArgumentException(UiText.Get("points 至少需要一个 [x, y] 屏幕点"));
             points.Add(new Vector2(x, y));
         }
 
