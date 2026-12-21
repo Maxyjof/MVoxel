@@ -63,11 +63,29 @@ internal sealed class FileEditHistory(Func<string, bool> accepts)
         internal static Version Capture(string path)
         {
             if (!File.Exists(path)) return new(null, null, System.IO.Directory.Exists(path));
-            var backup = Path.Combine(Path.GetTempPath(), "MVoxel-History", Guid.NewGuid().ToString("N"));
-            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-            File.Copy(path, backup);
-            using var stream = File.OpenRead(backup);
-            return new(backup, Convert.ToHexString(SHA256.HashData(stream)), false);
+            var cache = Path.Combine(AppPaths.DataDirectory, "Cache", "History");
+            try { return CopyTo(cache); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return CopyTo(Path.Combine(Path.GetTempPath(), "MVoxel-History"));
+            }
+
+            Version CopyTo(string directory)
+            {
+                System.IO.Directory.CreateDirectory(directory);
+                var backup = Path.Combine(directory, Guid.NewGuid().ToString("N"));
+                try
+                {
+                    File.Copy(path, backup);
+                    using var stream = File.OpenRead(backup);
+                    return new(backup, Convert.ToHexString(SHA256.HashData(stream)), false);
+                }
+                catch
+                {
+                    new Version(backup, null, false).Dispose();
+                    throw;
+                }
+            }
         }
         internal bool Matches(string path)
         {

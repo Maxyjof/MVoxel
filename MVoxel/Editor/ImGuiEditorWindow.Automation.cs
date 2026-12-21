@@ -39,6 +39,13 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>全部可调用命令的登记表，editor.commands 原样返回</summary>
     private static readonly EditorCommandEntry[] CommandTable =
     [
+        .. CellCommands(),
+        .. ClipCommands(),
+        .. InputCommands(),
+        new("ui.inspect", "UI", "Inspect visible controls", "Capture one ImGui frame. Filter visible items by label or window. Coordinates are client pixels.",
+            [Param("query", "string", false, "Label substring"), Param("window", "string", false, "Window substring"),
+             Param("offset", "integer", false, "First item"), Param("limit", "integer", false, "Page size, 1–1000")]),
+        new("ui.panels", "UI", "List panels", "Panel identifiers for ui.setPanel", []),
         new("editor.history", UiText.Get("编辑动作"), UiText.Get("撤销历史"), UiText.Get("读取编辑器撤销和重做步数、栈顶操作、笔划与确认状态"), []),
         new("editor.undo", UiText.Get("编辑动作"), UiText.Get("撤销"), UiText.Get("撤销一次编辑器操作"), []),
         new("editor.redo", UiText.Get("编辑动作"), UiText.Get("重做"), UiText.Get("重做一次编辑器操作"), []),
@@ -506,14 +513,22 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     /// <param name="request">命令 JSON</param>
     /// <returns>命令登记表</returns>
-    private object ListEditorCommands(JsonElement request)
+    internal static object ListEditorCommands(JsonElement request)
     {
-        var category = ReadString(Unwrap(request), "category");
-        var entries = string.IsNullOrWhiteSpace(category)
-            ? CommandTable
-            : CommandTable.Where(item => string.Equals(item.Category, category, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var args = Unwrap(request);
+        var category = ReadString(args, "category");
+        var query = ReadString(args, "query") ?? "";
+        var prefix = ReadString(args, "prefix") ?? "";
+        var offset = Math.Max(0, ReadInteger(args, "offset") ?? 0);
+        var limit = Math.Clamp(ReadInteger(args, "limit") ?? CommandTable.Length, 1, CommandTable.Length);
+        var matches = CommandTable.Where(item =>
+            (string.IsNullOrWhiteSpace(category) || string.Equals(item.Category, category, StringComparison.OrdinalIgnoreCase))
+            && item.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && $"{item.Id} {item.Title} {item.Description}".Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var entries = matches.Skip(offset).Take(limit).ToArray();
         return new
         {
+            total = matches.Length, offset,
             count = entries.Length,
             commands = entries.Select(item => new
             {
@@ -550,6 +565,11 @@ internal sealed partial class ImGuiEditorWindow
         {
             "editor.undo" or "editor.redo" or "editor.history" => HandleHistoryCommand(commandId),
             "voxel.brush" => ControlLiveBrush(payload),
+            "ui.panels" => new { panels = PanelIds.Select(x => new { id = x.Id, title = x.Title }).ToArray() },
+            "ui.inspect" => InspectControls(payload),
+            _ when commandId.StartsWith("ui.input", StringComparison.Ordinal) => ExecuteInputCommand(commandId, payload),
+            _ when commandId.StartsWith("clip.", StringComparison.Ordinal) => ExecuteClipCommand(commandId, payload),
+            _ when commandId.StartsWith("voxel.cells.", StringComparison.Ordinal) => ExecuteCellCommand(commandId, payload),
             "scene.list" => ListSceneObjects(),
             "scene.create" => CreateSceneObject(payload),
             "scene.rename" => RenameSceneObject(payload),
@@ -730,6 +750,7 @@ internal sealed partial class ImGuiEditorWindow
                     !Enum.TryParse<EditorTool>(ReadString(payload, "tool"), true, out var tool) ||
                     !Enum.IsDefined(tool) || tool is EditorTool.Camera or EditorTool.Pick)
                     throw new InvalidOperationException(UiText.Get("请选择启用的模型和有效的绘制工具。"));
+                EnsureCellCommitReady();
                 RequestEnterVoxelDrawMode(target);
                 if (_voxelEditTargetId == target.Id) _activeTool = tool;
                 return new { active = _voxelEditTargetId == target.Id, tool = _activeTool.ToString() };

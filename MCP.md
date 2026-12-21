@@ -1,0 +1,67 @@
+# MVoxel MCP 操作指南
+
+启动 MVoxel，再把同目录的 `MVoxel.Cli.exe` 配置为 MCP stdio 程序，参数用 `--mcp`。便携模式下用 `--editor-directory "D:\MVoxel" --mcp`，目录换成当前 MVoxel.exe 所在目录。多个编辑器并行工作时使用不同便携目录，先用 `editor.status` 看进程号和项目名。改动直接作用于该编辑器，批量修改前建议使用项目副本。
+
+完整模式用 `tools/list` 获取工具及参数。客户端工具数量受限时加 `--compact`，用 `editor.commands` 查询，再通过 `editor.exec` 调用。例如查询 `{"prefix":"clip.","limit":10,"offset":0}`，再调用 `{"commandId":"clip.list","arguments":{}}`。可按 category 分类或用 query 搜索编号、标题和描述。离线 project.info 读取磁盘项目，当前编辑器的同名命令从 editor.exec 进入。
+
+## 从画面到操作
+
+1. `editor.snapshot` 直接返回含面板的 PNG，不包含桌面或系统标题栏。需要保存文件时用 editor.captureWindow 或 editor.captureView，再查 editor.captureStatus。
+2. `ui.inspect` 按需读取一帧 ImGui 控件。query 匹配标签，window 匹配窗口，offset 和 limit 控制分页。返回的 x 和 y 是裁剪后中心，bounds 为左、上、右、下。检查 disabled 和遮挡后再操作。自绘画布、纯文本和部分图标没有可读标签。窗口变化后重新定位。最多记录 4096 项。
+3. `ui.input.status` 给出窗口、视口、鼠标、按键及输入序列进度。坐标以客户区逻辑像素计，按截图定位时用窗口逻辑宽高除以帧缓冲宽高换算。space 可取 window、scene、render、viewport，后者相对当前视口。每步可以单独指定 space。
+4. 用 `ui.input` 逐帧输入。下面在场景内拖动一次，松手后等待两帧，再按 Ctrl+Z。请先选择可编辑模型和画笔，根据视口调整坐标。
+
+```json
+{"space":"scene","steps":[
+  {"type":"drag","x":120,"y":120,"toX":200,"toY":180,"frames":12},
+  {"type":"wait","frames":2},
+  {"type":"press","key":"Ctrl+Z"}
+]}
+```
+
+鼠标支持 move、down、up、click、doubleClick、drag、wheel，首次操作需要 x 和 y。button 支持 left、middle、right、x1、x2。滚轮用 dx 和 dy。反向拖动给 drag 加 `"modifiers":["Shift"]`。跨步按键用 keyDown、keyUp；press 可给 frames 控制按住时长。文本框获取焦点后用 `{"type":"text","text":"蓝色方块"}`。每次最多 1024 步、16384 帧，结束自动释放。用 `ui.input.cancel` 和 sequenceId 中止余下操作。
+
+输入只进入 MVoxel 主窗口的 ImGui。原生文件对话框和桌面不接收输入。用项目、资产命令直接指定路径。真实用户按键或鼠标按下可能中断序列。completed 表示已投递，请结合 editor.history、场景查询或截图确认操作结果。
+
+## 从空模型到空心方块
+
+把下面的参数传给 `editor.batch`。每个 commandId 取自 editor.commands。结果从 0 编号，引用保留数据类型，可以沿字段和数组下标读取，例如 `{"$ref":"0.items.1.id"}`。此例会创建模型，先预览，再按预览时的版本提交，最后统计。
+
+```json
+{"steps":[
+  {"commandId":"voxel.cells.create","arguments":{"name":"蓝色空心方块","position":[11,90,11],"commit":true}},
+  {"commandId":"voxel.cells.fill","arguments":{"id":{"$ref":"0.id"},"space":"local","min":[0,0,0],"max":[2,2,2],"hollow":true,"value":{"rgba":[12,35,106,255],"materialSlot":301},"limit":0}},
+  {"commandId":"voxel.cells.fill","arguments":{"id":{"$ref":"0.id"},"space":"local","min":[0,0,0],"max":[2,2,2],"hollow":true,"value":{"rgba":[12,35,106,255],"materialSlot":301},"expectedVersion":{"$ref":"1.version"},"commit":true,"limit":0}},
+  {"commandId":"voxel.cells.stats","arguments":{"id":{"$ref":"0.id"}}}
+]}
+```
+
+每批 1 至 256 步。开始前校验命令编号和参数对象，逐步执行，ui.input 自动等待结束。视频导出等排队任务须另查状态。默认遇错停止，continueOnError 可继续独立步骤，summaryOnly 省略成功返回值。timeoutMs 默认 60000，在步骤间和等待输入时检查。报错后看 steps 中的 index 和 error，已完成的操作会保留，不要整批盲目重试。各命令保留自己的历史，单次 fill 或 write 可整体撤销。
+
+体素操作以 id 或唯一 name 指定对象。默认 world，网格对象可选 local。min 和 max 均包含端点。read 支持 points、区域或全模型，点列默认包含空格。用 filter 组合 occupied、rgba、materialSlot、flags，用 offset、limit、nextOffset 分页。write 和 fill 默认只给差异，commit 为 true 才写入。limit 只限制明细。expectedVersion 比较当前加载模型的内容版本，重新载入项目后应重新读取。
+
+```json
+{"name":"蓝色空心方块","space":"local","cells":[
+  {"at":[0,0,0],"erase":true},
+  {"at":[1,1,1],"rgba":[255,180,60,255],"materialSlot":0}
+],"commit":true}
+```
+
+## 让方块移动
+
+用 clip.create 创建并绑定片段，已有片段用 clip.bind。以下依次为 clip.create、clip.keys 和 clip.sample 的参数。
+
+```json
+{"name":"蓝色空心方块","path":"Animations/蓝色方块","frameRate":30,"lengthFrames":60}
+```
+```json
+{"name":"蓝色空心方块","edits":[
+  {"parameter":"Position","frame":0,"values":[0,0,0],"mode":"Smooth"},
+  {"parameter":"Position","frame":30,"values":[30,0,0],"mode":"Smooth"}
+]}
+```
+```json
+{"name":"蓝色空心方块","frame":15}
+```
+
+clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编辑场景取样。targetId 指向子对象，默认根对象。Position 的网格坐标为整数，Quaternion 按 xyzw 排列，Rotation 用弧度，VoxelData 用 capture。插值支持 Step、Linear、Smooth、Bezier。clip.track 按轨道移帧、复制、删除、调曲线和改绑。clip.update 调整帧率、长度、循环和录制。clip.seek 和 clip.sample 支持小数帧或秒。用 clip.play、pause、stop 控制预览，clip.state 读取播放头和轨道。

@@ -229,7 +229,7 @@ internal sealed partial class ImGuiEditorWindow
         var mouse = io.MousePos;
         var inViewport = mouse.X >= origin.X && mouse.X <= origin.X + size.X &&
                          mouse.Y >= origin.Y && mouse.Y <= origin.Y + size.Y;
-        if (!inViewport || !IsFocused || !ImGui.IsWindowHovered())
+        if (!inViewport || !EditorInputFocused || !ImGui.IsWindowHovered())
         {
             EndSceneMouseCapture(ViewportCaptureTarget.Render);
             return GetRenderViewCamera();

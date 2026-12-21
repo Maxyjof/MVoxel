@@ -11,5 +11,5 @@
 - 编译 MVoxel 前，如目标 Release 程序正在运行，按项目所有者要求强制退出该程序，再编译更新可启动的 Release 输出，不改用临时输出目录。
 - 每次更新最新版都运行仓库根目录的 `打包绿色版.bat` 或 `tools/package-portable.ps1`，同步交付 `构建/最新版/MVoxel.exe` 和 `构建/绿色版/MVoxel-vX.X.X-win-x64.zip`，保留最近三个版本。
 - 每次更新完成修复后，提升版本号，构建打包并用交付版本复查本次问题。先清理本次产生且确认不再需要的临时文件，再执行 git diff --check 并将本次修改提交到 Git。没有改动时不创建空提交。
-- 每次软件更新均同步发布到 [MVoxel 的 itch.io 主页](https://maxyjof.itch.io/mvoxel)。用 Kimi WebBridge 上传新版 Windows x64 绿色包，确认公开可下载后直接删除线上旧版绿色包。本地保留最近三版。发布一篇附新版 ZIP 的英文开发日志，以 Maxy 的第一人称自然开场，结合具体创作场景讲清改动和限制，避免套话，不夸大实测结果。
+- 每次软件更新均同步发布到 [MVoxel 的 itch.io 主页](https://maxyjof.itch.io/mvoxel)。用 Kimi WebBridge 上传新版 Windows x64 绿色包，确认公开可下载后直接删除线上旧版绿色包。本地保留最近三版。发布一篇附新版 ZIP 的英文开发日志，以 Maxy 的第一人称自然开场，只讲实际更新、已修复的行为和用法。不要写未解决的问题、未能复现的过程或请读者协助排查。实测范围和不确定性记入内部记录，向项目所有者如实汇报。
 - 核对公开主页、日志正文与附件，将链接和包摘要补入 Showcase/itch/README.md，清理发布临时文件并提交发布记录，最后检查工作区。详见本机 C:\Users\Maxy\.kimi-webbridge\文件上传与itch发布.md。

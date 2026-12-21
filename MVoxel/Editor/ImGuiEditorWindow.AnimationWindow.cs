@@ -16,7 +16,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private bool TryHandleAnimationShortcut()
     {
-        if (!_showAnimationWindow || !_clipFocused || !IsFocused || ImGui.GetIO().WantTextInput) return false;
+        if (!_showAnimationWindow || !_clipFocused || !EditorInputFocused || ImGui.GetIO().WantTextInput) return false;
         var io = ImGui.GetIO();
         if (io.KeyAlt) return false;
         ReadOnlySpan<ImGuiKey> keys = io.KeyCtrl

@@ -113,7 +113,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private void FinishPendingVoxelStroke()
     {
-        if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && IsFocused) return;
+        if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && EditorInputFocused) return;
         _leftStrokeErase = null;
         if (_strokeTargetId is null && _strokePendingCells.Count == 0) return;
         FlushVoxelStroke();
@@ -2911,7 +2911,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_historyConfirmation is not null || _liveBrush is not null) return;
         var io = ImGui.GetIO();
-        if (_welcomeWindow?.IsOpen == true || _projectOperation.IsRunning || !IsFocused)
+        if (_welcomeWindow?.IsOpen == true || _projectOperation.IsRunning || !EditorInputFocused)
         {
             CancelPull();
             CancelShapeDrag();
@@ -3502,10 +3502,10 @@ internal sealed partial class ImGuiEditorWindow
             if (cancel || ImGui.IsMouseClicked(ImGuiMouseButton.Left)) EndLiveBrush(stroke, cancel: true);
             return;
         }
-        if (!cancel && ImGui.IsMouseDown(ImGuiMouseButton.Left) && IsFocused) return;
+        if (!cancel && ImGui.IsMouseDown(ImGuiMouseButton.Left) && EditorInputFocused) return;
         // 鼠标快速移动并松开时，最后一个坐标可能只出现在释放帧。
         var mouse = ImGui.GetIO().MousePos;
-        if (!cancel && IsFocused && ImGui.IsMouseReleased(ImGuiMouseButton.Left) &&
+        if (!cancel && EditorInputFocused && ImGui.IsMouseReleased(ImGuiMouseButton.Left) &&
             ImGui.IsMouseHoveringRect(_lastVoxelViewportOrigin, _lastVoxelViewportOrigin + _lastVoxelViewportSize, false))
             ContinueLiveBrush(mouse, _lastVoxelViewportOrigin, _lastVoxelViewportSize, GetSceneCamera());
         EndLiveBrush(stroke, cancel);
@@ -4071,7 +4071,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var io = ImGui.GetIO();
         var scheme = _editorSettings.ActiveScheme();
-        if (io.WantTextInput || !IsFocused || _historyConfirmation is not null || _freeFlyActive ||
+        if (io.WantTextInput || !EditorInputFocused || _historyConfirmation is not null || _freeFlyActive ||
             _showSettingsWindow || ImGui.IsAnyItemActive() || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup) ||
             ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseDown(ImGuiMouseButton.Right))
         {

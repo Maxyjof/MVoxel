@@ -15,7 +15,7 @@ namespace MVoxel.Cli;
 /// <summary>
 /// MVoxel 命令行和 MCP stdio 服务入口
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static string _editorEndpointPath = AppPaths.EditorEndpointPath;
@@ -48,6 +48,7 @@ internal static class Program
         }
         if (args.Any(item => item.Equals("--mcp", StringComparison.OrdinalIgnoreCase)))
         {
+            _compact = args.Contains("--compact");
             RunMcp();
             return 0;
         }
@@ -547,7 +548,7 @@ internal static class Program
                 serverInfo = new { name = "mvoxel-cli", version = typeof(Program).Assembly.GetName().Version?.ToString(3) },
             },
             "ping" => new { },
-            "tools/list" => new { tools = ToolDefinitions },
+            "tools/list" => new { tools = EnumerateTools() },
             "tools/call" => CallTool(parameters),
             _ => throw new McpProtocolException(-32601, UiText.Format($"不支持的 MCP 方法：{method}")),
         };
@@ -559,8 +560,26 @@ internal static class Program
     private static object CallTool(JsonElement parameters)
     {
         var name = parameters.GetProperty("name").GetString() ?? string.Empty;
-        var arguments = parameters.TryGetProperty("arguments", out var value) ? value : default;
-        object result = name switch
+        var arguments = parameters.TryGetProperty("arguments", out var value) ? value : EmptyArguments;
+        if (arguments.ValueKind != JsonValueKind.Object) throw new McpProtocolException(-32602, "Expected an arguments object");
+        try
+        {
+            if (name == "editor.snapshot") return Snapshot();
+            var result = name == "editor.batch" ? RunBatch(arguments) : InvokeTool(name, arguments);
+            var element = JsonSerializer.SerializeToElement(result, JsonOptions);
+            var structured = element.ValueKind == JsonValueKind.Object ? result : new { items = result };
+            return new { content = new[] { new { type = "text", text = element.GetRawText() } }, structuredContent = structured,
+                isError = name == "editor.batch" && !element.GetProperty("ok").GetBoolean() };
+        }
+        catch (Exception ex) when (ex is not McpProtocolException)
+        {
+            return new { isError = true, content = new[] { new { type = "text", text = ex.Message } } };
+        }
+    }
+
+    private static object InvokeTool(string name, JsonElement arguments)
+    {
+        return name switch
         {
             "project.create" => CreateProject(arguments),
             "project.listTemplates" => ListTemplates(),
@@ -595,13 +614,17 @@ internal static class Program
             "editor.invokeAutomation" => CallEditor("editor.invokeAutomation", arguments),
             "editor.invokeCommand" => CallEditor("editor.invokeCommand", arguments),
             "editor.commands" => CallEditor("editor.commands", arguments),
+            "editor.exec" when arguments.TryGetProperty("commandId", out var key) && key.GetString() == "ui.inspect"
+                => Inspect(arguments.TryGetProperty("arguments", out var a) ? a : arguments),
             "editor.exec" => CallEditor("editor.exec", arguments),
+            "ui.inspect" => Inspect(arguments),
+            _ when Catalog.Value.ContainsKey(name) => ExecuteLive(name, arguments),
             "editor.reloadPlugins" => CallEditor("editor.reloadPlugins", arguments),
             "editor.installPlugin" => CallEditor("editor.installPlugin", arguments),
             "editor.setPluginEnabled" => CallEditor("editor.setPluginEnabled", arguments),
             _ => throw new McpProtocolException(-32601, UiText.Format($"未找到 MCP 工具：{name}")),
         };
-        return new { content = new[] { new { type = "text", text = JsonSerializer.Serialize(result, JsonOptions) } }, structuredContent = result };
+
     }
 
     /// <summary>
@@ -856,7 +879,7 @@ internal static class Program
         new { name = "editor.undo", description = UiText.Get("撤销一次编辑器操作"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.redo", description = UiText.Get("重做一次编辑器操作"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.selection", description = UiText.Get("读取当前选中对象的摘要与缩放倍数"), inputSchema = new { type = "object", properties = new { } } },
-        new { name = "editor.commands", description = UiText.Get("列出编辑器里全部可由 MCP 调用的命令：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目与性能。先用它发现能力，再用 editor.exec 调用"), inputSchema = new { type = "object", properties = new { category = new { type = "string", description = UiText.Get("可选分类过滤：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目、性能") } } } },
+        new { name = "editor.commands", description = UiText.Get("列出编辑器里全部可由 MCP 调用的命令：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目与性能。先用它发现能力，再用 editor.exec 调用"), inputSchema = new { type = "object", properties = new { prefix = new { type = "string" }, query = new { type = "string" }, offset = new { type = "integer" }, limit = new { type = "integer" }, category = new { type = "string", description = UiText.Get("可选分类过滤：场景、图层、相机、材质、渲染、模型、时间轴、视频、界面、程序化体素、资产、项目、性能") } } } },
         new { name = "editor.exec", description = UiText.Get("执行一条编辑器命令，等同在界面里做同样的操作（新建/改名/删除对象、改变换、改相机、改材质、改渲染设置、缩放模型、编排时间轴、导出视频、开关面板、读写曲线渲染器与树生成器、创建与管理资产、保存资产编辑空间）"), inputSchema = new { type = "object", properties = new { commandId = new { type = "string", description = UiText.Get("命令编号，见 editor.commands") }, arguments = new { type = "object", description = UiText.Get("命令参数对象") } }, required = new[] { "commandId" } } },
         new { name = "editor.captureStatus", description = UiText.Get("查询截图任务状态"), inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
         new { name = "editor.exportVideo", description = UiText.Get("按时间轴导出 MP4：后台准备体素与动画快照后逐帧渲染并编码，返回排队信息；用 editor.exportStatus 查询进度，目标文件不会覆盖"), inputSchema = new { type = "object", properties = new { path = new { type = "string", description = UiText.Get("输出 MP4 绝对路径") }, timelinePath = new { type = "string", description = UiText.Get("相对 Assets 的 .mvtimeline.json；省略时用编辑器当前时间轴") }, frameRate = new { type = "integer", minimum = 1, maximum = 240, description = UiText.Get("输出帧率，省略时取导出设置") } }, required = new[] { "path" } } },

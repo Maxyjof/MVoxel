@@ -111,6 +111,18 @@ public readonly struct OrthogonalRotation : IEquatable<OrthogonalRotation>
         }
     }
 
+    // 只读结构体默认会被 JSON 构造为全零。保留旧档中已写成全零的矩阵为单位旋转。
+    [System.Text.Json.Serialization.JsonConstructor]
+    private OrthogonalRotation(sbyte m00, sbyte m01, sbyte m02, sbyte m10, sbyte m11,
+        sbyte m12, sbyte m20, sbyte m21, sbyte m22, bool isValid)
+    {
+        // isValid 是旧 JSON 中的派生值，始终以九个元素为准。
+        this = m00 == 0 && m01 == 0 && m02 == 0 && m10 == 0 && m11 == 0 && m12 == 0 &&
+            m20 == 0 && m21 == 0 && m22 == 0
+            ? Identity
+            : new OrthogonalRotation(m00, m01, m02, m10, m11, m12, m20, m21, m22);
+    }
+
     /// <summary>第 0 行第 0 列元素</summary>
     public sbyte M00 { get; }
     /// <summary>第 0 行第 1 列元素</summary>

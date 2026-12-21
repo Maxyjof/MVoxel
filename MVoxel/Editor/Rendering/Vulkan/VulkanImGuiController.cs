@@ -89,6 +89,9 @@ internal sealed class VulkanImGuiController : IDisposable
     /// </summary>
     internal bool ManageCursor { get; set; }
 
+    // 虚拟输入由所属窗口在新帧前提供。欢迎窗口等其他上下文保持物理输入。
+    internal Action<ImGuiIOPtr>? FrameInput { get; set; }
+
     /// <summary>
     /// 更新输入并开始新的 ImGui 帧
     /// </summary>
@@ -101,8 +104,25 @@ internal sealed class VulkanImGuiController : IDisposable
         }
 
         SetPerFrameData(deltaSeconds);
-        UpdateInput();
-        ImGui.NewFrame();
+        if (FrameInput is { } inject)
+        {
+            var io = ImGui.GetIO();
+            _previousScroll = new Vector2(_window.MouseState.Scroll.X, _window.MouseState.Scroll.Y);
+            // 一次只交付一个完整快照，避免 ImGui 再把组合键和文字拆到下一步。
+            var trickle = io.ConfigInputTrickleEventQueue;
+            try
+            {
+                io.ConfigInputTrickleEventQueue = false;
+                inject(io);
+                ImGui.NewFrame();
+            }
+            finally { io.ConfigInputTrickleEventQueue = trickle; }
+        }
+        else
+        {
+            UpdateInput();
+            ImGui.NewFrame();
+        }
         _frameBegun = true;
     }
 

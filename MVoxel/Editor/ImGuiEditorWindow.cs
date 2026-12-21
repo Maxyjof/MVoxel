@@ -528,7 +528,11 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             LogUiScaleIfChanged(UiDiagnostics.Dpi(this));
             _elapsedSeconds += InteractionDelta(args.Time);
             // 保留真实帧间隔，仅限制暂停恢复时的超长帧；ImGui自身会保证合法下限
-            _controller?.Update(InteractionDelta(args.Time));
+            if (_controller is not null)
+            {
+                PrepareInputFrame(_controller);
+                _controller.Update(InteractionDelta(args.Time));
+            }
             MeasureSince(updateMark, ref _analysisLive.UpdateMs);
             if (_controller is not null)
             {
@@ -536,7 +540,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 var uiStart = PerformanceMark();
                 var uiWatchStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：开始绘制编辑器面板");
+                _inputViewport = null;
                 DrawEditorFrame();
+                CompleteInputFrame();
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：面板绘制返回，开始处理截图与导出");
                 MeasureSince(uiStart, ref _analysisLive.UiMs);
                 // 供视口性能汇总使用：视口采样在绘制过程中，只能读到上一帧的这两项。
@@ -2330,6 +2336,7 @@ DockId=0x6A3C3007,0
         var origin = ImGui.GetCursorScreenPos();
         var size = ImGui.GetContentRegionAvail();
         _lastSceneViewportSize = size;
+        RecordInputViewport("scene", origin, size);
         // ImGui 的 IsMouseHoveringRect 只做几何命中，完全不考虑窗口遮挡：
         // 插件管理、脚本运行器等浮动窗口压在视口上时，场景仍会照常响应。这里补一层
         // “当前窗口是否真的被鼠标指着”的判定，鼠标被上层窗口吃掉时视口不得再接管输入。
@@ -3069,7 +3076,7 @@ DockId=0x6A3C3007,0
                 UiText.Format($"Shift={IsShiftPressed()}，CapsLock={IsCapsLockEnabled()}，距离={_sceneCameraDistance:0.000}，视口={size.X:0}x{size.Y:0}"));
         }
         var gizmoHovered = inViewport && Vector2.Distance(mouse, gizmoCenter) <= gizmoRadius;
-        if (!inViewport || !IsFocused || !ImGui.IsWindowHovered())
+        if (!inViewport || !EditorInputFocused || !ImGui.IsWindowHovered())
         {
             EndSceneMouseCapture(captureTarget);
             if (captureTarget == ViewportCaptureTarget.Scene) TraceAmdSceneNavigation(false, UiText.Get("视口失焦"));
@@ -3292,13 +3299,13 @@ DockId=0x6A3C3007,0
     /// 读取 Caps Lock 的切换状态
     /// </summary>
     /// <returns>Caps Lock 是否已开启</returns>
-    private static bool IsCapsLockEnabled() => (GetKeyState(CapsLockVirtualKey) & 1) != 0;
+    private bool IsCapsLockEnabled() => !_injectingEditorInput && (GetKeyState(CapsLockVirtualKey) & 1) != 0;
 
     /// <summary>
     /// 判断 Shift 是否正在按下
     /// </summary>
     /// <returns>Shift 是否正在按下</returns>
-    private bool IsShiftPressed() =>
+    private bool IsShiftPressed() => _injectingEditorInput ? ImGui.GetIO().KeyShift :
         KeyboardState.IsKeyDown(Keys.LeftShift) || KeyboardState.IsKeyDown(Keys.RightShift) ||
         IsAsyncKeyDown(0x10);
 
@@ -4028,6 +4035,7 @@ DockId=0x6A3C3007,0
         var size = ImGui.GetContentRegionAvail();
         var io = ImGui.GetIO();
         _lastRenderViewportSize = size;
+        RecordInputViewport("render", origin, size);
         CancelFocusOnManualNavigation(origin, size, renderViewport: true);
         AdvanceRenderCameraFocus(io.DeltaTime);
         if (GetActiveRenderCameraObject() is null)

@@ -198,7 +198,16 @@ internal sealed partial class ImGuiEditorWindow
         var after = CaptureEditorHistory(before);
         var captureMs = captureWatch.Elapsed.TotalMilliseconds;
         if (captureMs >= 20.0) MVoxelLog.Info($"历史快照捕获耗时 {captureMs:0.0}ms");
-        var files = _historyFiles.Complete();
+        IEditorCommand? files;
+        try { files = _historyFiles.Complete(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 磁盘操作已经落地，不能继续重试或跨过缺失的文件记录回放更早的场景。
+            MVoxelLog.Error("无法保存文件撤销副本", ex);
+            _voxelHistory.Clear();
+            _statusText = UiText.Get("无法保存文件撤销副本，当前编辑已保留，撤销历史已重置");
+            return;
+        }
         var changed = before.SceneJson != after.SceneJson || HistoryUiChanged(before, after) || WorldReferencesChanged(before, after);
         if ((changed && !_historyPriming) || files is not null || _historyCommands.Count > 0 || before.SceneJson != after.SceneJson)
         {
