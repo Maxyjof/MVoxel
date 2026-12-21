@@ -356,6 +356,9 @@ public sealed class RenderSettings
     public int WaterBlockSize = 1;
     public int WaterBlockLayers = 2;
     public float WaterBlockFoam = .5F;
+    public float WaterShoreFoam = 0F;
+    public float WaterShoreWidth = 5F;
+    public float WaterSplashHeight = 0F;
     public int WaterBlockFps = 12;
     public bool WaterBlockSync = true;
     public EnvironmentArea WaterArea = new();
@@ -908,6 +911,9 @@ public sealed class RenderSettings
         WaterBlockLayers = Math.Clamp(WaterBlockLayers, 0, 8);
         WaterBlockFps = Math.Clamp(WaterBlockFps, 1, 60);
         WaterBlockFoam = float.IsFinite(WaterBlockFoam) ? Math.Clamp(WaterBlockFoam, 0F, 1F) : .5F;
+        WaterShoreFoam = float.IsFinite(WaterShoreFoam) ? Math.Clamp(WaterShoreFoam, 0F, 1F) : 0F;
+        WaterShoreWidth = float.IsFinite(WaterShoreWidth) ? Math.Clamp(WaterShoreWidth, .5F, 24F) : 5F;
+        WaterSplashHeight = float.IsFinite(WaterSplashHeight) ? Math.Clamp(WaterSplashHeight, 0F, 24F) : 0F;
         WaterHeight = Math.Clamp(WaterHeight, -100000F, 100000F);
         WaterWaveSize = Math.Clamp(WaterWaveSize, 0F, 4F);
         WaterWaveLength = Math.Clamp(WaterWaveLength, 0.1F, 1024F);

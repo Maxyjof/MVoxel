@@ -2424,6 +2424,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         if (!editing)
             source = source.Replace("#version 450", "#version 450\n#define SAMPLE_ONLY 1")
                            .Replace("#version 460", "#version 460\n#define SAMPLE_ONLY 1")
+                           // 笔划区域和拖动 TLAS 实例只绑定到编辑视口。渲染/导出固定为零，
+                           // 使每处内联的最近交点查询都能剔除区域 BVH 和第二份实例变换。
+                           .Replace("values[P_EDIT_REGION_ACTIVE]", "0.0")
+                           .Replace("values[P_DRAG_INSTANCE_ACTIVE]", "0.0")
                            .Replace("values[63]", "0.0");
         var name = editing ? "MVoxel.Edit" : pathMode ? "MVoxel.Path" : "MVoxel.Realtime";
         return VulkanShaderCompiler.Compile(source, ShaderKind.ComputeShader, name + (hardware ? ".rt.comp" : ".comp"),
@@ -2452,9 +2456,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return BuildComputePipeline(pathMode, post);
     }
 
-    private bool FastNvidiaBuild => _context?.DeviceVendorId == 0x10DE &&
-        Environment.GetEnvironmentVariable("MVOXEL_FAST_PIPELINES") == "1";
-
     private Pipeline BuildComputePipeline(bool pathMode, bool post = false)
     {
         var pipelineWatch = Stopwatch.StartNew();
@@ -2477,7 +2478,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 Stage = stage,
                 Layout = _computePipelineLayout,
                 BasePipelineIndex = -1,
-                Flags = _context?.IsRadeonVII == true || FastNvidiaBuild ? (PipelineCreateFlags)1 : 0
+                Flags = _context?.IsRadeonVII == true ? (PipelineCreateFlags)1 : 0
             };
             bool disableOptimization = createInfo.Flags != 0;
             var nativeWatch = Stopwatch.StartNew();
@@ -2570,12 +2571,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 Stage = stage,
                 Layout = _computePipelineLayout,
                 BasePipelineIndex = -1,
-                Flags = FastNvidiaBuild ? (PipelineCreateFlags)1 : 0
+                Flags = 0
             };
+            var nativeWatch = Stopwatch.StartNew();
             Check(_api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline),
                 UiText.Get("创建 Ray Query 阴影加速管线"));
             pipelineWatch.Stop();
-            MVoxelLog.Info($"Ray Query 阴影加速管线创建完成（编辑={_editingView}，光追={pathMode}）：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
+            MVoxelLog.Info($"Ray Query 阴影加速管线创建完成（编辑={_editingView}，光追={pathMode}）：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms，驱动 {nativeWatch.Elapsed.TotalMilliseconds:0.0} ms，SPIR-V {words.Length * 4} 字节");
             _context?.QueuePipelineCacheSave();
             return pipeline;
         }
@@ -6740,6 +6742,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     : SrgbToLinear(clamp(hitColor.rgb, vec3(0.0), vec3(1.0)));
                 if (waterHit && values[P_WATER_BLOCK_SIZE] > 0.5)
                     hitLinearColor = BlockSeaColor(hitLinearColor, hitNormal, seaColumn);
+                if (waterHit && values[P_WATER_SHORE_FOAM] > 0.0 && hitNormal.y >= 0.0)
+                {
+                    float foam = ShoreFoam(hitPoint,hitNormal,seaColumn.y,hitLinearColor);
+                    material.scalars.x = mix(material.scalars.x,0.86,foam);
+                    material.optics.y *= 1.0-0.86*foam;
+                }
                 if (!waterHit && values[P_SURFACE_DEPOSIT_COUNT] > 0.0)
                     ApplySurfaceDeposits(hitPoint, hitNormal, hitLinearColor, material, groundHit);
                 // 仅光追导引图使用：每个 FP32 通道精确保存 11 位法线和 8 位感知底色。

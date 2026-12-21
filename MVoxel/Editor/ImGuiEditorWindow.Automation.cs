@@ -43,6 +43,8 @@ internal sealed partial class ImGuiEditorWindow
         .. MinecraftCommands(),
         .. ClipCommands(),
         .. InputCommands(),
+        new("ui.windowState", "UI", "Window state", "Read or minimize and restore the editor window.",
+            [Param("action", "string", false, "minimize or restore")]),
         new("ui.inspect", "UI", "Inspect visible controls", "Capture one ImGui frame. Filter visible items by label or window. Coordinates are client pixels.",
             [Param("query", "string", false, "Label substring"), Param("window", "string", false, "Window substring"),
              Param("offset", "integer", false, "First item"), Param("limit", "integer", false, "Page size, 1–1000")]),
@@ -198,6 +200,9 @@ internal sealed partial class ImGuiEditorWindow
               Param("waterBlockSize", "number", false, UiText.Get("水方块边长")),
               Param("waterBlockLayers", "number", false, UiText.Get("波峰层数")),
               Param("waterBlockFoam", "number", false, UiText.Get("浪尖白沫")),
+              Param("waterShoreFoam", "number", false, UiText.Get("贴岸白沫")),
+              Param("waterShoreWidth", "number", false, UiText.Get("白沫宽度")),
+              Param("waterSplashHeight", "number", false, UiText.Get("拍岸浪高")),
               Param("waterBlockFps", "number", false, UiText.Get("波浪帧率")),
               Param("waterBlockSync", "boolean", false, UiText.Get("跟随片段或时间轴循环")),
               Param("waterScenePreview", "boolean", false, UiText.Get("在场景视图显示水面")),
@@ -598,6 +603,26 @@ internal sealed partial class ImGuiEditorWindow
             "voxel.brush" => ControlLiveBrush(payload),
             "ui.layout" => ControlWorkspace(payload),
             "ui.panels" => new { panels = PanelIds.Select(x => new { id = x.Id, title = x.Title }).ToArray() },
+            "ui.windowState" => RunOnUi(() =>
+            {
+                switch (ReadString(payload, "action"))
+                {
+                    case null: break;
+                    case "minimize":
+                        if (WindowState != OpenTK.Windowing.Common.WindowState.Minimized)
+                        {
+                            _beforeMinimize = WindowState;
+                            WindowState = OpenTK.Windowing.Common.WindowState.Minimized;
+                        }
+                        break;
+                    case "restore":
+                        if (WindowState == OpenTK.Windowing.Common.WindowState.Minimized)
+                            WindowState = _beforeMinimize;
+                        break;
+                    default: throw new ArgumentException("Expected minimize or restore");
+                }
+                return new { state = WindowState.ToString(), focused = IsFocused, samples = _pipeline?.AccumulatedSamples ?? 0 };
+            }),
             "ui.inspect" => InspectControls(payload),
             _ when commandId.StartsWith("ui.input", StringComparison.Ordinal) => ExecuteInputCommand(commandId, payload),
             _ when commandId.StartsWith("clip.", StringComparison.Ordinal) => ExecuteClipCommand(commandId, payload),
@@ -1852,6 +1877,9 @@ internal sealed partial class ImGuiEditorWindow
              waterBlockSize = settings.WaterBlockSize,
              waterBlockLayers = settings.WaterBlockLayers,
              waterBlockFoam = settings.WaterBlockFoam,
+             waterShoreFoam = settings.WaterShoreFoam,
+             waterShoreWidth = settings.WaterShoreWidth,
+             waterSplashHeight = settings.WaterSplashHeight,
              waterBlockFps = settings.WaterBlockFps,
              waterBlockSync = settings.WaterBlockSync,
              waterScenePreview = settings.WaterScenePreview,
@@ -1989,6 +2017,9 @@ internal sealed partial class ImGuiEditorWindow
          if (ReadNumber(arguments, "waterBlockSize") is { } waterBlockSize) settings.WaterBlockSize = (int)waterBlockSize;
          if (ReadNumber(arguments, "waterBlockLayers") is { } waterBlockLayers) settings.WaterBlockLayers = (int)waterBlockLayers;
          if (ReadNumber(arguments, "waterBlockFoam") is { } waterBlockFoam) settings.WaterBlockFoam = (float)waterBlockFoam;
+         if (ReadNumber(arguments, "waterShoreFoam") is { } waterShoreFoam) settings.WaterShoreFoam = (float)waterShoreFoam;
+         if (ReadNumber(arguments, "waterShoreWidth") is { } waterShoreWidth) settings.WaterShoreWidth = (float)waterShoreWidth;
+         if (ReadNumber(arguments, "waterSplashHeight") is { } waterSplashHeight) settings.WaterSplashHeight = (float)waterSplashHeight;
          if (ReadNumber(arguments, "waterBlockFps") is { } waterBlockFps) settings.WaterBlockFps = (int)waterBlockFps;
          if (ReadBoolean(arguments, "waterBlockSync") is { } waterBlockSync) settings.WaterBlockSync = waterBlockSync;
          if (ReadBoolean(arguments, "waterScenePreview") is { } waterScenePreview) settings.WaterScenePreview = waterScenePreview;
@@ -2261,6 +2292,8 @@ internal sealed partial class ImGuiEditorWindow
         _requestedRenderSettingsSection = section;
         return new { section, visible = true };
     });
+
+    private OpenTK.Windowing.Common.WindowState _beforeMinimize = OpenTK.Windowing.Common.WindowState.Normal;
 
     private object DescribeProject()
     {

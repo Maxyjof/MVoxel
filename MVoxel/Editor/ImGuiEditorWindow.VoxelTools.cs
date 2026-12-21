@@ -1103,12 +1103,16 @@ internal sealed partial class ImGuiEditorWindow
         return composed;
     }
 
+    private readonly ShoreBreakers _viewBreakers = new();
+    private readonly ShoreBreakers _exportBreakers = new();
+
     /// <summary>
     /// 查找组合世界对应的区块归属表；不是组合世界时返回 null
     /// </summary>
     /// <param name="world">组合世界</param>
     private IReadOnlyDictionary<ChunkCoord64, StableId>? GetChunkOwners(VoxelWorld world)
     {
+        world = _viewBreakers.SourceOf(_exportBreakers.SourceOf(world));
         foreach (var entry in _composedWorlds)
             if (ReferenceEquals(entry.World, world)) return entry.ChunkOwners;
         return null;
@@ -1979,7 +1983,7 @@ internal sealed partial class ImGuiEditorWindow
             .Append(',').Append(settings.FogViewDistance).Append(',').Append(settings.FogNoiseStrength)
             .Append(',').Append(settings.FogNoiseScale).Append(',').Append(settings.FogNoiseSpeed)
             .Append(',').Append(settings.VoxelWater).Append(',').Append(settings.WaterBlockSize).Append(',').Append(settings.WaterBlockLayers)
-            .Append(',').Append(settings.WaterBlockFoam).Append(',').Append(settings.WaterBlockFps).Append(',').Append(settings.WaterBlockSync)
+            .Append(',').Append(settings.WaterBlockFoam).Append(',').Append(settings.WaterShoreFoam).Append(',').Append(settings.WaterShoreWidth).Append(',').Append(settings.WaterSplashHeight).Append(',').Append(settings.WaterBlockFps).Append(',').Append(settings.WaterBlockSync)
             .Append(',').Append(settings.WaterArea)
             .Append(',').Append(settings.GroundArea)
             .Append(',').Append(settings.FogArea)
@@ -2536,7 +2540,8 @@ internal sealed partial class ImGuiEditorWindow
             }
             // 导出/截图按完整世界渲染：输出分辨率与视口比例可能不同，
             // 不能沿用交互视口基于窗口尺寸的保守裁剪
-            var renderWorld = GetRenderWorld(GetActiveRenderCullingMask());
+            var renderWorld = _viewBreakers.Apply(GetRenderWorld(GetActiveRenderCullingMask()), effective,
+                CurrentWaterSamplingTime, _capturePath is not null ? _captureWaterDuration : PreviewWaterDuration);
             var renderChunkFilter = effective.PathTracingEnabled || renderCullCamera is null ||
                 KeepFullWorldResident(renderWorld) ||
                 _capturePath is not null
@@ -2614,13 +2619,13 @@ internal sealed partial class ImGuiEditorWindow
             pipeline.SetSurfaceDeposits(renderDeposits, ResolveReceiverLayerTable(renderDeposits, renderMask,
                 sceneVisibility: false, pipeline.Workset.Origin));
             pathDepositMs = pathFrameWatch.Elapsed.TotalMilliseconds;
-            var scale = MathF.Max(0.5F, ImGui.GetIO().DisplayFramebufferScale.X);
+            var scale = _lastRenderViewportScale;
             var previewSettings = effective.CreateLargeScenePreview(pipeline.SyncTotalCells);
             // 交互渲染每帧只追加一个路径样本：累加样本上限和最终画质不变，
             // 但单帧 GPU 时间减半，转视角和进度刷新不再被整帧路径追踪拖住
             // 只在交互时压到每帧 1 个样本；空闲时按项目设置批量推进，避免被帧率卡住
-            var cameraNavigating = ImGui.IsMouseDragging(ImGuiMouseButton.Right) ||
-                                   ImGui.IsMouseDragging(ImGuiMouseButton.Middle);
+            var cameraNavigating = _renderViewportDrawn && (ImGui.IsMouseDragging(ImGuiMouseButton.Right) ||
+                                   ImGui.IsMouseDragging(ImGuiMouseButton.Middle));
             var settingsInteracting = Environment.TickCount64 - _renderSettingsInteractionAt < 150 && !cameraNavigating;
             if (cameraNavigating || settingsInteracting) previewSettings.PathSamplesPerFrame = 1;
             if (cameraNavigating && !_navigationWasActive && previewSettings.NavigationSamplingRelief)
@@ -2702,7 +2707,7 @@ internal sealed partial class ImGuiEditorWindow
                 _renderViewNeedsInitialRender = false;
                 StartupTimeline.Mark(StartupTimeline.MilestoneRenderFrame);
                 renderHealth.MarkDrawable(_gpuState.DeviceGeneration);
-                DrawPipelineImage(drawList, pipeline, frameOrigin, frameSize);
+                if (_renderViewportDrawn) DrawPipelineImage(drawList, pipeline, frameOrigin, frameSize);
                 return true;
             }
 
@@ -2713,7 +2718,7 @@ internal sealed partial class ImGuiEditorWindow
             if (settingsInteracting && pipeline.DisplayTextureId == IntPtr.Zero)
             {
                 renderHealth.MarkDrawable(_gpuState.DeviceGeneration);
-                DrawPipelineImage(drawList, pipeline, frameOrigin, frameSize);
+                if (_renderViewportDrawn) DrawPipelineImage(drawList, pipeline, frameOrigin, frameSize);
                 return true;
             }
             // 相机移动保留全部光照与效果；拖动期间只降低阴影与反射的射线采样数，
@@ -2790,7 +2795,7 @@ internal sealed partial class ImGuiEditorWindow
 
             StartupTimeline.Mark(StartupTimeline.MilestoneRenderFrame);
             renderHealth.MarkDrawable(_gpuState.DeviceGeneration);
-            DrawPipelineImage(drawList, pipeline, frameOrigin, frameSize);
+            if (_renderViewportDrawn) DrawPipelineImage(drawList, pipeline, frameOrigin, frameSize);
             if (pathFrameWatch.Elapsed.TotalMilliseconds >= 30.0)
             {
                 MVoxelLog.Info($"渲染视图帧分解：总计 {pathFrameWatch.Elapsed.TotalMilliseconds:0.0}ms，" +

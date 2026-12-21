@@ -186,6 +186,69 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             return seaMiss;
         }
 
+        // 仅在着色时查找穿过当地水位的实体盒。复用追踪栈，离岸节点整棵剔除。
+        float ShoreDistance2(vec3 p, vec3 lo, vec3 hi)
+        {
+            if (p.y < lo.y || p.y >= hi.y) return seaMiss;
+            vec2 delta = max(max(lo.xz-p.xz,p.xz-hi.xz),vec2(0));
+            return dot(delta,delta);
+        }
+
+        float ShoreFoam(vec3 point, vec3 normal, float crest, inout vec3 color)
+        {
+            float size = values[P_WATER_BLOCK_SIZE];
+            float width = values[P_WATER_SHORE_WIDTH];
+            vec3 p = point - normal*0.001;
+            if (size > 0.5) p.xz = (floor(p.xz/size)+0.5)*size;
+            p.y = point.y + 0.001;
+            vec3 local = p - vec3(values[16],values[17],values[18]);
+            float best = width*width;
+            int top = 1;
+            stack[0].x = 0;
+            while (top > 0)
+            {
+                int i = stack[--top].x;
+                if (i < 0 || i >= int(values[95])) continue;
+                BvhNode node = nodes[i];
+                if (ShoreDistance2(local,vec3(node.minimum.xyz),vec3(node.maximum.xyz)) >= best) continue;
+                if (node.links.x >= 0)
+                {
+                    if (top+2 <= P_SOFT_BVH_STACK)
+                    {
+                        stack[top++].x = node.links.x;
+                        stack[top++].x = node.links.y;
+                    }
+                    continue;
+                }
+                int end = min(node.links.z+node.links.w,int(values[94]));
+                for (int j=node.links.z; j<end; ++j)
+                {
+                    VoxelCell c = cells[j];
+                    if (c.color.a <= 0.0 || (c.metadata.x & 65536u) != 0u) continue;
+                    vec3 lo = vec3(c.position.xyz);
+                    vec3 span = vec3(max((ivec3(c.position.w) >> ivec3(0,8,16)) & 255,ivec3(1)));
+                    best = min(best,ShoreDistance2(local,lo,lo+span));
+                }
+            }
+            if (best >= width*width) return 0.0;
+            float d = sqrt(best)/width;
+            float phase = size > 0.5 ? values[P_WATER_BLOCK_PHASE] :
+                (values[P_WATER_ANIMATION_ENABLED] > 0.5 ? values[P_WATER_TIME]*values[P_WATER_ANIMATION_SPEED] : 0.0);
+            vec2 drift = vec2(cos(phase),sin(phase));
+            vec2 uv = p.xz + SeaOffset();
+            float swell = SeaNoise(uv*0.13+0.34*drift);
+            float fleck = SeaNoise(uv*0.73+0.52*drift.yx);
+            float front = 0.49+0.23*swell+0.11*fleck+0.12*crest;
+            float wash = 1.0-smoothstep(front-0.14,front+0.34,d);
+            float rim = 1.0-smoothstep(0.035,0.15,abs(front-d));
+            float lace = smoothstep(-0.34,0.37,fleck+0.38*swell+0.3*crest);
+            float foam = max(1.0-smoothstep(0.08,0.32,d),max(wash*lace,rim*(0.58+0.42*lace)));
+            float strength = values[P_WATER_SHORE_FOAM]*(1.0-smoothstep(0.78,1.0,d));
+            color = mix(color,vec3(0.16,0.83,0.78),strength*wash*0.74);
+            color = mix(color,vec3(0.91,0.99,1.0),strength*foam);
+            return strength*foam;
+        }
+
         vec3 BlockSeaColor(vec3 baseColor, vec3 normal, vec2 column)
         {
             float layers = values[P_WATER_BLOCK_LAYERS];

@@ -86,6 +86,10 @@ clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编�
 
 ## 环境范围与波群
 
+`ui.windowState` 不传参读取窗口状态、焦点和累积样本数，传 `{"action":"minimize"}` 或 `{"action":"restore"}` 最小化或恢复主窗口。
+
+`render.settings.set` 的 `waterShoreFoam` 控制贴岸白沫强度（0～1，默认 0 关闭），`waterShoreWidth` 控制最大范围（0.5～24 格，默认 5）。例如 `{"waterShoreFoam":0.95,"waterShoreWidth":6}`。另用 `waterSplashHeight` 控制渲染和导出时的立体浪头（0～24 格，默认 0）。两种水面都支持，独立于浪尖白沫 `waterBlockFoam`。
+
 用 `render.settings.get` 读取，`render.settings.set` 修改。水面、地面、雾、雨雪分别使用前缀 `water`、`ground`、`fog`、`precipitation`。每个前缀都有 `Shape`（0 无限、1 方形、2 圆形）、`Radius`（半边长或半径，1～100000 格）、`CenterX` 和 `CenterZ`（世界坐标）。例如以下配置在世界原点生成半径 50 格的体素水面。
 
 ```json

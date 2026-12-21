@@ -541,16 +541,17 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 var uiWatchStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：开始绘制编辑器面板");
                 _inputViewport = null;
+                _renderViewportDrawn = false;
                 DrawEditorFrame();
-                // 欢迎页即可利用编辑管线编译后的空档。已打开项目时优先提交场景首帧。
-                if (_pipeline is null && _scenePipeline is { IsInitializing: false, InitializationError: null } scene &&
-                    (_project is null || scene.DisplayTextureId != 0)
+                ContinueHiddenPathView();
+                // 编辑与渲染有独立的布局和编译任务。不要等待编辑管线或场景首帧。
+                if (_pipeline is null && _scenePipeline is { InitializationError: null }
                     && _gpuState.Render.State != GpuPipelineState.Failed)
                 {
                     var preferred = _project is null ? _renderSettings : ResolveRenderSettings(GetActiveRenderCameraObject());
                     if (preferred.Backend != RenderBackend.Cpu)
                     {
-                        InitializeVoxelPipeline(_project is not null && preferred.PathTracingEnabled);
+                        InitializeVoxelPipeline(_project is null || preferred.PathTracingEnabled);
                         if (_pipeline is { } warm)
                         {
                             warm.HardwareRayTracingPreferred = !_pathViewForceSoftware && !preferred.ForceComputePath &&
@@ -4048,6 +4049,32 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
     private static Color FromArgb(int alpha, int red, int green, int blue) => Color.FromArgb(alpha, red, green, blue);
 
+    private bool _renderViewportDrawn;
+    private float _lastRenderViewportScale = 1F;
+    private ProjectHandle? _renderViewportProject;
+
+    private Vector2 _pendingViewportSize;
+    private float _pendingViewportScale;
+    private long _viewportChangedAt;
+
+    private void ReleaseRenderSnapshot()
+    {
+        _renderViewportProject = null;
+        _viewBreakers.Clear();
+        _exportBreakers.Clear();
+    }
+
+    // 隐藏标签时沿用上次的有效取景，在同一个渲染线程推进条带，不创建 ImGui 图元。
+    private void ContinueHiddenPathView()
+    {
+        if (_renderViewportDrawn || !_showRenderWindow || _project is null ||
+            !ReferenceEquals(_project, _renderViewportProject) || _pipeline is null ||
+            _capturePath is not null || !IsVoxelWorldVisible()) return;
+        var settings = ResolveRenderSettings(GetActiveRenderCameraObject());
+        if (!settings.PathTracingEnabled || _pipeline.AccumulatedSamples >= settings.PathMaxAccumulatedSamples) return;
+        TryRenderGpuPathView(default, Vector2.Zero, _lastRenderViewportSize, GetRenderViewCamera());
+    }
+
     private void DrawRenderView()
     {
         DrawRenderCameraSelector();
@@ -4062,6 +4089,35 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var origin = ImGui.GetCursorScreenPos();
         var size = ImGui.GetContentRegionAvail();
         var io = ImGui.GetIO();
+        if (WindowState == WindowState.Minimized || FramebufferSize.X <= 0 || FramebufferSize.Y <= 0 ||
+            size.X < 16 || size.Y < 16)
+        {
+            ImGui.EndChild();
+            return;
+        }
+        // Windows 恢复时 ImGui 会短暂给出带滚动条的尺寸。临时布局仅缩放显示，
+        // 后台继续向原 HDR 图像采样，稳定的新尺寸才允许替换累积缓冲。
+        var scale = MathF.Max(0.5F, io.DisplayFramebufferScale.X);
+        if (_pendingViewportSize != size || _pendingViewportScale != scale)
+        {
+            _pendingViewportSize = size;
+            _pendingViewportScale = scale;
+            _viewportChangedAt = Environment.TickCount64;
+        }
+        if (_capturePath is null && _project is not null && ReferenceEquals(_renderViewportProject, _project) &&
+            _pipeline is { AccumulatedSamples: > 0 } active && active.DisplayTextureId != IntPtr.Zero &&
+            (size != _lastRenderViewportSize || scale != _lastRenderViewportScale) &&
+            Environment.TickCount64 - _viewportChangedAt < 450 &&
+            ResolveRenderSettings(GetActiveRenderCameraObject()).PathTracingEnabled)
+        {
+            var pendingFrame = ResolveRenderFrameRect(size);
+            DrawPipelineImage(ImGui.GetWindowDrawList(), active, origin + pendingFrame.Offset, pendingFrame.Size);
+            ImGui.EndChild();
+            return;
+        }
+        _renderViewportDrawn = true;
+        _renderViewportProject = _project;
+        _lastRenderViewportScale = scale;
         _lastRenderViewportSize = size;
         RecordInputViewport("render", origin, size);
         CancelFocusOnManualNavigation(origin, size, renderViewport: true);
@@ -4284,7 +4340,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             viewCamera = viewCamera with { FieldOfViewDegrees = settings.CameraFovDegrees };
             var mask = job.CullingMask ?? uint.MaxValue;
             pipeline.SetSceneLights(job.SceneLights ?? CollectSceneLights(mask));
-            var exportWorld = job.World ?? GetRenderWorld(mask);
+            var exportWorld = _exportBreakers.Apply(job.World ?? GetRenderWorld(mask), settings, job.WaterTime, job.WaterDuration);
             var exportModelLod = BuildModelLodView(settings.RenderLod, viewCamera, exportWorld);
             VulkanVoxelRenderPipeline.PreparedWorkset? prepared = null;
             // 普通图片任务持有独立世界快照；先在后台构建和打包，避免导出首帧占住界面。
@@ -7283,6 +7339,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             _pluginRuntime.Dispose();
             _pluginRuntime = null;
             _project = null;
+            ReleaseRenderSnapshot();
             _statusText = UiText.Format($"项目设置格式不受支持：{exception.Message}");
             SetStatus(_statusText);
             RequestWelcomeWindow();
@@ -7345,6 +7402,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         ResetProjectAnimation();
         ResetTimelineWeather();
         _project = null;
+        ReleaseRenderSnapshot();
         _lastProjectSettingsSnapshot = string.Empty;
         _sceneDocument = null;
         _activeSceneRelativePath = "Scenes/主场景.mvox";

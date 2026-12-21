@@ -273,6 +273,12 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.DragFloat(UiText.Get("水面高度"), ref environment.WaterHeight, .1F, -100000F, 100000F, UiText.Get("%.1f 格"));
         DrawColorSlider(UiText.Get("水面颜色"), ref environment.WaterColor);
         DrawEnvironmentArea(ref environment.WaterArea, "水面范围");
+        ImGui.SeparatorText(UiText.Get("海岸与礁石"));
+        SliderFloat(UiText.Get("贴岸白沫"), ref environment.WaterShoreFoam, 0F, 1F, "%.2f");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("在水面与实体体素接触处生成碎浪，设为 0 关闭。"));
+        SliderFloat(UiText.Get("白沫宽度"), ref environment.WaterShoreWidth, .5F, 24F, UiText.Get("%.1f 格"));
+        SliderFloat(UiText.Get("拍岸浪高"), ref environment.WaterSplashHeight, 0F, 24F, UiText.Get("%.1f 格"));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("渲染和导出时在岸边生成卷起的浪头和水珠。设为 0 关闭。"));
         ImGui.SeparatorText(UiText.Get("波形"));
         if (environment.VoxelWater)
         {
