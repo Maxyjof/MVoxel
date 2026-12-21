@@ -48,6 +48,20 @@ On Windows x64, extract the entire ZIP and run `MVoxel.exe`. Select **English** 
 
 从“项目 → 导入”打开 `.vox` 时，编辑器会在后台读取文件、合并实例并整理材质，准备期间可取消。需要分别编辑模型时，可从欢迎页用 `.vox` 创建项目。对于不超过 200 万个占用体素且不超过 1024 个区块的场景，场景和实时渲染视口会保留全部区块，减少转动相机时的重复上传。此优化保留当前分辨率、模型精度和光照设置。渲染视图左上角显示当前 Vulkan 设备型号。比如“渲染中 36/128 RTX 4050”表示该显卡已累计 36 个样本，目标为 128 个。
 
+## 入门图文教程
+
+以下英文教程发布在 [itch.io 社区](https://maxyjof.itch.io/mvoxel/community)。第一次建模可以从第 01 课开始，已有模型可以直接从第 02 课练习动画，或从第 07 课导入角色。
+
+| 课次 | 英文图文 | 练习内容 |
+| --- | --- | --- |
+| 01 | [搭一台复古掌机](https://itch.io/t/7852477/build-a-retro-handheld-in-mvoxel-beginner-tutorial-with-a-24-36-grid) | 按 24 × 36 网格画外壳、屏幕和按钮 |
+| 02 | [让 Pip 弹起来](https://itch.io/t/7852763/animate-a-bouncing-cube-in-mvoxel-smooth-and-bezier-easing-with-three-keys) | 用三个位置键和左右过渡曲线调整起落速度 |
+| 03 | [给 Pip 搭摄影棚](https://itch.io/t/7853599/light-a-jumping-character-in-mvoxel-camera-sun-and-fill) | 固定机位，通过落影和补光表现离地高度 |
+| 04 | [让 Pip 眨眼](https://itch.io/t/7853609/animate-a-blink-in-mvoxel-with-five-voxel-snapshots) | 用五张体素快照控制闭眼时长 |
+| 05 | [编排双人表演](https://itch.io/t/7853618/mvoxel-05-a-conversation-in-six-frames-of-silence) | 错开两个跳跃片段，在六帧停顿里加入反应，再导出视频 |
+| 06 | [把摄影棚搬到海边](https://itch.io/t/7853620/a-sunset-in-voxels-two-ways-to-make-an-ocean-in-mvoxel) | 对比连续波面与方块浪，设置日落和远雾 |
+| 07 | [导入自己的角色](https://itch.io/t/7853630/bring-a-magicavoxel-vox-character-into-mvoxel-what-survives-a-round-trip) | 检查 MagicaVoxel `.vox` 形状动画，回读静态导出件 |
+
 ## 文档
 
 | 想做什么 | 从这里开始 |
