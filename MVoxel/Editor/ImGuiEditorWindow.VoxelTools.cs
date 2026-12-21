@@ -2181,6 +2181,11 @@ internal sealed partial class ImGuiEditorWindow
                 pipeline.SetEditRegionFrozen(false);
             }
             var settings = sceneSettings.CreateScenePreview();
+            // 只改本帧的预览副本。负视场参数由公共渲染参数打包器按正交半高生成。
+            settings.CameraProjection = camera.Orthographic
+                ? CameraProjectionMode.Orthographic : CameraProjectionMode.Perspective;
+            if (camera.Orthographic)
+                settings.CameraOrthoHalfHeight = size.Y * 0.5F * SceneProjection.WorldPerPixel(size, camera, 0F);
             settings.SceneBackgroundColor = _editorSettings.SceneRenderSettings.SceneBackgroundColor;
             var coreWatch = System.Diagnostics.Stopwatch.StartNew();
             double worldMs = 0, syncMs = 0;
@@ -2862,7 +2867,8 @@ internal sealed partial class ImGuiEditorWindow
     private VoxelDda.Hit? PickVoxel(Vector2 screenPixel, Vector2 origin, Vector2 size, SceneCamera camera)
     {
         var ray = SceneProjection.RayFromScreen(screenPixel, origin, size, camera);
-        var origin3 = new NumVector3(camera.Position.X, camera.Position.Y, camera.Position.Z);
+        var start = SceneProjection.RayOrigin(screenPixel, origin, size, camera);
+        var origin3 = new NumVector3(start.X, start.Y, start.Z);
         var direction3 = new NumVector3(ray.X, ray.Y, ray.Z);
         // 拾取应与场景实际显示一致：隐藏图层和切面后的体素不能抢占可见模型的命中。
         var visibleWorld = GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true));
@@ -3279,11 +3285,12 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var ray = SceneProjection.RayFromScreen(mouse, origin, size, camera);
+        var start = SceneProjection.RayOrigin(mouse, origin, size, camera);
         var maximumDistance = _sceneCameraDistance * 8F + 256F;
         //虚空优先落在 y=0 地面：俯视时和 MagicaVoxel 一样在空画布上直接铺一层
         if (MathF.Abs(ray.Y) > 0.02F)
         {
-            var t = -camera.Position.Y / ray.Y;
+            var t = -start.Y / ray.Y;
             if (t > 0F && t <= maximumDistance)
             {
                 normal = new VoxelCoord64(0, 1, 0);
@@ -3305,8 +3312,7 @@ internal sealed partial class ImGuiEditorWindow
             1 => new VoxelCoord64(0, sign, 0),
             _ => new VoxelCoord64(0, 0, sign),
         };
-        var originValue = forwardAxis == 0 ? camera.Position.X
-            : forwardAxis == 1 ? camera.Position.Y : camera.Position.Z;
+        var originValue = forwardAxis == 0 ? start.X : forwardAxis == 1 ? start.Y : start.Z;
         planeCell = (long)MathF.Floor(originValue) + sign * 32L;
         return true;
     }
@@ -3348,10 +3354,11 @@ internal sealed partial class ImGuiEditorWindow
         var ray = SceneProjection.RayFromScreen(mouse, origin, size, camera);
         var direction = axis == 0 ? ray.X : axis == 1 ? ray.Y : ray.Z;
         if (MathF.Abs(direction) < 1e-5F) return false;
-        var originValue = axis == 0 ? camera.Position.X : axis == 1 ? camera.Position.Y : camera.Position.Z;
+        var start = SceneProjection.RayOrigin(mouse, origin, size, camera);
+        var originValue = axis == 0 ? start.X : axis == 1 ? start.Y : start.Z;
         var t = (planeCell + 0.5F - originValue) / direction;
         if (t <= 0F || t > _sceneCameraDistance * 8F + 256F) return false;
-        var point = camera.Position + ray * t;
+        var point = start + ray * t;
         cell = axis switch
         {
             0 => new VoxelCoord64(planeCell, (long)MathF.Floor(point.Y), (long)MathF.Floor(point.Z)),

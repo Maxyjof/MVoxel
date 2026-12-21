@@ -124,6 +124,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private float _sceneNearClip = 0.05F;
     private float _sceneFarClip = 100000F;
     private float _sceneFieldOfView = 50F;
+    private bool _sceneOrthographic;
     private bool _showGrid = true;
     private bool _showVoxelOutlines = true;
     private bool _showSceneStatistics;
@@ -2332,8 +2333,9 @@ DockId=0x6A3C3007,0
         var sceneSettings = CurrentSceneRenderSettings;
         drawList.AddRectFilled(origin, origin + size, ToPackedColor(SceneBackgroundDisplayColor(_editorSettings.SceneRenderSettings)));
 
-        var gizmoCenter = origin + new Vector2(size.X - 58F, 76F);
-        var gizmoRadius = Math.Clamp(Math.Min(size.X, size.Y) * 0.07F, 28F, 36F);
+        var gizmoRadius = ImGui.GetFontSize() * 2.65F;
+        var inset = gizmoRadius + ImGui.GetFontSize() * 0.25F;
+        var gizmoCenter = origin + new Vector2(size.X - inset, inset);
         CancelFocusOnManualNavigation(origin, size, renderViewport: false);
         // 距离永远为正：旧状态或异常输入留下的负值在这里纠正
         _sceneCameraDistance = ClampSceneDistance(_sceneCameraDistance);
@@ -2533,16 +2535,10 @@ DockId=0x6A3C3007,0
             MathF.Cos(_sceneOrbitPitch) * MathF.Sin(_sceneOrbitYaw),
             MathF.Sin(_sceneOrbitPitch),
             MathF.Cos(_sceneOrbitPitch) * MathF.Cos(_sceneOrbitYaw));
-        // 有符号距离：负值表示相机已经越过观察点，视图翻转但枢轴不变
         var position = target + direction * ClampSceneDistance(_sceneCameraDistance);
-        var forward = Vector3.Normalize(target - position);
-        var right = Vector3.Cross(forward, Vector3.UnitY);
-        if (right.LengthSquared < 0.0001F)
-        {
-            right = Vector3.UnitX;
-        }
-
-        right = Vector3.Normalize(right);
+        var forward = -direction;
+        // 俯视和仰视时前向与世界 Y 轴平行，直接由偏航角求右向，避免离开极点时画面跳转。
+        var right = new Vector3(MathF.Cos(_sceneOrbitYaw), 0F, -MathF.Sin(_sceneOrbitYaw));
         var up = Vector3.Normalize(Vector3.Cross(right, forward));
         return new SceneCamera(position, target, forward, right, up)
         {
@@ -2551,6 +2547,7 @@ DockId=0x6A3C3007,0
             NearClip = MathF.Max(0.0001F, MathF.Min(_sceneNearClip, _sceneCameraDistance * 0.25F)),
             FarClip = _sceneFarClip,
             FieldOfViewDegrees = _sceneFieldOfView,
+            Orthographic = _sceneOrthographic,
         };
     }
 
@@ -3047,7 +3044,7 @@ DockId=0x6A3C3007,0
                 UiText.Format($"左键={ImGui.IsMouseDown(ImGuiMouseButton.Left)}，中键={ImGui.IsMouseDown(ImGuiMouseButton.Middle)}，右键={ImGui.IsMouseDown(ImGuiMouseButton.Right)}，") +
                 UiText.Format($"Shift={IsShiftPressed()}，CapsLock={IsCapsLockEnabled()}，距离={_sceneCameraDistance:0.000}，视口={size.X:0}x{size.Y:0}"));
         }
-        var gizmoHovered = inViewport && Vector2.Distance(mouse, gizmoCenter) <= gizmoRadius + 8F;
+        var gizmoHovered = inViewport && Vector2.Distance(mouse, gizmoCenter) <= gizmoRadius;
         if (!inViewport || !IsFocused || !ImGui.IsWindowHovered())
         {
             EndSceneMouseCapture(captureTarget);
@@ -3143,7 +3140,7 @@ DockId=0x6A3C3007,0
         {
             _sceneOrbitYaw += ViewportInputPolicy.OrbitYawDelta(io.MouseDelta.X);
             _sceneOrbitPitch = Math.Clamp(_sceneOrbitPitch + ViewportInputPolicy.OrbitPitchDelta(io.MouseDelta.Y),
-                -1.35F, 1.35F);
+                -MathF.PI / 2F, MathF.PI / 2F);
         }
 
         if (!gizmoHovered && ImGui.IsMouseDragging(ImGuiMouseButton.Middle))
@@ -3157,22 +3154,21 @@ DockId=0x6A3C3007,0
 
         if (gizmoHovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
         {
-            var camera = GetSceneCamera();
-            var axes = new[]
+            if (Vector2.Distance(mouse, gizmoCenter) <= gizmoRadius * HubRatio)
             {
-                (Axis: Vector3.UnitX, Yaw: MathF.PI / 2F, Pitch: 0F),
-                (Axis: Vector3.UnitY, Yaw: 0F, Pitch: 1.25F),
-                (Axis: Vector3.UnitZ, Yaw: 0F, Pitch: 0F),
-            };
-            var closest = axes
-                .Select(axis => (axis, point: gizmoCenter + ProjectDirection(axis.Axis, camera) * gizmoRadius * 0.76F))
-                .OrderBy(item => Vector2.DistanceSquared(mouse, item.point))
-                .First();
-            if (Vector2.Distance(mouse, closest.point) <= 18F)
+                _sceneOrthographic = !_sceneOrthographic;
+                SetStatus(UiText.Get(_sceneOrthographic ? "场景视图已切换到正交" : "场景视图已切换到透视"));
+            }
+            else
             {
-                _sceneOrbitYaw = closest.axis.Yaw;
-                _sceneOrbitPitch = closest.axis.Pitch;
-                SetStatus(UiText.Format($"已切换到 {AxisName(closest.axis.Axis)} 视图"));
+                foreach (var node in OrientationNodes(gizmoCenter, gizmoRadius, GetSceneCamera()).Reverse())
+                {
+                    if (Vector2.Distance(mouse, node.Point) > node.Radius) continue;
+                    _sceneOrbitYaw = node.Yaw;
+                    _sceneOrbitPitch = node.Pitch;
+                    SetStatus(UiText.Format($"已切换到 {node.Label} 视图"));
+                    break;
+                }
             }
         }
 
@@ -3463,9 +3459,10 @@ DockId=0x6A3C3007,0
     {
         if (!SceneProjection.Project(worldPoint, origin, size, camera, out var screenPoint, out _)) return false;
         var ray = SceneProjection.RayFromScreen(screenPoint, origin, size, camera);
-        var cameraPosition = new NumVector3(camera.Position.X, camera.Position.Y, camera.Position.Z);
+        var start = SceneProjection.RayOrigin(screenPoint, origin, size, camera);
+        var cameraPosition = new NumVector3(start.X, start.Y, start.Z);
         var direction = new NumVector3(ray.X, ray.Y, ray.Z);
-        var pointDistance = Vector3.Distance(camera.Position, worldPoint);
+        var pointDistance = Vector3.Distance(start, worldPoint);
         var near = float.IsFinite(camera.NearClip) ? Math.Max(0.001F, camera.NearClip) : SceneProjection.Near;
         if (pointDistance <= near)
         {
@@ -3599,7 +3596,7 @@ DockId=0x6A3C3007,0
             var center = (surface.Corners[0] + surface.Corners[1] + surface.Corners[2] + surface.Corners[3]) / 4F;
             // CPU 回退没有硬件深度缓冲；先剔除背向面，避免模型背面的面片在
             // 斜视角被错误排到前景。法线来自体素外露面的固定朝向，和顶点绕序无关。
-            if (Vector3.Dot(surface.Normal, camera.Position - center) <= 0.0001F) continue;
+            if (Vector3.Dot(surface.Normal, camera.Orthographic ? -camera.Forward : camera.Position - center) <= 0.0001F) continue;
 
             for (var index = 0; index < surface.Corners.Length; index++)
                 cameraSpace[index] = SceneProjection.ToCameraSpace(surface.Corners[index], camera);
@@ -3913,46 +3910,65 @@ DockId=0x6A3C3007,0
         return direction;
     }
 
-    private bool DrawOrientationGizmo(ImDrawListPtr drawList, Vector2 center, float radius, SceneCamera camera, bool hovered)
+    private const float HubRatio = 0.26F;
+    private readonly record struct OrientationNode(Vector2 Point, float Radius, float Depth, string Label,
+        Color Color, float Yaw, float Pitch);
+
+    // 远端先画，点击时按相反顺序命中。沿视线重叠的轴端给中心投影按钮让位。
+    private static IEnumerable<OrientationNode> OrientationNodes(Vector2 center, float radius, SceneCamera camera)
     {
-        var io = ImGui.GetIO();
-        var panelRadius = radius + 8F;
-        drawList.AddCircleFilled(center, panelRadius, ToPackedColor(Color.FromArgb(215, 28, 36, 48)), 32);
-        drawList.AddCircle(center, panelRadius, ToPackedColor(Color.FromArgb(210, 155, 173, 194)), 32, 1.2F);
+        var nodes = new List<OrientationNode>(6);
+        AddAxis(Vector3.UnitX, "X", Color.FromArgb(248, 90, 112), MathF.PI / 2F, 0F);
+        AddAxis(Vector3.UnitY, "Y", Color.FromArgb(116, 218, 107), 0F, MathF.PI / 2F);
+        AddAxis(Vector3.UnitZ, "Z", Color.FromArgb(87, 159, 255), 0F, 0F);
+        return nodes.OrderByDescending(node => node.Depth);
 
-        var axes = new[]
+        void AddAxis(Vector3 axis, string label, Color color, float yaw, float pitch)
         {
-            (Axis: Vector3.UnitX, Label: "X", Color: Color.FromArgb(255, 238, 92, 98)),
-            (Axis: Vector3.UnitY, Label: "Y", Color: Color.FromArgb(255, 96, 220, 136)),
-            (Axis: Vector3.UnitZ, Label: "Z", Color: FromArgb(255, 92, 158, 248)),
-        };
-        var points = axes
-            .Select(axis => (axis, point: center + ProjectDirection(axis.Axis, camera) * radius * 0.76F))
-            .OrderBy(item => Vector3.Dot(item.axis.Axis, camera.Forward))
-            .ToArray();
-        foreach (var item in points)
-        {
-            var color = ToPackedColor(item.axis.Color);
-            drawList.AddLine(center, item.point, color, 3F);
-            drawList.AddCircleFilled(item.point, 5F, color, 12);
-            drawList.AddCircle(item.point, 7F, ToPackedColor(Color.FromArgb(180, 8, 12, 18)), 12, 1.2F);
-            drawList.AddText(item.point + new Vector2(7F, -7F), color, item.axis.Label);
+            var offset = ProjectDirection(axis, camera) * radius * 0.72F;
+            if (offset.Length() < radius * (HubRatio + 0.2F)) return;
+            var depth = Vector3.Dot(axis, camera.Forward);
+            nodes.Add(new(center + offset, radius * 0.23F, depth, label, color, yaw, pitch));
+            nodes.Add(new(center - offset, radius * 0.145F, -depth, "-" + label, color,
+                pitch == 0F ? yaw - MathF.PI : yaw, -pitch));
         }
-        drawList.AddCircleFilled(center, 4F, ToPackedColor(Color.FromArgb(235, 220, 228, 238)), 16);
-
-        var mouse = io.MousePos;
-        if (!hovered)
-        {
-            return Vector2.Distance(mouse, center) <= radius + 8F;
-        }
-
-        drawList.AddCircle(center, panelRadius + 2F, ToPackedColor(EditorPalette.Accent), 32, 1.2F);
-        return true;
     }
 
-    private static string AxisName(Vector3 axis)
+    private static void DrawOrientationGizmo(ImDrawListPtr drawList, Vector2 center, float radius,
+        SceneCamera camera, bool hovered)
     {
-        return axis == Vector3.UnitX ? "X" : axis == Vector3.UnitY ? "Y" : "Z";
+        var hub = radius * HubRatio;
+        var overHub = hovered && Vector2.Distance(ImGui.GetIO().MousePos, center) <= hub;
+        var ink = ToPackedColor(Color.FromArgb(19, 25, 34));
+        var white = ToPackedColor(Color.White);
+        if (hovered)
+            drawList.AddCircleFilled(center, radius, ToPackedColor(Color.FromArgb(135, 37, 43, 53)), 48);
+
+        foreach (var node in OrientationNodes(center, radius, camera))
+        {
+            var positive = node.Label.Length == 1;
+            var hot = hovered && !overHub && Vector2.Distance(ImGui.GetIO().MousePos, node.Point) <= node.Radius;
+            var color = hot ? white : ToPackedColor(node.Color);
+            if (positive) drawList.AddLine(center, node.Point, color, radius * 0.06F);
+            drawList.AddCircleFilled(node.Point, node.Radius, positive ? color : ink, 24);
+            drawList.AddCircle(node.Point, node.Radius, positive ? ink : color, 24, radius * 0.04F);
+            if (positive)
+                drawList.AddText(node.Point - ImGui.CalcTextSize(node.Label) / 2F, ink, node.Label);
+        }
+
+        var accent = ToPackedColor(Color.FromArgb(115, 212, 255));
+        drawList.AddCircleFilled(center, hub, camera.Orthographic ? accent : ink, 32);
+        drawList.AddCircle(center, hub, overHub ? white : camera.Orthographic ? ink : accent, 32,
+            hub * (overHub ? 0.22F : 0.12F));
+        var top = new Vector2(camera.Orthographic ? 0.51F : 0.26F, -0.4F) * hub;
+        var bottom = new Vector2(camera.Orthographic ? 0.51F : 0.61F, 0.4F) * hub;
+        drawList.AddQuad(center + new Vector2(-top.X, top.Y), center + top, center + bottom,
+            center + new Vector2(-bottom.X, bottom.Y), camera.Orthographic ? ink : white, hub * 0.16F);
+        if (overHub)
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SetTooltip(UiText.Get(camera.Orthographic ? "正交视图，点击切换到透视" : "透视视图，点击切换到正交"));
+        }
     }
 
     private readonly record struct PreviewVoxel(Vector3 Center, Color Color);

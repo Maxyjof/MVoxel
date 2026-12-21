@@ -1070,7 +1070,7 @@ internal sealed partial class ImGuiEditorWindow
         _voxelSelectionGizmoStartMinimum = data.Minimum;
         _voxelSelectionGizmoStartSize = data.Size;
         _voxelSelectionGizmoPixelsPerUnit =
-            MathF.Max(.001F, SceneProjection.FocalLength(size, camera) / MathF.Max(1F, depth));
+            MathF.Max(.001F, 1F / SceneProjection.WorldPerPixel(size, camera, MathF.Max(1F, depth)));
     }
 
     /// <summary>

@@ -101,7 +101,7 @@ internal sealed partial class ImGuiEditorWindow
         var cameraObject = GetActiveRenderCameraObject();
         var camera = cameraObject is null ? GetSceneCamera() : ToSceneCamera(cameraObject);
         var settings = ResolveRenderSettings(cameraObject);
-        return camera with { FieldOfViewDegrees = settings.CameraFovDegrees };
+        return camera with { FieldOfViewDegrees = settings.CameraFovDegrees, Orthographic = false };
     }
 
     /// <summary>

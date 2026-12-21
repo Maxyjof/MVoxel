@@ -76,6 +76,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 long start = Stopwatch.GetTimestamp();
                 float focal = SceneProjection.FocalLength(size, camera);
+                float orthoScale = camera.Orthographic ? focal / SceneProjection.OrthographicDistance(camera) : 0F;
                 int count = 0;
                 while (_cells.MoveNext())
                 {
@@ -83,7 +84,7 @@ internal sealed partial class ImGuiEditorWindow
                     var v = SceneProjection.ToCameraSpace(new Vector3(p.X + .5f, p.Y + .5f, p.Z + .5f), camera);
                     if (v.Z >= SceneProjection.NearPlaneOf(camera) && (camera.FarClip <= 0 || v.Z < camera.FarClip))
                     {
-                        float scale = focal / v.Z;
+                        float scale = camera.Orthographic ? orthoScale : focal / v.Z;
                         float x = width * .5f + scale * v.X, y = height * .5f - scale * v.Y;
                         float r = scale * .63f;
                         int right = Math.Min(width, (int)MathF.Ceiling(x + r));

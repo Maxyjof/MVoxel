@@ -6675,7 +6675,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     // 相邻体素的两侧描边会并排出现，每侧按半个屏幕像素计算；
                     // 不设置世界单位下限，否则相机靠近时黑线会突然变粗。
                     // 宽度取约 1.6 个世界像素：太细会被抗锯齿采样稀释成半透明灰边
-                    float outlineWidth = max(1e-6, hitDistance / max(values[3], 1.0) * 1.6);
+                    float orthoPixel = -values[87] * 2.0 / max(values[15], 1.0);
+                    float worldPixel = values[87] < 0.0 ? orthoPixel : hitDistance / max(values[3], 1.0);
+                    float outlineWidth = max(1e-6, worldPixel * 1.6);
                     float outlineAmount = 1.0 - smoothstep(0.0, outlineWidth, edgeDistance);
                     // 再走一遍 smoothstep，让面色到描边色是连续过渡而不是一条硬线
                     outlineAmount = outlineAmount * outlineAmount * (3.0 - 2.0 * outlineAmount);
@@ -6687,7 +6689,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         : abs(hitNormal.y) > 0.5
                             ? min(outlineExtent.x, outlineExtent.z)
                             : min(outlineExtent.x, outlineExtent.y);
-                    float projectedSpan = faceSpan * max(values[3], 1.0) / max(hitDistance, 1.0);
+                    float projectedSpan = values[87] < 0.0 ? faceSpan / orthoPixel
+                        : faceSpan * max(values[3], 1.0) / max(hitDistance, 1.0);
                     outlineAmount *= smoothstep(2.0, 9.0, projectedSpan);
                     vec3 faceColor = hitLinearColor;
                     if (values[113] > 0.5)
@@ -7668,12 +7671,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         return;
                     }
                     vec2 p = (gridOrigin + t * ray).xz;
+                    // 正交投影偏移射线起点，只有透视射线的方向差会随距离放大。
                     float gridWpp = values[87] < 0.0
-                        ? -values[87] * 2.0 / max(float(height), 1.0) : 1.0 / focalPixels;
+                        ? -values[87] * 2.0 / max(float(height), 1.0) : t / focalPixels;
                     vec3 dx = right * gridWpp;
                     vec3 dy = -up * gridWpp;
-                    vec2 dpdx = (t * (dx - ray * dx.y / ray.y)).xz;
-                    vec2 dpdy = (t * (dy - ray * dy.y / ray.y)).xz;
+                    vec2 dpdx = (dx - ray * dx.y / ray.y).xz;
+                    vec2 dpdy = (dy - ray * dy.y / ray.y).xz;
                     vec2 footprint = max(abs(dpdx) + abs(dpdy), vec2(1e-6));
                     float baseStep = max(values[P_GRID_STEP], 0.001);
                     float level = max(0.0, log2(max(footprint.x, footprint.y) * 8.0 / baseStep));

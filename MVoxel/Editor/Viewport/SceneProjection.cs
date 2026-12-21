@@ -29,10 +29,13 @@ internal readonly record struct SceneCamera(Vector3 Position, Vector3 Target, Ve
     /// 视场角，零值表示使用兼容默认焦距
     /// </summary>
     public float FieldOfViewDegrees { get; init; }
+
+    /// <summary>正交观察时保持注视点所在平面的显示比例。</summary>
+    public bool Orthographic { get; init; }
 }
 
 /// <summary>
-/// 场景视图的针孔投影与裁剪，网格、坐标轴、GPU 着色器与鼠标拾取共用
+/// 场景视图的透视与正交投影、裁剪，网格、坐标轴、GPU 着色器与鼠标拾取共用
 /// 同一套约定：屏幕坐标自上而下，焦距以像素计
 /// </summary>
 internal static class SceneProjection
@@ -67,8 +70,17 @@ internal static class SceneProjection
         return float.IsFinite(focal) && focal > 1F ? focal : FocalLength(size);
     }
 
+    /// <summary>正交投影的参考距离，切换时注视平面上的模型尺寸保持不变。</summary>
+    internal static float OrthographicDistance(SceneCamera camera) =>
+        Math.Max(Near, (camera.Target - camera.Position).Length);
+
+    /// <summary>给定相机空间深度处，一个视口像素对应的世界距离。</summary>
+    internal static float WorldPerPixel(Vector2 size, SceneCamera camera, float depth) =>
+        (camera.Orthographic ? OrthographicDistance(camera) : Math.Max(NearPlane(camera), depth)) /
+        Math.Max(1F, FocalLength(size, camera));
+
     /// <summary>
-    /// 先在相机空间裁剪线段再做透视除法。仅因某个端点在相机背后就整条丢弃
+    /// 先在相机空间裁剪线段再做投影。仅因某个端点在相机背后就整条丢弃
     /// 会让脚下的地面网格凭空消失，所以必须保留可见部分
     /// </summary>
     /// <param name="start">世界起点</param>
@@ -81,28 +93,7 @@ internal static class SceneProjection
     /// <returns>线段是否有可见部分</returns>
     internal static bool ClipLine(Vector3 start, Vector3 end, Vector2 origin, Vector2 size,
         SceneCamera camera, out Vector2 a, out Vector2 b)
-    {
-        a = b = default;
-        if (size.X <= 0 || size.Y <= 0) return false;
-        var p = ToCamera(start, camera);
-        var q = ToCamera(end, camera);
-        var near = NearPlane(camera);
-        var far = FarPlane(camera);
-        var focal = FocalLength(size, camera);
-        var xSlope = size.X / (2F * focal);
-        var ySlope = size.Y / (2F * focal);
-        var lower = 0F;
-        var upper = 1F;
-        if (!ClipPlane(p.Z - near, q.Z - near, ref lower, ref upper) ||
-            !ClipPlane(far - p.Z, far - q.Z, ref lower, ref upper) ||
-            !ClipPlane(p.Z * xSlope + p.X, q.Z * xSlope + q.X, ref lower, ref upper) ||
-            !ClipPlane(p.Z * xSlope - p.X, q.Z * xSlope - q.X, ref lower, ref upper) ||
-            !ClipPlane(p.Z * ySlope + p.Y, q.Z * ySlope + q.Y, ref lower, ref upper) ||
-            !ClipPlane(p.Z * ySlope - p.Y, q.Z * ySlope - q.Y, ref lower, ref upper)) return false;
-        a = ProjectCamera(p + (q - p) * lower, origin, size, camera);
-        b = ProjectCamera(p + (q - p) * upper, origin, size, camera);
-        return float.IsFinite(a.X) && float.IsFinite(a.Y) && float.IsFinite(b.X) && float.IsFinite(b.Y);
-    }
+        => ClipLineWithWorld(start, end, origin, size, camera, out _, out _, out a, out b);
 
     /// <summary>
     /// 裁剪线段并同时返回裁剪后的世界端点
@@ -130,14 +121,16 @@ internal static class SceneProjection
         var focal = FocalLength(size, camera);
         var xSlope = size.X / (2F * focal);
         var ySlope = size.Y / (2F * focal);
+        var pScale = camera.Orthographic ? OrthographicDistance(camera) : p.Z;
+        var qScale = camera.Orthographic ? pScale : q.Z;
         var lower = 0F;
         var upper = 1F;
         if (!ClipPlane(p.Z - near, q.Z - near, ref lower, ref upper) ||
             !ClipPlane(far - p.Z, far - q.Z, ref lower, ref upper) ||
-            !ClipPlane(p.Z * xSlope + p.X, q.Z * xSlope + q.X, ref lower, ref upper) ||
-            !ClipPlane(p.Z * xSlope - p.X, q.Z * xSlope - q.X, ref lower, ref upper) ||
-            !ClipPlane(p.Z * ySlope + p.Y, q.Z * ySlope + q.Y, ref lower, ref upper) ||
-            !ClipPlane(p.Z * ySlope - p.Y, q.Z * ySlope - q.Y, ref lower, ref upper)) return false;
+            !ClipPlane(pScale * xSlope + p.X, qScale * xSlope + q.X, ref lower, ref upper) ||
+            !ClipPlane(pScale * xSlope - p.X, qScale * xSlope - q.X, ref lower, ref upper) ||
+            !ClipPlane(pScale * ySlope + p.Y, qScale * ySlope + q.Y, ref lower, ref upper) ||
+            !ClipPlane(pScale * ySlope - p.Y, qScale * ySlope - q.Y, ref lower, ref upper)) return false;
 
         clippedStart = start + (end - start) * lower;
         clippedEnd = start + (end - start) * upper;
@@ -213,16 +206,26 @@ internal static class SceneProjection
         return result;
     }
 
+    /// <summary>透视射线共用相机位置，正交射线的起点随屏幕位置在相机平面上平移。</summary>
+    internal static Vector3 RayOrigin(Vector2 screen, Vector2 origin, Vector2 size, SceneCamera camera)
+    {
+        if (!camera.Orthographic) return camera.Position;
+        var offset = (screen - origin - size / 2F) * WorldPerPixel(size, camera, 0F);
+        return camera.Position + camera.Right * offset.X - camera.Up * offset.Y;
+    }
+
     /// <summary>
-    /// 由屏幕点反算世界空间单位射线，作为 Project 的精确逆运算
+    /// 由屏幕点反算世界空间单位方向，与 RayOrigin 配合构成 Project 的逆运算
     /// 地面网格覆盖范围来自真实视锥与地面的交点
-    /// </summary>    /// <param name="screen">屏幕坐标</param>
+    /// </summary>
+    /// <param name="screen">屏幕坐标</param>
     /// <param name="origin">视口左上角屏幕坐标</param>
     /// <param name="size">视口尺寸</param>
     /// <param name="camera">观察相机</param>
     /// <returns>单位方向射线</returns>
     internal static Vector3 RayFromScreen(Vector2 screen, Vector2 origin, Vector2 size, SceneCamera camera)
     {
+        if (camera.Orthographic) return camera.Forward;
         var focal = FocalLength(size, camera);
         var offset = (screen - origin - size / 2F) / Math.Max(1F, focal);
         var direction = camera.Forward + camera.Right * offset.X - camera.Up * offset.Y;
@@ -261,6 +264,7 @@ internal static class SceneProjection
         var rightExtent = half * (MathF.Abs(right.X) + MathF.Abs(right.Y) + MathF.Abs(right.Z));
         var upExtent = half * (MathF.Abs(up.X) + MathF.Abs(up.Y) + MathF.Abs(up.Z));
         var forwardExtent = half * (MathF.Abs(forward.X) + MathF.Abs(forward.Y) + MathF.Abs(forward.Z));
+        var orthoDistance = camera.Orthographic ? OrthographicDistance(camera) : 0F;
         return coordinate =>
         {
             var baseX = (float)((double)coordinate.X * VoxelWorld.ChunkSize);
@@ -279,10 +283,11 @@ internal static class SceneProjection
             var zMin = z - forwardExtent - margin;
             var zMax = z + forwardExtent + margin;
             if (zMax < near || zMin > far) return false;
-            if (xMin - zMax * xSlope >= 0F) return false;
-            if (xMax + zMax * xSlope <= 0F) return false;
-            if (yMin - zMax * ySlope >= 0F) return false;
-            if (yMax + zMax * ySlope <= 0F) return false;
+            var scale = orthoDistance > 0F ? orthoDistance : zMax;
+            if (xMin - scale * xSlope >= 0F) return false;
+            if (xMax + scale * xSlope <= 0F) return false;
+            if (yMin - scale * ySlope >= 0F) return false;
+            if (yMax + scale * ySlope <= 0F) return false;
             return true;
         };
     }
@@ -330,6 +335,9 @@ internal static class SceneProjection
         var projection = HashCode.Combine(width, height,
             (long)MathF.Round(camera.FieldOfViewDegrees * 10F),
             MathF.Round(NearPlane(camera) * 100F), MathF.Round(FarPlane(camera) * 100F));
+        // 正交视柱不随深度展开，微小的转角也会让远处区块进入画面。
+        if (camera.Orthographic)
+            projection = HashCode.Combine(projection, camera.Forward, camera.Right, OrthographicDistance(camera));
         var hash = HashCode.Combine(px, py, pz, fx, fy, fz, projection);
         return 1L | ((long)hash << 1);
     }
@@ -341,8 +349,7 @@ internal static class SceneProjection
     }
 
     private static Vector2 ProjectCamera(Vector3 p, Vector2 origin, Vector2 size, SceneCamera camera) =>
-        origin + size / 2F + new Vector2(p.X, -p.Y) * (FocalLength(size, camera) /
-            Math.Max(NearPlane(camera), p.Z));
+        origin + size / 2F + new Vector2(p.X, -p.Y) / WorldPerPixel(size, camera, p.Z);
 
     private static float NearPlane(SceneCamera camera) =>
         float.IsFinite(camera.NearClip) ? Math.Clamp(camera.NearClip, 0.001F, 1_000_000F) : Near;

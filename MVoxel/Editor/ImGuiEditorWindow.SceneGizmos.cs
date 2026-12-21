@@ -442,7 +442,7 @@ internal sealed partial class ImGuiEditorWindow
             DrawSurfaceDepositBox(drawList, origin, size, camera, selected, component);
         var pivot = GetGizmoPivot(selected);
         if (!SceneProjection.Project(pivot, origin, size, camera, out var pivotScreen, out var depth)) return;
-        var unitsPerPixel = Math.Max(0.0001F, depth / MathF.Max(1F, SceneProjection.FocalLength(size, camera)));
+        var unitsPerPixel = Math.Max(0.0001F, SceneProjection.WorldPerPixel(size, camera, depth));
         var probeComponent = selected.Components.FirstOrDefault(SceneComponentTypes.IsProbeVolume);
         if (probeComponent is not null)
         {
@@ -862,7 +862,7 @@ internal sealed partial class ImGuiEditorWindow
         _sceneGizmoProbeStartSize = new System.Numerics.Vector3(probe.SizeX, probe.SizeY, probe.SizeZ);
         _sceneGizmoProbeStartOffset = new System.Numerics.Vector3(probe.OffsetX, probe.OffsetY, probe.OffsetZ);
         _sceneGizmoDragPixelsPerUnit =
-            MathF.Max(.001F, SceneProjection.FocalLength(size, camera) / MathF.Max(1F, depth));
+            MathF.Max(.001F, 1F / SceneProjection.WorldPerPixel(size, camera, MathF.Max(1F, depth)));
         _sceneGizmoPivotScreen = mouse;
     }
 
@@ -1120,7 +1120,7 @@ internal sealed partial class ImGuiEditorWindow
                 _sceneGizmoDragging = true;
                 SceneProjection.Project(GetObjectWorldPosition(selected), origin, size, camera, out _, out var rangeDepth);
                 _sceneGizmoDragPixelsPerUnit = MathF.Max(0.001F,
-                    SceneProjection.FocalLength(size, camera) / MathF.Max(1F, rangeDepth));
+                    1F / SceneProjection.WorldPerPixel(size, camera, MathF.Max(1F, rangeDepth)));
                 return true;
             }
         }
@@ -1181,7 +1181,7 @@ internal sealed partial class ImGuiEditorWindow
         if (IsCurveEditing(selected)) return false;
         var pivot = GetGizmoPivot(selected);
         if (!SceneProjection.Project(pivot, origin, size, camera, out var pivotScreen, out var depth)) return false;
-        var unitsPerPixel = MathF.Max(0.0001F, depth / MathF.Max(1F, SceneProjection.FocalLength(size, camera)));
+        var unitsPerPixel = MathF.Max(0.0001F, SceneProjection.WorldPerPixel(size, camera, depth));
         if (_sceneGizmoMode == SceneGizmoMode.All)
         {
             foreach (var mode in new[] { SceneGizmoMode.Move, SceneGizmoMode.Rotate, SceneGizmoMode.Scale })

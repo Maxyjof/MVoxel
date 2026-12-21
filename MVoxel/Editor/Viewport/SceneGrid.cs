@@ -140,11 +140,10 @@ internal static class SceneGrid
 
                 // 与 GPU 解析网格对齐观感：统一线色、0.72 透明度上限，
                 // 按像素足迹（等效 GPU 的 LOD 层级）和视线俯仰（地平线渐隐）淡出
-                var footprint = lineStep * SceneProjection.FocalLength(size, camera) /
-                                Math.Max(camera.NearClip, depth);
+                var footprint = lineStep / SceneProjection.WorldPerPixel(size, camera, depth);
                 var level = MathF.Log2(Math.Max(1F, footprint * 8F / Math.Max(0.001F, lineStep)));
                 var distanceFade = 1F / (1F + Math.Max(0F, level) * 0.16F);
-                var rayDirection = mid - camera.Position;
+                var rayDirection = camera.Orthographic ? camera.Forward : mid - camera.Position;
                 var rayLength = MathF.Sqrt(rayDirection.X * rayDirection.X +
                                            rayDirection.Y * rayDirection.Y +
                                            rayDirection.Z * rayDirection.Z);
@@ -172,11 +171,13 @@ internal static class SceneGrid
         foreach (var x in new[] { 0.02F, 0.5F, 0.98F })
         foreach (var y in new[] { 0.02F, 0.5F, 0.98F })
         {
-            var ray = SceneProjection.RayFromScreen(origin + new Vector2(size.X * x, size.Y * y), origin, size, camera);
-            if (ray.Y >= -0.0001F) continue;
-            var rayDistance = -camera.Position.Y / ray.Y;
+            var screen = origin + new Vector2(size.X * x, size.Y * y);
+            var rayOrigin = SceneProjection.RayOrigin(screen, origin, size, camera);
+            var ray = SceneProjection.RayFromScreen(screen, origin, size, camera);
+            if (MathF.Abs(ray.Y) < 0.0001F) continue;
+            var rayDistance = -rayOrigin.Y / ray.Y;
             if (!float.IsFinite(rayDistance) || rayDistance <= 0F || rayDistance > maximumRayDistance) continue;
-            var hit = camera.Position + ray * rayDistance;
+            var hit = rayOrigin + ray * rayDistance;
             maximum = Math.Max(maximum, Math.Max(Math.Abs(hit.X - camera.Target.X), Math.Abs(hit.Z - camera.Target.Z)));
         }
 

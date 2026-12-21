@@ -155,7 +155,7 @@ internal sealed partial class ImGuiEditorWindow
         var point = points[_curvePointIndex];
         var pointWorld = CurveLocalToWorld(owner, point.Position);
         if (!SceneProjection.Project(pointWorld, origin, size, camera, out var pivotScreen, out var depth)) return;
-        var unitsPerPixel = MathF.Max(0.0001F, depth / MathF.Max(1F, SceneProjection.FocalLength(size, camera)));
+        var unitsPerPixel = MathF.Max(0.0001F, SceneProjection.WorldPerPixel(size, camera, depth));
         CurveSpline.BasisAt(data, _curvePointIndex, out var up, out _);
         // 左侧工具的平移/旋转/缩放手柄只作用于控制点；切线与朝向手柄没有这些语义
         if (_curveActiveHandle != CurveHandleKind.Point) return;
@@ -378,7 +378,7 @@ internal sealed partial class ImGuiEditorWindow
         var point = points[index];
         var pointWorld = CurveLocalToWorld(owner, point.Position);
         if (!SceneProjection.Project(pointWorld, origin, size, camera, out var pivotScreen, out var depth)) return false;
-        var unitsPerPixel = MathF.Max(0.0001F, depth / MathF.Max(1F, SceneProjection.FocalLength(size, camera)));
+        var unitsPerPixel = MathF.Max(0.0001F, SceneProjection.WorldPerPixel(size, camera, depth));
 
         // 与对象手柄同样的命中顺序：先判当前工具的手柄，再判控制点与切线
         if (_sceneGizmoMode == SceneGizmoMode.Move)
@@ -469,7 +469,7 @@ internal sealed partial class ImGuiEditorWindow
                     out var screen, out var candidateDepth)) continue;
             if (Vector2.Distance(mouse, screen) > 8F) continue;
             var candidateUnits = MathF.Max(0.0001F,
-                candidateDepth / MathF.Max(1F, SceneProjection.FocalLength(size, camera)));
+                SceneProjection.WorldPerPixel(size, camera, candidateDepth));
             _curvePage = CurvePage.Points;
             _curvePointIndex = candidate;
             _curveActiveHandle = CurveHandleKind.Point;
