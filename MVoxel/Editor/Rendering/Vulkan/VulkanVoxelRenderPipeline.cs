@@ -4609,6 +4609,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private static readonly string SceneComputeShader =
         "#version 450\n\n" + VoxelRenderParameters.Defines() + "\n" +
         SceneShaderBody.Replace("/* EMISSIVE_SAMPLING */", EmissiveSamplingShader)
+            .Replace("/* BACKDROP */", BackdropShader)
             .Replace("/* BLOCK_SEA */", BlockSeaShader)
             .Replace("/* SUN_DEPTH */", SunDepthShader)
             .Replace("/* SUN_RECONSTRUCTION */", SunReconstructionShader);
@@ -4619,6 +4620,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         "#version 460\n#extension GL_EXT_ray_query : require\n\n" +
         VoxelRenderParameters.Defines() + "\n#define P_HW_RT 1\n" +
         SceneShaderBody.Replace("/* EMISSIVE_SAMPLING */", EmissiveSamplingShader)
+            .Replace("/* BACKDROP */", BackdropShader)
             .Replace("/* BLOCK_SEA */", BlockSeaShader)
             .Replace("/* SUN_DEPTH */", SunDepthShader)
             .Replace("/* SUN_RECONSTRUCTION */", SunReconstructionShader);
@@ -6059,12 +6061,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return background / max(exposureScale, 1e-6);
         }
 
+        /* BACKDROP */
+
         vec3 Ground(vec3 rayOrigin, vec3 rayDirection, float hitDistance, bool pathMode)
         {
             vec3 point = rayOrigin + rayDirection * hitDistance;
             // 两种模式都在 PostProcess 的最后一步转为显示空间；实时模式不能提前
             // LinearToDisplay，否则背景和地面会被 Gamma/色调曲线重复处理而发灰。
             vec3 groundColor = vec3(values[36], values[37], values[38]);
+            if (values[P_TERRAIN_VARIATION] > 0.0 && values[35] > 0.5)
+            {
+                vec2 cell = floor(point.xz / values[P_TERRAIN_CELL_SIZE]);
+                uint seed = uint(values[P_TERRAIN_SEED]);
+                vec2 uv = (cell+.5)*values[P_TERRAIN_CELL_SIZE]/values[P_TERRAIN_PATCH_SIZE];
+                float patchValue = ArtNoise(uv,seed)*.72+ArtNoise(uv*2.13,seed+7u)*.28;
+                float speckle = ArtHash(ivec2(cell),seed+17u);
+                float amount = smoothstep(.23,.78,patchValue+.23*(speckle-.5));
+                groundColor = mix(groundColor,ArtColor(P_TERRAIN_TINT),amount*values[P_TERRAIN_VARIATION]);
+            }
             float groundHorizonTransition = max(values[34], 0.0);
             if (groundHorizonTransition > 0.0)
             {
@@ -6578,7 +6592,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             }
         }
 
-        vec3 TracePath(vec3 rayOrigin, vec3 rayDirection, inout uint state, bool pathMode,
+        vec3 TracePath(vec3 rayOrigin, vec3 rayDirection, inout uint state, bool pathMode, vec2 screenUV,
             out bool primarySurfaceHit, out float primarySurfaceDistance, out vec3 primaryNormal,
             out bool primarySelected)
         {
@@ -6617,7 +6631,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 bool waterHit = false;
                 bool voxelHit = TraceClosest(rayOrigin, rayDirection, hitDistance, hitNormal, hitColor, hitFlags, hitSlot, hitCell, hitExtent, false, hasPendingInterface);
                 float groundDistance = (values[35] > 0.5 || (!pathMode && values[90] > 0.5 && values[115] < 0.5)) && abs(rayDirection.y) > 0.00001
-                    ? -rayOrigin.y / rayDirection.y : 3.402823e+38;
+                    ? (values[P_TERRAIN_HEIGHT]-rayOrigin.y) / rayDirection.y : 3.402823e+38;
                 if (groundDistance <= 0.001 || (groundDistance < seaMiss &&
                     !InsideArea(P_GROUND_AREA,rayOrigin.xz+rayDirection.xz*groundDistance))) groundDistance = seaMiss;
                 vec3 seaNormal;
@@ -6702,7 +6716,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     }
                     else
                     {
-                        vec3 skyRadiance = pathMode
+                        vec3 skyRadiance = values[P_SCENE_PREVIEW] < .5 && bounce == 0 && values[P_SKY_ART_ENABLED] > .5
+                            ? PaintedSky(screenUV) : pathMode
                             ? BackgroundRadiance()
                             : values[115] < 0.5
                                 ? Sky(rayDirection)
@@ -6725,7 +6740,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     }
                     else
                     {
-                        vec3 skyRadiance = pathMode ? BackgroundRadiance() : Sky(rayDirection);
+                        vec3 skyRadiance = values[P_SCENE_PREVIEW] < .5 && values[P_SKY_ART_ENABLED] > .5
+                            ? PaintedSky(screenUV) : pathMode ? BackgroundRadiance() : Sky(rayDirection);
                         skyRadiance = ApplySkyFog(rayOrigin, rayDirection, skyRadiance, values[P_FOG_START]);
                         radiance += throughput * skyRadiance;
                     }
@@ -7747,7 +7763,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 vec3 sampleNormal;
                 bool sampleSelected;
                 gSceneOutlineMask = 0.0;
-                vec3 tracedColor = TracePath(sampleOrigin, direction, state, pathMode,
+                vec3 tracedColor = TracePath(sampleOrigin, direction, state, pathMode, screenPosition*.5+.5,
                     sampleSurfaceHit, sampleSurfaceDistance, sampleNormal, sampleSelected);
                 outlineMaskSum += gSceneOutlineMask;
                 if (pathMode && sampleSurfaceHit && values[39] > 0.0 && sampleSurfaceDistance < values[39])

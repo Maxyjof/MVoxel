@@ -223,7 +223,41 @@ public sealed class VoxelRenderParameters
     public const int PrecipitationScale = 284;
     public const int WaterShoreFoam = 285, WaterShoreWidth = 286;
     public const int EditWaterOpacity = 287;
-    public const int SlotCount = 288;
+    public const int SkyArtEnabled = 288;
+    public const int SkyArtZenith = 289;
+    public const int SkyArtHorizon = 292;
+    public const int SkyArtLower = 295;
+    public const int SkyArtSkyline = 298;
+    public const int SkyArtGradient = 299;
+    public const int SkyArtExposure = 300;
+    public const int SkyArtDiscX = 301;
+    public const int SkyArtDiscY = 302;
+    public const int SkyArtRadius = 303;
+    public const int SkyArtGlow = 304;
+    public const int SkyArtDiscColor = 305;
+    public const int SkyArtPhase = 308;
+    public const int SkyArtCloudCover = 309;
+    public const int SkyArtCloudScale = 310;
+    public const int SkyArtCloudStretch = 311;
+    public const int SkyArtCloudSoftness = 312;
+    public const int SkyArtCloudOpacity = 313;
+    public const int SkyArtCloudSpeed = 314;
+    public const int SkyArtCloudAngle = 315;
+    public const int SkyArtCloudLight = 316;
+    public const int SkyArtCloudShade = 319;
+    public const int SkyArtCloudSeed = 322;
+    public const int SkyArtLayers = 323;
+    public const int SkyArtPixelRows = 324;
+    public const int SkyArtStarDensity = 325;
+    public const int SkyArtStarBrightness = 326;
+    public const int SkyArtStarSeed = 327;
+    public const int TerrainHeight = 328;
+    public const int TerrainVariation = 329;
+    public const int TerrainPatchSize = 330;
+    public const int TerrainCellSize = 331;
+    public const int TerrainSeed = 332;
+    public const int TerrainTint = 333;
+    public const int SlotCount = 336;
 
     /// <summary>
     /// 生成 GLSL 的 #define 常量表，保证着色器与 C# 槽位、光源容量常量同源
@@ -233,6 +267,40 @@ public sealed class VoxelRenderParameters
     {
         var names = new (string, int)[]
         {
+            ("P_SKY_ART_ENABLED", SkyArtEnabled),
+            ("P_SKY_ART_ZENITH", SkyArtZenith),
+            ("P_SKY_ART_HORIZON", SkyArtHorizon),
+            ("P_SKY_ART_LOWER", SkyArtLower),
+            ("P_SKY_ART_SKYLINE", SkyArtSkyline),
+            ("P_SKY_ART_GRADIENT", SkyArtGradient),
+            ("P_SKY_ART_EXPOSURE", SkyArtExposure),
+            ("P_SKY_ART_DISC_X", SkyArtDiscX),
+            ("P_SKY_ART_DISC_Y", SkyArtDiscY),
+            ("P_SKY_ART_RADIUS", SkyArtRadius),
+            ("P_SKY_ART_GLOW", SkyArtGlow),
+            ("P_SKY_ART_DISC_COLOR", SkyArtDiscColor),
+            ("P_SKY_ART_PHASE", SkyArtPhase),
+            ("P_SKY_ART_CLOUD_COVER", SkyArtCloudCover),
+            ("P_SKY_ART_CLOUD_SCALE", SkyArtCloudScale),
+            ("P_SKY_ART_CLOUD_STRETCH", SkyArtCloudStretch),
+            ("P_SKY_ART_CLOUD_SOFTNESS", SkyArtCloudSoftness),
+            ("P_SKY_ART_CLOUD_OPACITY", SkyArtCloudOpacity),
+            ("P_SKY_ART_CLOUD_SPEED", SkyArtCloudSpeed),
+            ("P_SKY_ART_CLOUD_ANGLE", SkyArtCloudAngle),
+            ("P_SKY_ART_CLOUD_LIGHT", SkyArtCloudLight),
+            ("P_SKY_ART_CLOUD_SHADE", SkyArtCloudShade),
+            ("P_SKY_ART_CLOUD_SEED", SkyArtCloudSeed),
+            ("P_SKY_ART_LAYERS", SkyArtLayers),
+            ("P_SKY_ART_PIXEL_ROWS", SkyArtPixelRows),
+            ("P_SKY_ART_STAR_DENSITY", SkyArtStarDensity),
+            ("P_SKY_ART_STAR_BRIGHTNESS", SkyArtStarBrightness),
+            ("P_SKY_ART_STAR_SEED", SkyArtStarSeed),
+            ("P_TERRAIN_HEIGHT", TerrainHeight),
+            ("P_TERRAIN_VARIATION", TerrainVariation),
+            ("P_TERRAIN_PATCH_SIZE", TerrainPatchSize),
+            ("P_TERRAIN_CELL_SIZE", TerrainCellSize),
+            ("P_TERRAIN_SEED", TerrainSeed),
+            ("P_TERRAIN_TINT", TerrainTint),
             ("P_PARAMETER_COUNT", SlotCount), ("P_EDIT_WATER_OPACITY", EditWaterOpacity),
             ("P_WATER_AREA", WaterArea),
             ("P_GROUND_AREA", GroundArea),
@@ -478,6 +546,54 @@ public sealed class VoxelRenderParameters
         // 实时与路径追踪读取同一质量预算。
         parameters[ShadowSamples] = Math.Clamp(settings.ShadowSamples, 1, 8) * 2F;
         parameters[SunEnabled] = settings.SunEnabled ? 1F : 0F;
+        parameters[SkyArtEnabled] = settings.Backdrop.Enabled ? 1F : 0F;
+        parameters[SkyArtZenith] = settings.Backdrop.Zenith.X;
+        parameters[SkyArtZenith + 1] = settings.Backdrop.Zenith.Y;
+        parameters[SkyArtZenith + 2] = settings.Backdrop.Zenith.Z;
+        parameters[SkyArtHorizon] = settings.Backdrop.Horizon.X;
+        parameters[SkyArtHorizon + 1] = settings.Backdrop.Horizon.Y;
+        parameters[SkyArtHorizon + 2] = settings.Backdrop.Horizon.Z;
+        parameters[SkyArtLower] = settings.Backdrop.Lower.X;
+        parameters[SkyArtLower + 1] = settings.Backdrop.Lower.Y;
+        parameters[SkyArtLower + 2] = settings.Backdrop.Lower.Z;
+        parameters[SkyArtSkyline] = settings.Backdrop.Skyline;
+        parameters[SkyArtGradient] = settings.Backdrop.Gradient;
+        parameters[SkyArtExposure] = settings.Backdrop.Exposure;
+        parameters[SkyArtDiscX] = settings.Backdrop.DiscX;
+        parameters[SkyArtDiscY] = settings.Backdrop.DiscY;
+        parameters[SkyArtRadius] = settings.Backdrop.Radius;
+        parameters[SkyArtGlow] = settings.Backdrop.Glow;
+        parameters[SkyArtDiscColor] = settings.Backdrop.DiscColor.X;
+        parameters[SkyArtDiscColor + 1] = settings.Backdrop.DiscColor.Y;
+        parameters[SkyArtDiscColor + 2] = settings.Backdrop.DiscColor.Z;
+        parameters[SkyArtPhase] = settings.Backdrop.Phase;
+        parameters[SkyArtCloudCover] = settings.Backdrop.CloudCover;
+        parameters[SkyArtCloudScale] = settings.Backdrop.CloudScale;
+        parameters[SkyArtCloudStretch] = settings.Backdrop.CloudStretch;
+        parameters[SkyArtCloudSoftness] = settings.Backdrop.CloudSoftness;
+        parameters[SkyArtCloudOpacity] = settings.Backdrop.CloudOpacity;
+        parameters[SkyArtCloudSpeed] = settings.Backdrop.CloudSpeed;
+        parameters[SkyArtCloudAngle] = settings.Backdrop.CloudAngle;
+        parameters[SkyArtCloudLight] = settings.Backdrop.CloudLight.X;
+        parameters[SkyArtCloudLight + 1] = settings.Backdrop.CloudLight.Y;
+        parameters[SkyArtCloudLight + 2] = settings.Backdrop.CloudLight.Z;
+        parameters[SkyArtCloudShade] = settings.Backdrop.CloudShade.X;
+        parameters[SkyArtCloudShade + 1] = settings.Backdrop.CloudShade.Y;
+        parameters[SkyArtCloudShade + 2] = settings.Backdrop.CloudShade.Z;
+        parameters[SkyArtCloudSeed] = settings.Backdrop.CloudSeed;
+        parameters[SkyArtLayers] = settings.Backdrop.Layers;
+        parameters[SkyArtPixelRows] = settings.Backdrop.PixelRows;
+        parameters[SkyArtStarDensity] = settings.Backdrop.StarDensity;
+        parameters[SkyArtStarBrightness] = settings.Backdrop.StarBrightness;
+        parameters[SkyArtStarSeed] = settings.Backdrop.StarSeed;
+        parameters[TerrainHeight] = settings.ShowGround ? settings.GroundDetail.Height : 0F;
+        parameters[TerrainVariation] = settings.GroundDetail.Variation;
+        parameters[TerrainPatchSize] = settings.GroundDetail.PatchSize;
+        parameters[TerrainCellSize] = settings.GroundDetail.CellSize;
+        parameters[TerrainSeed] = settings.GroundDetail.Seed;
+        parameters[TerrainTint] = settings.GroundDetail.Tint.X;
+        parameters[TerrainTint + 1] = settings.GroundDetail.Tint.Y;
+        parameters[TerrainTint + 2] = settings.GroundDetail.Tint.Z;
         parameters[GroundFade] = settings.GroundFade;
         parameters[GroundShown] = settings.ShowGround ? 1F : 0F;
         parameters[GroundR] = settings.GroundColor.X;

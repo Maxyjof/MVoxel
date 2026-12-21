@@ -107,6 +107,9 @@ public sealed class RenderSettings
     /// <remarks>0 表示关闭淡出，保持纯色的无限地面。</remarks>
     public float GroundFade = 0F;
 
+    public BackdropSettings Backdrop = new();
+    public GroundDetailSettings GroundDetail = new();
+
     /// <summary>
     /// 太阳平行光开关
     /// </summary>
@@ -935,6 +938,8 @@ public sealed class RenderSettings
         WeatherSeed = Math.Clamp(WeatherSeed, 0, 65535);
         WeatherViewDistance = Math.Clamp(WeatherViewDistance, 1F, 256F);
         NearFade = Math.Clamp(NearFade, 0F, 512F);
+        Backdrop.Normalize();
+        GroundDetail.Normalize();
         GroundFade = Math.Clamp(GroundFade, 0F, 4096F);
         Exposure = Math.Clamp(Exposure, -6F, 6F);
         Gamma = Math.Clamp(Gamma, 1F, 3.5F);

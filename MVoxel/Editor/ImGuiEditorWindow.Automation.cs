@@ -128,6 +128,8 @@ internal sealed partial class ImGuiEditorWindow
         new("render.settings.get", UiText.Get("渲染"), UiText.Get("读取渲染设置"), UiText.Get("读取当前场景的渲染设置"), []),
         new("render.settings.set", UiText.Get("渲染"), UiText.Get("写入渲染设置"), UiText.Get("逐字段修改渲染设置，未给出的字段保持原值"),
             [Param("pathTracing", "boolean", false, UiText.Get("是否开启路径追踪")),
+             Param("backdrop", "object", false, UiText.Get("天幕参数")),
+             Param("groundDetail", "object", false, UiText.Get("地表细节参数")),
              Param("maxSamples", "integer", false, UiText.Get("最大累积样本数")), Param("maxBounces", "integer", false, UiText.Get("最大反弹次数")),
              Param("exposure", "number", false, UiText.Get("曝光")), Param("gamma", "number", false, UiText.Get("伽马")),
              Param("saturation", "number", false, UiText.Get("饱和度")), Param("brightness", "number", false, UiText.Get("亮度")),
@@ -1824,6 +1826,8 @@ internal sealed partial class ImGuiEditorWindow
             sunIntensity = settings.SunIntensity,
             cameraProjection = settings.CameraProjection.ToString().ToLowerInvariant(),
             orthoHalfHeight = settings.CameraOrthoHalfHeight,
+            backdrop = JsonSerializer.SerializeToElement(settings.Backdrop, EnvironmentJsonOptions),
+            groundDetail = JsonSerializer.SerializeToElement(settings.GroundDetail, EnvironmentJsonOptions),
             skyAmbient = settings.SkyAmbient,
             skyTop = settings.SkyTop,
             skyHorizon = settings.SkyHorizon,
@@ -1929,6 +1933,19 @@ internal sealed partial class ImGuiEditorWindow
     private object ApplyRenderSettings(JsonElement arguments) => RunOnUi(() =>
     {
         var settings = _renderSettings;
+        T PatchEnvironment<T>(string key, T current) where T : struct
+        {
+            if (!arguments.TryGetProperty(key, out var patch)) return current;
+            if (patch.ValueKind != JsonValueKind.Object) throw new ArgumentException(key);
+            var fields = JsonSerializer.SerializeToElement(current, EnvironmentJsonOptions);
+            return MergeComponentFields(fields, patch).Deserialize<T>(EnvironmentJsonOptions);
+        }
+        var backdrop = PatchEnvironment("backdrop", settings.Backdrop);
+        var groundDetail = PatchEnvironment("groundDetail", settings.GroundDetail);
+        backdrop.Normalize();
+        groundDetail.Normalize();
+        settings.Backdrop = backdrop;
+        settings.GroundDetail = groundDetail;
         if (ReadBoolean(arguments, "pathTracing") is { } pathTracing) settings.PathTracingEnabled = pathTracing;
         if (ReadNumber(arguments, "maxSamples") is { } samples)
             settings.PathMaxAccumulatedSamples = (int)Math.Clamp((int)samples, 1, 16384);

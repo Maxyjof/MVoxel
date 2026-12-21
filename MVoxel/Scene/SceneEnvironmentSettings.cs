@@ -22,6 +22,8 @@ public sealed class SceneEnvironmentSettings
     public bool ShowGround = true;
     public Vector3 SceneBackgroundColor = new(.025F, .035F, .05F);
     public Vector3 GroundColor = Vector3.One;
+    public BackdropSettings Backdrop = new();
+    public GroundDetailSettings GroundDetail = new();
     public float GroundFade;
     public Vector3 SkyTop = new(.08F, .18F, .35F);
     public Vector3 SkyHorizon = new(.55F, .72F, .95F);
@@ -96,6 +98,8 @@ public sealed class SceneEnvironmentSettings
 
     public void Normalize()
     {
+        Backdrop.Normalize();
+        GroundDetail.Normalize();
         GroundFade = Clamp(GroundFade, 0F, 4096F);
         SkyAmbient = Clamp(SkyAmbient, 0F, 2F);
         AmbientTint = Clamp(AmbientTint, 0F, 1F);
@@ -208,6 +212,8 @@ public sealed class SceneEnvironmentSettings
         settings.PrecipitationScale = PrecipitationScale;
         settings.SceneBackgroundColor = SceneBackgroundColor;
         settings.GroundColor = GroundColor;
+        settings.Backdrop = Backdrop;
+        settings.GroundDetail = GroundDetail;
         settings.GroundFade = GroundFade;
         settings.SkyTop = SkyTop;
         settings.SkyHorizon = SkyHorizon;
@@ -253,6 +259,8 @@ public sealed class SceneEnvironmentSettings
         ShowGround = settings.ShowGround;
         SceneBackgroundColor = settings.SceneBackgroundColor;
         GroundColor = settings.GroundColor;
+        Backdrop = settings.Backdrop;
+        GroundDetail = settings.GroundDetail;
         GroundFade = settings.GroundFade;
         SkyTop = settings.SkyTop;
         SkyHorizon = settings.SkyHorizon;

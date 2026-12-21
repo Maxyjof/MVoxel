@@ -77,6 +77,7 @@ internal sealed partial class ImGuiEditorWindow
                         ImGui.EndTabItem();
                     }
                     Page("水面", "##water", DrawEnvironmentWater);
+                    Page("天幕", "##backdrop", DrawBackdrop);
                     Page("天空与地面", "##sky", DrawSkyAndGround);
                     Page("雾气", "##fog", DrawEnvironmentFog);
                     Page("天气", "##weather", DrawEnvironmentWeather);
@@ -255,6 +256,65 @@ internal sealed partial class ImGuiEditorWindow
         if (ImGui.Button(button)) seed = (seed + Random.Shared.Next(1, 65536)) & 65535;
     }
 
+    private static void DrawBackdrop(SceneEnvironmentSettings environment)
+    {
+        ref var sky = ref environment.Backdrop;
+        InspectorToggle(UiText.Get("启用天幕"), ref sky.Enabled);
+        ImGui.TextWrapped(UiText.Get("天幕只改变渲染背景，不改变光照与反射。"));
+        BeginInspectorField(UiText.Get("天幕预设"), UiText.Get("选择后替换本页参数，其余环境设置保持不变。"));
+        float gap = ImGui.GetStyle().ItemInnerSpacing.X;
+        float right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        float width = MathF.Floor((ImGui.GetContentRegionAvail().X - gap * 2) / 3);
+        for (int i = 0; i < 3; i++)
+        {
+            var name = UiText.Get(i switch { 1 => "暮霞", 2 => "月夜", _ => "晴昼" });
+            var buttonWidth = Math.Max(width, ImGui.CalcTextSize(name).X + ImGui.GetStyle().FramePadding.X * 2);
+            if (i > 0 && ImGui.GetItemRectMax().X + gap + buttonWidth <= right) ImGui.SameLine(0, gap);
+            if (ImGui.Button(name, new Vector2(buttonWidth, 0)))
+                sky = i switch { 1 => BackdropSettings.Sunset, 2 => BackdropSettings.Night, _ => new() { Enabled = true } };
+        }
+        if (!sky.Enabled) return;
+        if (EnvironmentSection("天际渐变"))
+        {
+            EnvironmentColor(UiText.Get("高空色"), ref sky.Zenith);
+            EnvironmentColor(UiText.Get("天际色"), ref sky.Horizon);
+            EnvironmentColor(UiText.Get("下半球色"), ref sky.Lower);
+            InspectorSliderFloatField(UiText.Get("天际线高度"), UiText.Get("从画面底部向上计，0.5 位于画面中央。不会改变水面或地面的实际高度。"), ref sky.Skyline, 0, 1, "%.2f");
+            InspectorSliderFloatField(UiText.Get("渐变曲线"), null, ref sky.Gradient, .15F, 4, "%.2f");
+            InspectorSliderFloatField(UiText.Get("天幕曝光"), null, ref sky.Exposure, -5, 5, "%.2f");
+            InspectorSliderIntField(UiText.Get("像素化行数"), UiText.Get("0 为平滑显示。数值越小，天幕色块越大。"), ref sky.PixelRows, 0, 1080, "%d");
+        }
+        if (EnvironmentSection("日月与辉光"))
+        {
+            InspectorSliderFloatField(UiText.Get("水平位置"), null, ref sky.DiscX, 0, 1, "%.2f");
+            InspectorSliderFloatField(UiText.Get("垂直位置"), null, ref sky.DiscY, 0, 1, "%.2f");
+            InspectorSliderFloatField(UiText.Get("日月半径"), UiText.Get("按画面高度的比例计算，设为 0 隐藏。"), ref sky.Radius, 0, .35F, "%.3f");
+            InspectorSliderFloatField(UiText.Get("月相"), UiText.Get("绝对值为 1 时显示完整圆盘，0 隐藏，正负控制亮面朝向。"), ref sky.Phase, -1, 1, "%.2f");
+            EnvironmentColor(UiText.Get("日月颜色"), ref sky.DiscColor);
+            InspectorSliderFloatField(UiText.Get("光晕强度"), null, ref sky.Glow, 0, 3, "%.2f");
+        }
+        if (EnvironmentSection("分层云海"))
+        {
+            DrawEnvironmentSeed("云层种子", ref sky.CloudSeed);
+            InspectorSliderIntField(UiText.Get("云层数量"), null, ref sky.Layers, 1, 3, "%d");
+            InspectorSliderFloatField(UiText.Get("云量"), null, ref sky.CloudCover, 0, 1, "%.2f");
+            InspectorSliderFloatField(UiText.Get("云团频率"), null, ref sky.CloudScale, 1, 16, "%.2f");
+            InspectorSliderFloatField(UiText.Get("横向拉伸"), null, ref sky.CloudStretch, 1, 8, "%.2f");
+            InspectorSliderFloatField(UiText.Get("云层不透明度"), null, ref sky.CloudOpacity, 0, 1, "%.2f");
+            InspectorSliderFloatField(UiText.Get("边缘柔和度"), null, ref sky.CloudSoftness, .001F, .3F, "%.3f");
+            EnvironmentColor(UiText.Get("云层亮面"), ref sky.CloudLight);
+            EnvironmentColor(UiText.Get("云层暗面"), ref sky.CloudShade);
+            InspectorSliderFloatField(UiText.Get("漂移方向"), null, ref sky.CloudAngle, 0, 360, "%.0f°");
+            InspectorSliderFloatField(UiText.Get("云层漂移速度"), UiText.Get("随时间轴或动画播放，单位为画面高度每秒。0 保持静止。"), ref sky.CloudSpeed, -1, 1, "%.3f");
+        }
+        if (EnvironmentSection("星空"))
+        {
+            DrawEnvironmentSeed("星空种子", ref sky.StarSeed);
+            InspectorSliderFloatField(UiText.Get("星点密度"), null, ref sky.StarDensity, 0, 1, "%.2f");
+            InspectorSliderFloatField(UiText.Get("星光亮度"), null, ref sky.StarBrightness, 0, 8, "%.2f");
+        }
+    }
+
     private static void DrawSkyAndGround(SceneEnvironmentSettings environment)
     {
         if (EnvironmentSection("天空与光照"))
@@ -270,6 +330,16 @@ internal sealed partial class ImGuiEditorWindow
         {
             EnvironmentToggle(UiText.Get("显示地面平面"), ref environment.ShowGround);
             EnvironmentColor(UiText.Get("地面颜色"), ref environment.GroundColor);
+            ref var terrain = ref environment.GroundDetail;
+            InspectorDragFloatField(UiText.Get("地面高度"), ref terrain.Height, .1F, -100000F, 100000F);
+            InspectorSliderFloatField(UiText.Get("地表斑驳"), null, ref terrain.Variation, 0, 1, "%.2f");
+            if (terrain.Variation > 0)
+            {
+                DrawEnvironmentSeed("地表种子", ref terrain.Seed);
+                EnvironmentColor(UiText.Get("地表副色"), ref terrain.Tint);
+                InspectorSliderFloatField(UiText.Get("斑块尺度"), null, ref terrain.PatchSize, 1, 512, "%.1f");
+                InspectorSliderFloatField(UiText.Get("地表格尺寸"), null, ref terrain.CellSize, .1F, 32);
+            }
             InspectorSliderFloatField(UiText.Get("地面过渡"), null, ref environment.GroundFade, 0F, 4096F, UiText.Get("%.0f 格"));
         }
         DrawEnvironmentArea(ref environment.GroundArea, "地面范围");
