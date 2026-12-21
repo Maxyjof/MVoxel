@@ -20,3 +20,14 @@
 
 - [更新日志与下载附件](https://maxyjof.itch.io/mvoxel/devlog/1887654/mvoxel-0116-live-brush-strokes-and-orthographic-views)
 - 发布包 SHA-256 为 `7ea248abc610b320716b19c13bf1349151a3e6a488c3ccb1932de4167f2ef921`。
+
+## 0.1.19 发布记录
+
+[项目主页](https://maxyjof.itch.io/mvoxel) 的 Windows 下载区只列出 MVoxel-v0.1.19-win-x64.zip。已删除 itch.io 上的 0.1.16。此次英文日志合并介绍 0.1.17 至 0.1.19 的动画轨道、方块海、绘制工具和撤销改动。
+
+- [更新日志与下载附件](https://maxyjof.itch.io/mvoxel/devlog/1887789/mvoxel-0119-box-tools-animation-tracks-and-voxel-waves)
+- 绿色版为 66,623,700 字节。本地与浏览器上传前的 SHA-256 均为 `01e2625dfb7a275b3374d70c729b4159135fb882b6213ea8f45de017e94b1bba`。
+
+## 后续发布
+
+确认新版 Windows 绿色版已出现在公开下载区后，直接删除 itch.io 上的旧版绿色包。发布日志只附新版 ZIP，再核对主页、日志正文和附件。本地继续保留最近三个版本。
