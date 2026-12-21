@@ -21,6 +21,9 @@ internal sealed partial class ImGuiEditorWindow
     private string _animationPreviewAsset = string.Empty;
     private double _animationPreviewFrame;
     private float? _animationPreviewTime;
+    private float _animationPreviewDuration;
+    private float PreviewWaterDuration => _animationPreviewTime.HasValue ? _animationPreviewDuration :
+        TimelineSampleTime(_timelineAsset, _timelineAsset.LengthFrames);
 
     private bool HasAnimationPreview => _animationPreviewRootId.HasValue || _timelineScenePreview &&
         (_timelineAsset.ActivationRanges.Count > 0 || _timelineAsset.Clips.Count > 0 || _timelineAsset.Events.Count > 0);
@@ -91,6 +94,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             preview = LoadAnimationClip(_animationPreviewAsset) ?? throw new InvalidDataException(UiText.Get("动画片段引用为空"));
             _animationPreviewTime = (float)(_animationPreviewFrame / preview.FrameRate);
+            _animationPreviewDuration = preview.LengthFrames / (float)preview.FrameRate;
             signature.Append(_animationPreviewRootId).Append('|').Append(_animationPreviewFrame).Append('|')
                 .Append(_animationPreviewAsset).Append('|').Append(RuntimeHelpers.GetHashCode(preview));
         }
@@ -206,6 +210,7 @@ internal sealed partial class ImGuiEditorWindow
             // 视频按输出帧的绝对时间采样，不截断子帧，也不累计浮点步长误差。
             job.WeatherTime = (float)(sample / timeline.FrameRate);
             job.WaterTime = job.WeatherTime;
+            job.WaterDuration = TimelineSampleTime(timeline, timeline.LengthFrames);
             job.SceneLights = CollectSceneLights(mask);
             if ((batch is null ? job.CameraId ?? _renderCameraId : batch.CameraId) is { } cameraId && sampledScene.Objects.FirstOrDefault(item => item.Id == cameraId) is { } cameraObject)
             {

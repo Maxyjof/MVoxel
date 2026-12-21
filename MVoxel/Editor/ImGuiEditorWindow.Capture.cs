@@ -14,7 +14,7 @@ internal sealed partial class ImGuiEditorWindow
     private int _captureFrames;
     private bool _captureRendered;
     private float _captureWeatherTime;
-    private float _captureWaterTime;
+    private float _captureWaterTime, _captureWaterDuration;
     private float? _captureRain, _captureSnow, _captureHeat, _captureStorm, _captureLightning;
     private int? _captureWeatherSeed;
     private float? _captureWeatherViewDistance;
@@ -148,7 +148,9 @@ internal sealed partial class ImGuiEditorWindow
             //按帧截图时天气时刻跟着帧走，未指定 weatherTime 才自动推算
             _captureWaterTime = timelineFrame.HasValue && captureTimeline is not null
                 ? TimelineSampleTime(captureTimeline, timelineFrame.Value)
-                : TimelineWeatherTime;
+                : _animationPreviewTime ?? TimelineWeatherTime;
+            _captureWaterDuration = captureTimeline is null ? PreviewWaterDuration :
+                TimelineSampleTime(captureTimeline, captureTimeline.LengthFrames);
             _captureWeatherTime = weatherTime ?? _captureWaterTime;
             _captureRain = rain; _captureSnow = snow; _captureHeat = heat;
             _captureStorm = storm; _captureLightning = lightning; _captureWeatherSeed = weatherSeed;

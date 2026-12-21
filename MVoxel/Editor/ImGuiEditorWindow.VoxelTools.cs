@@ -1922,8 +1922,9 @@ internal sealed partial class ImGuiEditorWindow
             ShowGrid: showGrid,
             ScenePreview: scenePreview)
         {
-            WaterTime = captureSampling ? _captureWaterTime : TimelineWeatherTime,
-            WeatherTime = captureSampling ? _captureWeatherTime : TimelineWeatherTime,
+            WaterTime = captureSampling ? _captureWaterTime : _animationPreviewTime ?? TimelineWeatherTime,
+            WaterDuration = captureSampling ? _captureWaterDuration : PreviewWaterDuration,
+            WeatherTime = captureSampling ? _captureWeatherTime : _animationPreviewTime ?? TimelineWeatherTime,
             NearClip = camera.NearClip,
             FarClip = float.IsFinite(camera.FarClip) ? camera.FarClip : 100_000_000F,
         };
@@ -1958,6 +1959,9 @@ internal sealed partial class ImGuiEditorWindow
             .Append(',').Append(settings.FogSkyFogStrength).Append(',').Append(settings.FogVolumetricSteps)
             .Append(',').Append(settings.FogViewDistance).Append(',').Append(settings.FogNoiseStrength)
             .Append(',').Append(settings.FogNoiseScale).Append(',').Append(settings.FogNoiseSpeed)
+            .Append(',').Append(settings.VoxelWater).Append(',').Append(settings.WaterBlockSize).Append(',').Append(settings.WaterBlockLayers)
+            .Append(',').Append(settings.WaterBlockFoam).Append(',').Append(settings.WaterBlockFps).Append(',').Append(settings.WaterBlockSync)
+            .Append(',').Append(_capturePath is null ? PreviewWaterDuration : _captureWaterDuration)
             .Append(',').Append(settings.ShowWater).Append(',').Append(settings.WaterHeight).Append(',').Append(settings.WaterColor).Append(',').Append(settings.WaterWaveSize).Append(',').Append(settings.WaterWaveLength).Append(',').Append(settings.WaterRoughness).Append(',').Append(settings.WaterAnimationEnabled).Append(',').Append(settings.WaterAnimationSpeed).Append(',').Append(settings.WaterFlowDirection).Append(',').Append(settings.WaterDetailStrength).Append(',').Append(settings.WaterSpecularStrength).Append(',').Append(settings.PathTracingEnabled)
             .Append(',').Append(settings.UseHardwareRayTracing).Append(',').Append(settings.HardwareRayTracingAuto)
             .Append(',').Append(settings.ForceComputePath).Append(',').Append(settings.MaxBounces).Append(',').Append(settings.PathRoughness).Append(',').Append(settings.PathMetalness)
@@ -2180,6 +2184,8 @@ internal sealed partial class ImGuiEditorWindow
                 pipeline.SetEditRegionFrozen(false);
             }
             var settings = sceneSettings.CreateScenePreview();
+            if (showGeometry && _sceneDocument?.Environment is { ShowWater: true, WaterScenePreview: true } sea)
+                sea.ApplyWaterTo(settings);
             // 只改本帧的预览副本。负视场参数由公共渲染参数打包器按正交半高生成。
             settings.CameraProjection = camera.Orthographic
                 ? CameraProjectionMode.Orthographic : CameraProjectionMode.Perspective;

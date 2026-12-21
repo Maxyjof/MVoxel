@@ -4289,7 +4289,7 @@ DockId=0x6A3C3007,0
             var height = Math.Max(16, (int)(size.Y * scale));
             var frame = BuildFrameState(viewCamera, size, scale, width, height,
                 pathMode: settings.PathTracingEnabled, outlines: false, sourcePipeline: pipeline, frameSettings: settings);
-            frame = frame with { WeatherTime = job.WeatherTime, WaterTime = job.WaterTime };
+            frame = frame with { WeatherTime = job.WeatherTime, WaterTime = job.WaterTime, WaterDuration = job.WaterDuration };
             stage = UiText.Get("采样导出画面");
             var submitted = settings.PathTracingEnabled
                 ? pipeline.RenderPathView(settings, frame, width, height)
@@ -4530,6 +4530,7 @@ DockId=0x6A3C3007,0
         job.SceneLights = CollectSceneLights(job.CullingMask ?? uint.MaxValue);
         job.WeatherTime = CurrentSamplingTime;
         job.WaterTime = CurrentWaterSamplingTime;
+        job.WaterDuration = _capturePath is null ? PreviewWaterDuration : _captureWaterDuration;
         job.DeviceGeneration = _gpuState.DeviceGeneration;
         job.CameraName ??= GetActiveRenderCameraObject()?.Name ?? UiText.Get("场景视角");
         _exportQueue.Enqueue(job);
@@ -4555,6 +4556,7 @@ DockId=0x6A3C3007,0
         internal bool TimelineApplied { get; set; }
         internal float WeatherTime { get; set; }
         internal float WaterTime { get; set; }
+        internal float WaterDuration { get; set; }
         internal IReadOnlyList<SceneLight>? SceneLights { get; set; }
         internal float[] SurfaceDeposits { get; set; } = [];
         internal Dictionary<VoxelCoord64, byte>? ReceiverLayers { get; set; }

@@ -352,6 +352,13 @@ public sealed class RenderSettings
 
     // 无限水面；波纹改变表面法线，平面高度保持稳定。
     public bool ShowWater;
+    public bool VoxelWater;
+    public int WaterBlockSize = 1;
+    public int WaterBlockLayers = 2;
+    public float WaterBlockFoam = .5F;
+    public int WaterBlockFps = 12;
+    public bool WaterBlockSync = true;
+    public bool WaterScenePreview;
     public float WaterHeight;
     public Vector3 WaterColor = new(0.08F, 0.32F, 0.42F);
     public float WaterWaveSize = 0.35F;
@@ -870,6 +877,10 @@ public sealed class RenderSettings
         FogNoiseStrength = Math.Clamp(FogNoiseStrength, 0F, 1F);
         FogNoiseScale = Math.Clamp(FogNoiseScale, 0.001F, 1F);
         FogNoiseSpeed = Math.Clamp(FogNoiseSpeed, 0F, 4F);
+        WaterBlockSize = Math.Clamp(WaterBlockSize, 1, 16);
+        WaterBlockLayers = Math.Clamp(WaterBlockLayers, 0, 8);
+        WaterBlockFps = Math.Clamp(WaterBlockFps, 1, 60);
+        WaterBlockFoam = float.IsFinite(WaterBlockFoam) ? Math.Clamp(WaterBlockFoam, 0F, 1F) : .5F;
         WaterHeight = Math.Clamp(WaterHeight, -100000F, 100000F);
         WaterWaveSize = Math.Clamp(WaterWaveSize, 0F, 4F);
         WaterWaveLength = Math.Clamp(WaterWaveLength, 0.1F, 1024F);

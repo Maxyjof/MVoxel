@@ -46,6 +46,13 @@ public sealed class SceneEnvironmentSettings
     public float FogNoiseScale = .035F;
     public float FogNoiseSpeed = .6F;
     public bool ShowWater;
+    public bool VoxelWater;
+    public int WaterBlockSize = 1;
+    public int WaterBlockLayers = 2;
+    public float WaterBlockFoam = .5F;
+    public int WaterBlockFps = 12;
+    public bool WaterBlockSync = true;
+    public bool WaterScenePreview;
     public float WaterHeight;
     public Vector3 WaterColor = new(.08F, .32F, .42F);
     public float WaterWaveSize = .35F;
@@ -92,6 +99,10 @@ public sealed class SceneEnvironmentSettings
         FogNoiseStrength = Clamp(FogNoiseStrength, 0F, 1F);
         FogNoiseScale = Clamp(FogNoiseScale, .001F, 1F);
         FogNoiseSpeed = Clamp(FogNoiseSpeed, 0F, 4F);
+        WaterBlockSize = Math.Clamp(WaterBlockSize, 1, 16);
+        WaterBlockLayers = Math.Clamp(WaterBlockLayers, 0, 8);
+        WaterBlockFps = Math.Clamp(WaterBlockFps, 1, 60);
+        WaterBlockFoam = float.IsFinite(WaterBlockFoam) ? Math.Clamp(WaterBlockFoam, 0F, 1F) : .5F;
         WaterHeight = Clamp(WaterHeight, -100000F, 100000F);
         WaterWaveSize = Clamp(WaterWaveSize, 0F, 4F);
         WaterWaveLength = Clamp(WaterWaveLength, .1F, 1024F);
@@ -118,6 +129,28 @@ public sealed class SceneEnvironmentSettings
         SkyHorizon = Color(SkyHorizon, new(.55F, .72F, .95F));
         FogColor = Color(FogColor, new(.12F, .16F, .24F));
         WaterColor = Color(WaterColor, new(.08F, .32F, .42F));
+    }
+
+    public void ApplyWaterTo(RenderSettings settings)
+    {
+        settings.ShowWater = ShowWater;
+        settings.VoxelWater = VoxelWater;
+        settings.WaterBlockSize = WaterBlockSize;
+        settings.WaterBlockLayers = WaterBlockLayers;
+        settings.WaterBlockFoam = WaterBlockFoam;
+        settings.WaterBlockFps = WaterBlockFps;
+        settings.WaterBlockSync = WaterBlockSync;
+        settings.WaterScenePreview = WaterScenePreview;
+        settings.WaterHeight = WaterHeight;
+        settings.WaterColor = WaterColor;
+        settings.WaterWaveSize = WaterWaveSize;
+        settings.WaterWaveLength = WaterWaveLength;
+        settings.WaterRoughness = WaterRoughness;
+        settings.WaterAnimationEnabled = WaterAnimationEnabled;
+        settings.WaterAnimationSpeed = WaterAnimationSpeed;
+        settings.WaterFlowDirection = WaterFlowDirection;
+        settings.WaterDetailStrength = WaterDetailStrength;
+        settings.WaterSpecularStrength = WaterSpecularStrength;
     }
 
     public void ApplyTo(RenderSettings settings)
@@ -149,17 +182,7 @@ public sealed class SceneEnvironmentSettings
         settings.FogNoiseStrength = FogNoiseStrength;
         settings.FogNoiseScale = FogNoiseScale;
         settings.FogNoiseSpeed = FogNoiseSpeed;
-        settings.ShowWater = ShowWater;
-        settings.WaterHeight = WaterHeight;
-        settings.WaterColor = WaterColor;
-        settings.WaterWaveSize = WaterWaveSize;
-        settings.WaterWaveLength = WaterWaveLength;
-        settings.WaterRoughness = WaterRoughness;
-        settings.WaterAnimationEnabled = WaterAnimationEnabled;
-        settings.WaterAnimationSpeed = WaterAnimationSpeed;
-        settings.WaterFlowDirection = WaterFlowDirection;
-        settings.WaterDetailStrength = WaterDetailStrength;
-        settings.WaterSpecularStrength = WaterSpecularStrength;
+        ApplyWaterTo(settings);
         settings.WeatherWindStrength = WeatherWindStrength;
         settings.WeatherWindDirection = WeatherWindDirection;
         settings.WeatherRainIntensity = WeatherRainIntensity;
@@ -205,6 +228,13 @@ public sealed class SceneEnvironmentSettings
         FogNoiseScale = settings.FogNoiseScale;
         FogNoiseSpeed = settings.FogNoiseSpeed;
         ShowWater = settings.ShowWater;
+        VoxelWater = settings.VoxelWater;
+        WaterBlockSize = settings.WaterBlockSize;
+        WaterBlockLayers = settings.WaterBlockLayers;
+        WaterBlockFoam = settings.WaterBlockFoam;
+        WaterBlockFps = settings.WaterBlockFps;
+        WaterBlockSync = settings.WaterBlockSync;
+        WaterScenePreview = settings.WaterScenePreview;
         WaterHeight = settings.WaterHeight;
         WaterColor = settings.WaterColor;
         WaterWaveSize = settings.WaterWaveSize;

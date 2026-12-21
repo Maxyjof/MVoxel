@@ -1,4 +1,4 @@
-﻿namespace MVoxel.Editor.Rendering.Vulkan;
+namespace MVoxel.Editor.Rendering.Vulkan;
 
 internal sealed unsafe partial class VulkanVoxelRenderPipeline
 {
@@ -33,10 +33,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             bool hit=TraceClosest(camera,dir,distance,normal,color,flags,slot,cell,extent,false);
             float ground=(values[35]>0.5 || (values[86]<0.5 && values[90]>0.5 && values[115]<0.5)) && abs(dir.y)>0.00001
                 ? -camera.y/dir.y : 3.402823e+38;
-            float water=values[144]>0.5 && abs(dir.y)>0.00001
-                ? (values[145]-camera.y)/dir.y : 3.402823e+38;
             if(ground<=0.001) ground=3.402823e+38;
-            if(water<=0.001) water=3.402823e+38;
+            vec3 seaNormal;
+            vec2 seaColumn;
+            float water=SeaIntersection(camera,dir,min(ground,hit ? min(distance,values[97]) : values[97]),seaNormal,seaColumn);
             sunDepth[i+3]=-1.0; sunDepth[i+7]=1.0; sunDepth[i+8]=0.0; sunDepth[i+9]=1.0;
             // 水面的波浪法线随位置变化，主渲染会另行计算；没有一致的导引时回退射线。
             if(water<=ground && (!hit || water<distance) && water<values[97]) return;

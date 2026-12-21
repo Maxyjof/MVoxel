@@ -186,7 +186,8 @@ public sealed class VoxelRenderParameters
     /// </summary>
     public const int EditRegionCellCount = 252;
     public const int SnowShapes = 253, SnowPattern = 254, SnowSize = 255;
-    public const int SlotCount = 256;
+    public const int WaterBlockSize = 256, WaterBlockLayers = 257, WaterBlockFoam = 258, WaterBlockPhase = 259;
+    public const int SlotCount = 260;
 
     /// <summary>
     /// 生成 GLSL 的 #define 常量表，保证着色器与 C# 槽位、光源容量常量同源
@@ -288,6 +289,8 @@ public sealed class VoxelRenderParameters
             ("P_WATER_FLOW_X", WaterFlowX), ("P_WATER_FLOW_Z", WaterFlowZ),
             ("P_WATER_DETAIL_STRENGTH", WaterDetailStrength), ("P_WATER_SPECULAR_STRENGTH", WaterSpecularStrength),
             ("P_WATER_TIME", WaterTime),
+            ("P_WATER_BLOCK_SIZE", WaterBlockSize), ("P_WATER_BLOCK_LAYERS", WaterBlockLayers),
+            ("P_WATER_BLOCK_FOAM", WaterBlockFoam), ("P_WATER_BLOCK_PHASE", WaterBlockPhase),
             ("P_DISPLAY_PASS", DisplayPass),
             ("P_WEATHER_WIND_STRENGTH", WeatherWindStrength), ("P_WEATHER_WIND_DIRECTION", WeatherWindDirection),
             ("P_WEATHER_RAIN", WeatherRain), ("P_WEATHER_SNOW", WeatherSnow),
@@ -583,6 +586,28 @@ public sealed class VoxelRenderParameters
         parameters[ScenePreview] = frame.ScenePreview ? 1F : 0F;
         parameters[WaterEnabled] = settings.ShowWater ? 1F : 0F;
         parameters[WaterHeight] = settings.WaterHeight;
+        if (settings.ShowWater && settings.VoxelWater)
+        {
+            parameters[WaterBlockSize] = settings.WaterBlockSize;
+            parameters[WaterBlockLayers] = settings.WaterBlockLayers;
+            parameters[WaterBlockFoam] = settings.WaterBlockFoam;
+            // 各渲染入口按绝对时刻生成相位。循环按总长均分为整数步，末端与第 0 帧完全相同。
+            if (settings.WaterAnimationEnabled)
+            {
+                double phase;
+                if (settings.WaterBlockSync && frame.WaterDuration > 0)
+                {
+                    var steps = Math.Max(1, Math.Round((double)frame.WaterDuration * settings.WaterBlockFps));
+                    phase = Math.Floor(frame.WaterTime / (double)frame.WaterDuration * steps + 1e-5) / steps;
+                }
+                else
+                {
+                    var seconds = Math.Floor((double)frame.WaterTime * settings.WaterBlockFps + 1e-5) / settings.WaterBlockFps;
+                    phase = seconds * settings.WaterAnimationSpeed / Math.Max(settings.WaterWaveLength, 2 * settings.WaterBlockSize);
+                }
+                parameters[WaterBlockPhase] = (float)((phase - Math.Floor(phase)) * Math.Tau);
+            }
+        }
         parameters[WaterR] = settings.WaterColor.X;
         parameters[WaterG] = settings.WaterColor.Y;
         parameters[WaterB] = settings.WaterColor.Z;
@@ -689,6 +714,7 @@ public sealed class VoxelRenderParameters
         bool ScenePreview = false)
     {
         public float WaterTime { get; init; }
+        public float WaterDuration { get; init; }
         public float WeatherTime { get; init; }
         /// <summary>
         /// 相机近平面距离

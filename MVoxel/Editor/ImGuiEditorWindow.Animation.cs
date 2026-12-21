@@ -127,7 +127,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             var animation = SceneComponentTypes.ReadAnimation(component);
             if (animation.ClipAsset != _clipAsset) { StopAnimationPreview(); return; }
-            if (!_clipPlaying) return;
+            if (!_clipPlaying || _capturePath is not null) return;
             if (animation.Speed == 0 || animation.Recording) { _clipPlaying = false; return; }
             if (LoadAnimationClip(_clipAsset) is not { } clip) { StopAnimationPreview(); return; }
             var length = clip.LengthFrames;

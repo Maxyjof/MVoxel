@@ -151,6 +151,13 @@ internal sealed partial class ImGuiEditorWindow
               Param("fogSkyBlend", "number", false, UiText.Get("雾颜色与天空颜色混合权重")),
               Param("fogMaxOpacity", "number", false, UiText.Get("雾最大不透明度")),
               Param("showWater", "boolean", false, UiText.Get("是否显示水面")),
+              Param("voxelWater", "boolean", false, UiText.Get("体素方块海")),
+              Param("waterBlockSize", "number", false, UiText.Get("水方块边长")),
+              Param("waterBlockLayers", "number", false, UiText.Get("波峰层数")),
+              Param("waterBlockFoam", "number", false, UiText.Get("浪尖白沫")),
+              Param("waterBlockFps", "number", false, UiText.Get("波浪帧率")),
+              Param("waterBlockSync", "boolean", false, UiText.Get("跟随片段或时间轴循环")),
+              Param("waterScenePreview", "boolean", false, UiText.Get("在场景视图显示水面")),
               Param("waterHeight", "number", false, UiText.Get("水面高度")),
               Param("waterColor", "string", false, UiText.Get("水面颜色，格式为R,G,B")),
               Param("waterWaveSize", "number", false, UiText.Get("水面波浪大小")),
@@ -1749,6 +1756,13 @@ internal sealed partial class ImGuiEditorWindow
              fogSkyBlend = settings.FogSkyBlend,
              fogMaxOpacity = settings.FogMaxOpacity,
              showWater = settings.ShowWater,
+             voxelWater = settings.VoxelWater,
+             waterBlockSize = settings.WaterBlockSize,
+             waterBlockLayers = settings.WaterBlockLayers,
+             waterBlockFoam = settings.WaterBlockFoam,
+             waterBlockFps = settings.WaterBlockFps,
+             waterBlockSync = settings.WaterBlockSync,
+             waterScenePreview = settings.WaterScenePreview,
              waterHeight = settings.WaterHeight,
              waterColor = settings.WaterColor,
              waterWaveSize = settings.WaterWaveSize,
@@ -1854,6 +1868,14 @@ internal sealed partial class ImGuiEditorWindow
          if (ReadNumber(arguments, "fogSkyBlend") is { } fogSkyBlend) settings.FogSkyBlend = (float)fogSkyBlend;
          if (ReadNumber(arguments, "fogMaxOpacity") is { } fogMaxOpacity) settings.FogMaxOpacity = (float)fogMaxOpacity;
          if (ReadBoolean(arguments, "showWater") is { } showWater) settings.ShowWater = showWater;
+         if (ReadBoolean(arguments, "voxelWater") is { } voxelWater) settings.VoxelWater = voxelWater;
+         if (ReadNumber(arguments, "waterBlockSize") is { } waterBlockSize) settings.WaterBlockSize = (int)waterBlockSize;
+         if (ReadNumber(arguments, "waterBlockLayers") is { } waterBlockLayers) settings.WaterBlockLayers = (int)waterBlockLayers;
+         if (ReadNumber(arguments, "waterBlockFoam") is { } waterBlockFoam) settings.WaterBlockFoam = (float)waterBlockFoam;
+         if (ReadNumber(arguments, "waterBlockFps") is { } waterBlockFps) settings.WaterBlockFps = (int)waterBlockFps;
+         if (ReadBoolean(arguments, "waterBlockSync") is { } waterBlockSync) settings.WaterBlockSync = waterBlockSync;
+         if (ReadBoolean(arguments, "waterScenePreview") is { } waterScenePreview) settings.WaterScenePreview = waterScenePreview;
+         if (ReadColor(arguments, "waterColor") is { } waterColor) settings.WaterColor = waterColor;
          if (ReadNumber(arguments, "waterHeight") is { } waterHeight) settings.WaterHeight = (float)waterHeight;
          if (ReadNumber(arguments, "waterWaveSize") is { } waterWaveSize) settings.WaterWaveSize = (float)waterWaveSize;
          if (ReadNumber(arguments, "waterWaveLength") is { } waterWaveLength) settings.WaterWaveLength = (float)waterWaveLength;

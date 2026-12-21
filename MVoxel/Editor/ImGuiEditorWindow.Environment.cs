@@ -194,21 +194,38 @@ internal sealed partial class ImGuiEditorWindow
         Tip(UiText.Get("0 使用解析高度雾；大于 0 时抖动步进并查询太阳阴影，步数越高开销越大"));
     }
 
-    private static void DrawEnvironmentWater(SceneEnvironmentSettings environment)
+    private void DrawEnvironmentWater(SceneEnvironmentSettings environment)
     {
         if (!ImGui.CollapsingHeader(UiText.Get("水面"), ImGuiTreeNodeFlags.DefaultOpen)) return;
-        if (ImGui.Checkbox(UiText.Get("显示水面"), ref environment.ShowWater) && environment.ShowWater)
-            environment.WaterAnimationEnabled = true;
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("无限水平水面，波浪只改表面法线"));
+        ImGui.Checkbox(UiText.Get("显示水面"), ref environment.ShowWater);
+        ImGui.Checkbox(UiText.Get("在场景视图显示水面"), ref environment.WaterScenePreview);
+        var style = environment.VoxelWater ? 1 : 0;
+        if (ImGui.Combo(UiText.Get("水面样式"), ref style, UiText.Get("连续波面\0体素方块\0")))
+            environment.VoxelWater = style == 1;
         SliderFloat(UiText.Get("水面高度"), ref environment.WaterHeight, -100000F, 100000F, UiText.Get("%.1f 格"));
         DrawColorSlider(UiText.Get("水面颜色"), ref environment.WaterColor);
-        SliderFloat(UiText.Get("波浪大小"), ref environment.WaterWaveSize, 0F, 4F, "%.2f");
+        if (environment.VoxelWater)
+        {
+            ImGui.SliderInt(UiText.Get("水方块边长"), ref environment.WaterBlockSize, 1, 16, UiText.Get("%d 格"));
+            ImGui.SliderInt(UiText.Get("波峰层数"), ref environment.WaterBlockLayers, 0, 8);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("以水面高度为最低面，每层升高一个方块。设为 0 时海面保持水平。"));
+            SliderFloat(UiText.Get("浪尖白沫"), ref environment.WaterBlockFoam, 0F, 1F, "%.2f");
+        }
+        else SliderFloat(UiText.Get("波浪大小"), ref environment.WaterWaveSize, 0F, 4F, "%.2f");
         SliderFloat(UiText.Get("波长"), ref environment.WaterWaveLength, .1F, 1024F, UiText.Get("%.1f 格"));
         SliderFloat(UiText.Get("水面粗糙度"), ref environment.WaterRoughness, .01F, 1F, "%.2f");
         ImGui.Checkbox(UiText.Get("水面动画"), ref environment.WaterAnimationEnabled);
-        SliderFloat(UiText.Get("动画速度"), ref environment.WaterAnimationSpeed, -8F, 8F, "%.2f");
+        if (environment.VoxelWater)
+        {
+            ImGui.SliderInt(UiText.Get("波浪帧率"), ref environment.WaterBlockFps, 1, 60, "%d FPS");
+            ImGui.Checkbox(UiText.Get("跟随片段或时间轴循环"), ref environment.WaterBlockSync);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("按当前片段或时间轴总时长完成一个波浪循环。关闭后按动画速度流动。"));
+            if (ImGui.Button(UiText.Get("打开时间轴"))) _showTimelineWindow = true;
+        }
+        if (!environment.VoxelWater || !environment.WaterBlockSync)
+            SliderFloat(UiText.Get("动画速度"), ref environment.WaterAnimationSpeed, -8F, 8F, "%.2f");
         var flow = environment.WaterFlowDirection;
-        BeginInspectorField(UiText.Get("流向"), UiText.Get("水面细节纹理的二维流动方向"));
+        BeginInspectorField(UiText.Get("流向"), UiText.Get("波浪沿世界 X、Z 轴的流动方向"));
         if (ImGui.DragFloat2("##EnvironmentWaterFlow", ref flow, .01F, -1F, 1F, "%.2f")) environment.WaterFlowDirection = flow;
         SliderFloat(UiText.Get("细节强度"), ref environment.WaterDetailStrength, 0F, 2F, "%.2f");
         SliderFloat(UiText.Get("高光强度"), ref environment.WaterSpecularStrength, 0F, 4F, "%.2f");

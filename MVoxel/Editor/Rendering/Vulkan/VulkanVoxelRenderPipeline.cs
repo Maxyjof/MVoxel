@@ -4487,6 +4487,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private static readonly string SceneComputeShader =
         "#version 450\n\n" + VoxelRenderParameters.Defines() + "\n" +
         SceneShaderBody.Replace("/* EMISSIVE_SAMPLING */", EmissiveSamplingShader)
+            .Replace("/* BLOCK_SEA */", BlockSeaShader)
             .Replace("/* SUN_DEPTH */", SunDepthShader)
             .Replace("/* SUN_RECONSTRUCTION */", SunReconstructionShader);
 
@@ -4496,6 +4497,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         "#version 460\n#extension GL_EXT_ray_query : require\n\n" +
         VoxelRenderParameters.Defines() + "\n#define P_HW_RT 1\n" +
         SceneShaderBody.Replace("/* EMISSIVE_SAMPLING */", EmissiveSamplingShader)
+            .Replace("/* BLOCK_SEA */", BlockSeaShader)
             .Replace("/* SUN_DEPTH */", SunDepthShader)
             .Replace("/* SUN_RECONSTRUCTION */", SunReconstructionShader);
 
@@ -5297,6 +5299,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 方案 A 出片优先：在太阳圆锥内按立体角做分层随机采样，
         // 方位由 RNG 给出。路径追踪按样本累积、实时通道按帧累积，单帧允许
         // 噪点，静止后收敛到正确半影；不追求单帧确定性。
+        /* BLOCK_SEA */
         /* SUN_DEPTH */
 
         float SunVisibilityProgressive(vec3 rayOrigin, vec3 tangent, vec3 bitangent,
@@ -5346,6 +5349,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             // 场景窗口不渲染任何阴影，直接返回完全受光，省掉整段采样循环
             if (values[P_SCENE_PREVIEW] > 0.5) return 1.0;
+            // 太阳贴图只记录场景模型，方块浪峰的遮挡从当前时刻的列高补入。
+            if (values[P_WATER_BLOCK_SIZE] > 0.5 && rayDirection.y > 0.0 &&
+                rayOrigin.y <= values[145] + values[P_WATER_BLOCK_SIZE]*values[P_WATER_BLOCK_LAYERS])
+            {
+                vec3 seaNormal;
+                vec2 seaColumn;
+                if (SeaIntersection(rayOrigin,rayDirection,maxDistance,seaNormal,seaColumn) < maxDistance) return 0.0;
+            }
             float softness = max(values[31], 0.0);
             if (softness <= 0.0001)
                 return TraceShadow(rayOrigin, rayDirection, maxDistance) ? 0.0 : 1.0;
@@ -6478,12 +6489,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 bool groundHit = false;
                 bool waterHit = false;
                 bool voxelHit = TraceClosest(rayOrigin, rayDirection, hitDistance, hitNormal, hitColor, hitFlags, hitSlot, hitCell, hitExtent, false, hasPendingInterface);
-                float waterDistance = values[144] > 0.5 && abs(rayDirection.y) > 0.00001
-                    ? (values[145] - rayOrigin.y) / rayDirection.y : 3.402823e+38;
                 float groundDistance = (values[35] > 0.5 || (!pathMode && values[90] > 0.5 && values[115] < 0.5)) && abs(rayDirection.y) > 0.00001
                     ? -rayOrigin.y / rayDirection.y : 3.402823e+38;
                 if (groundDistance <= 0.001) groundDistance = 3.402823e+38;
-                if (waterDistance <= 0.001) waterDistance = 3.402823e+38;
+                vec3 seaNormal;
+                vec2 seaColumn;
+                float waterDistance = SeaIntersection(rayOrigin, rayDirection,
+                    min(groundDistance,voxelHit ? min(hitDistance,values[97]) : values[97]), seaNormal, seaColumn);
                 float planeDistance = min(groundDistance, waterDistance);
                 if (!voxelHit || planeDistance < hitDistance)
                 {
@@ -6501,7 +6513,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         waterHit = waterDistance <= groundDistance;
                         hitDistance = planeDistance;
                         hitNormal = vec3(0.0, 1.0, 0.0);
-                        if (waterHit)
+                        if (waterHit && values[P_WATER_BLOCK_SIZE] > 0.5)
+                            hitNormal = seaNormal;
+                        else if (waterHit)
                         {
                              vec3 wp = rayOrigin + rayDirection * hitDistance;
                              float wavelength = max(values[P_WATER_WAVE_LENGTH], 0.1);
@@ -6634,6 +6648,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     ? SrgbToLinear(clamp(vec3(values[146], values[147], values[148]), vec3(0.0), vec3(1.0)))
                     : groundHit ? Ground(rayOrigin, rayDirection, hitDistance, pathMode)
                     : SrgbToLinear(clamp(hitColor.rgb, vec3(0.0), vec3(1.0)));
+                if (waterHit && values[P_WATER_BLOCK_SIZE] > 0.5)
+                    hitLinearColor = BlockSeaColor(hitLinearColor, hitNormal, seaColumn);
                 if (!waterHit && values[P_SURFACE_DEPOSIT_COUNT] > 0.0)
                     ApplySurfaceDeposits(hitPoint, hitNormal, hitLinearColor, material, groundHit);
                 // 仅光追导引图使用：每个 FP32 通道精确保存 11 位法线和 8 位感知底色。
@@ -6642,7 +6658,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         + round(sqrt(clamp(hitLinearColor, 0.0, 1.0)) * 255.0);
                 // 描边开启时若还带描边蒙版，只有被蒙版标记的体素（当前编辑模型）画棱线；
                 // 其余体素退回普通场景预览着色，避免整场景铺满网格线
-                bool outlineSelected = values[57] > 0.5 &&
+                bool outlineSelected = !waterHit && values[57] > 0.5 &&
                     (values[P_OUTLINE_MASK_ACTIVE] <= 0.5 || (hitFlags & 512u) != 0u);
                 if (!pathMode && values[115] > 0.5 && !outlineSelected)
                 {
