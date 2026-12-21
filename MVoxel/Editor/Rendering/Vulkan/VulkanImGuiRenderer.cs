@@ -130,9 +130,17 @@ internal sealed unsafe class VulkanImGuiRenderer : IDisposable
 
         // ImGui 的上一帧命令可能仍在采样这张图。释放描述符和图像前等待
         // 当前设备完成，避免资源切换时出现 Vulkan use-after-free/设备丢失。
-        var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
-        _api.DeviceWaitIdle(_device);
-        RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer", UiText.Format($"注销纹理 0x{textureId:X}"), waitMark);
+        if (texture.OwnsImage)
+        {
+            // 自有纹理上传时已同步完成，只有窗口绘制会采样。不要等后续提交的场景计算。
+            _context.WaitForFrameIdle();
+        }
+        else
+        {
+            var waitMark = RenderEnvironmentDiagnostics.BeginDeviceWaitIdle();
+            _api.DeviceWaitIdle(_device);
+            RenderEnvironmentDiagnostics.EndDeviceWaitIdle("VulkanImGuiRenderer", UiText.Format($"注销纹理 0x{textureId:X}"), waitMark);
+        }
         var descriptorSet = texture.TextureSet;
         _api.FreeDescriptorSets(_device, _descriptorPool, 1, in descriptorSet);
         if (texture.OwnsImage)

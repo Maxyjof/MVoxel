@@ -61,7 +61,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     // Ray Query 阴影加速：加速结构只服务 TraceShadow，完整着色、后处理与
     // A/B/C 三种太阳方案仍走同一份 Compute 着色器，因此所有效果都保持一致
     private VulkanHardwareRayTracingPipeline? _shadowAcceleration;
-    private Pipeline _hardwareShadowPipeline;
     private bool _hardwareShadowsActive;
     // 加速结构是否与当前工作集同版本。编辑中工作集每笔都变，而加速结构要等稳定后才重建；
     // 此时阴影继续用加速结构 + 同序体素快照，主射线则按当前体素走软件 BVH
@@ -95,7 +94,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private double _lastShadowAccelerationBuildMs;
     private bool? _lastHardwareBackend;
     private bool _hardwareAccelerationDisabledByUser;
-    private bool _hardwareShadowPipelineFailed;
 
     /// <summary>
     /// 渲染视图是否优先使用硬件 ray query：设备不支持或驱动异常时由编辑器关闭
@@ -114,7 +112,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     internal int PathStripsPerFrameBudget { get; set; } = PathStripsPerFrame;
 
     private bool _pathViewHardwareActive;
-    private string? _hardwareShadowFailure;
     private int _shadowAccelerationSeenVersion = -1;
     private int _shadowAccelerationBuiltVersion = -1;
     private bool _shadowAccelerationBuildValid;
@@ -220,7 +217,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private DescriptorSetLayout _computeDescriptorLayout;
     private DescriptorPool _computeDescriptorPool;
     private PipelineLayout _computePipelineLayout;
-    private Pipeline _computePipeline;
     private VkBuffer _materialTableBuffer;
     private DeviceMemory _materialTableMemory;
     private ulong _materialTableBufferBytes;
@@ -480,9 +476,36 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private uint[] _shadowMarkSelection = [];
     private uint[] _shadowMarkOutline = [];
     private bool _disposed;
-    private Task<Pipeline>? _computePipelineCreation;
-    private Task<Pipeline>? _hardwarePipelineCreation;
-    private string? _computePipelineError;
+
+    // 两种模式仅分开保留管线和编译任务，共享布局、图像、加速结构和工作集。
+    private sealed class ViewVariant
+    {
+        internal Pipeline ComputePipeline;
+        internal Pipeline HardwareShadowPipeline;
+        internal bool HardwareShadowPipelineFailed;
+        internal string? HardwareShadowFailure;
+        internal Task<Pipeline>? ComputePipelineCreation;
+        internal Task<Pipeline>? HardwarePipelineCreation;
+        internal string? ComputePipelineError;
+    }
+
+    private Task<Pipeline>? _postCreation;
+    private Pipeline _postPipeline;
+    private string? _postError;
+
+    private readonly ViewVariant _realtime = new();
+    private readonly ViewVariant _path = new();
+    private ViewVariant _variant;
+
+    internal void SelectMode(bool pathMode)
+    {
+        var next = pathMode ? _path : _realtime;
+        if (next == _variant) return;
+        _variant = next;
+        if (next.ComputePipeline.Handle == 0 && next.ComputePipelineCreation is null && next.ComputePipelineError is null)
+            next.ComputePipelineCreation = Task.Run(() => CreateComputePipeline(pathMode));
+        ResetAccumulation();
+    }
     private bool _usingHardwareRayTracing;
     private int _worksetMaximumCells;
 
@@ -508,10 +531,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <param name="context">窗口 Vulkan 上下文，测试和纯数据验证可以省略</param>
     /// <param name="imguiRenderer">用于注册输出图像的 ImGui Vulkan 后端</param>
     /// <param name="editingView">仅供始终关闭路径追踪的场景编辑视口使用</param>
+    /// <param name="pathMode">初始使用路径追踪</param>
     internal VulkanVoxelRenderPipeline(VulkanWindowContext? context = null, VulkanImGuiRenderer? imguiRenderer = null,
-        bool editingView = false)
+        bool editingView = false, bool pathMode = false)
     {
         _editingView = editingView;
+        _variant = pathMode ? _path : _realtime;
         _context = context;
         _api = context?.Api;
         _device = context?.Device ?? default;
@@ -530,24 +555,48 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         get
         {
             CompleteComputePipelineCreation();
-            return (_context is null || !_context.IsDeviceLost) &&
-                _computePipelineError is null && _computePipeline.Handle != 0 && GpuWorksetUploaded && _bvhBuffer.Handle != 0;
+            CompletePostCreation();
+            return (_editingView || _postPipeline.Handle != 0) && (_context is null || !_context.IsDeviceLost) &&
+                _variant.ComputePipelineError is null && _variant.ComputePipeline.Handle != 0 && GpuWorksetUploaded && _bvhBuffer.Handle != 0;
         }
     }
 
-    internal bool IsInitializing => _computePipelineCreation is { IsCompleted: false };
-    internal string? InitializationError => _computePipelineError;
+    internal bool IsInitializing
+    {
+        get
+        {
+            CompleteComputePipelineCreation();
+            CompletePostCreation();
+            return _variant.ComputePipelineCreation is not null || _postCreation is not null;
+        }
+    }
+    internal string? InitializationError => _variant.ComputePipelineError ?? _postError;
+
+    private void CompletePostCreation(bool wait = false)
+    {
+        var task = _postCreation;
+        if (task is null || (!wait && !task.IsCompleted)) return;
+        _postCreation = null;
+        try { _postPipeline = task.GetAwaiter().GetResult(); }
+        catch (Exception exception)
+        {
+            if (exception.ToString().Contains("ErrorDeviceLost", StringComparison.OrdinalIgnoreCase))
+                _context?.MarkDeviceLost();
+            _postError = exception.Message;
+            MVoxelLog.Error("后处理管线初始化失败", exception);
+        }
+    }
 
     // Only the UI thread adopts the result. The worker owns the returned pipeline
     // until this method or Dispose joins it; the device must outlive that worker.
     private void CompleteComputePipelineCreation(bool wait = false)
     {
-        var task = _computePipelineCreation;
+        var task = _variant.ComputePipelineCreation;
         if (task is null || (!wait && !task.IsCompleted)) return;
-        _computePipelineCreation = null;
+        _variant.ComputePipelineCreation = null;
         try
         {
-            _computePipeline = task.GetAwaiter().GetResult();
+            _variant.ComputePipeline = task.GetAwaiter().GetResult();
             if (_materialTableUploadPending && !_disposed)
             {
                 _materialTableUploadPending = false;
@@ -558,7 +607,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             if (exception.ToString().Contains("ErrorDeviceLost", StringComparison.OrdinalIgnoreCase))
                 _context?.MarkDeviceLost();
-            _computePipelineError = exception.Message;
+            _variant.ComputePipelineError = exception.Message;
             MVoxelLog.Error("Vulkan Compute 管线后台初始化失败", exception);
         }
     }
@@ -608,7 +657,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         : _hardwareAccelerationDisabledByUser ? UiText.Get("已由用户关闭硬件加速")
         : !_context.SupportsHardwareRayQuery ? UiText.Get("设备未启用 ray query")
         : _hardwareShadowsActive ? UiText.Get("ray query 求交已启用")
-        : _hardwareShadowFailure is { Length: > 0 } failure ? UiText.Format($"硬件加速不可用：{failure}")
+        : _variant.HardwareShadowFailure is { Length: > 0 } failure ? UiText.Format($"硬件加速不可用：{failure}")
         : _shadowAcceleration?.LastError is { Length: > 0 } error ? UiText.Format($"加速结构不可用：{error}")
         : _workset.Cells.Count > (_shadowAcceleration?.MaxAccelerationVoxels ??
             VulkanHardwareRayTracingPipeline.MaxHardwareRayTracingVoxels)
@@ -1063,7 +1112,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             ? table
             : PadMaterialTable(table, MVoxel.Project.MaterialAsset.TableSlots * stride);
         table = normalizedTable;
-        if (IsInitializing)
+        if (_variant.ComputePipelineCreation is not null)
         {
             _materialTable = (float[])table.Clone();
             _materialTableUploadPending = true;
@@ -1950,7 +1999,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         TransitionOutputToGeneral(commandBuffer);
         TransitionAccumulationToGeneral(commandBuffer);
         TransitionGuideToGeneral(commandBuffer);
-        BindComputeTile(commandBuffer, _ringSets[slot], 0, 0);
+        BindComputeTile(commandBuffer, _ringSets[slot], 0, 0, post: !_editingView);
         var groupX = ((uint)widthPixels + 7U) / 8U;
         var groupY = ((uint)heightPixels + 7U) / 8U;
         api.CmdDispatch(commandBuffer, groupX, groupY, 1);
@@ -2187,8 +2236,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _disposed = true;
         // A pending vkCreateComputePipelines uses this device and pipeline layout.
         // Join before destroying either, including on the device-lost path.
-        CompleteComputePipelineCreation(wait: true);
-        CompleteHardwarePipelineCreation(wait: true);
+        CompletePostCreation(wait: true);
+        foreach (var variant in new[] { _realtime, _path })
+        {
+            _variant = variant;
+            CompleteComputePipelineCreation(wait: true);
+            CompleteHardwarePipelineCreation(wait: true);
+        }
         if (_api is { } api)
         {
             // 设备已丢失后，继续等待队列或逐项销毁原生资源可能再次触发驱动异常。
@@ -2197,7 +2251,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             {
                 _hardwareRayTracingPipeline = null;
                 _shadowAcceleration = null;
-                _hardwareShadowPipeline = default;
+                _variant.HardwareShadowPipeline = default;
                 // 只清理纯托管的句柄记录，不再调用故障设备上的描述符释放
                 _displayTextureId = IntPtr.Zero;
                 return;
@@ -2208,10 +2262,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _hardwareRayTracingPipeline = null;
             _shadowAcceleration?.Dispose();
             _shadowAcceleration = null;
-            if (_hardwareShadowPipeline.Handle != 0)
+            foreach (var variant in new[] { _realtime, _path })
             {
-                api.DestroyPipeline(_device, _hardwareShadowPipeline, null);
-                _hardwareShadowPipeline = default;
+                if (variant.HardwareShadowPipeline.Handle != 0) api.DestroyPipeline(_device, variant.HardwareShadowPipeline, null);
+                if (variant.ComputePipeline.Handle != 0) api.DestroyPipeline(_device, variant.ComputePipeline, null);
             }
             if (_displayTextureId != IntPtr.Zero)
             {
@@ -2220,7 +2274,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             }
 
             DestroyOutputImage(api);
-            if (_computePipeline.Handle != 0) api.DestroyPipeline(_device, _computePipeline, null);
+            if (_postPipeline.Handle != 0) api.DestroyPipeline(_device, _postPipeline, null);
             if (_computePipelineLayout.Handle != 0) api.DestroyPipelineLayout(_device, _computePipelineLayout, null);
             if (_computeDescriptorPool.Handle != 0) api.DestroyDescriptorPool(_device, _computeDescriptorPool, null);
             if (_computeDescriptorLayout.Handle != 0) api.DestroyDescriptorSetLayout(_device, _computeDescriptorLayout, null);
@@ -2330,7 +2384,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
             EnsureSunDepthBuffer(16);
             _computePipelineLayout = CreateComputePipelineLayout();
-            _computePipelineCreation = Task.Run(CreateComputePipeline);
+            if (!_editingView) _postCreation = Task.Run(() => BuildComputePipeline(false, post: true));
+            var pathMode = _variant == _path;
+            _variant.ComputePipelineCreation = Task.Run(() => CreateComputePipeline(pathMode));
         }
         catch
         {
@@ -2345,38 +2401,48 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
     private readonly bool _editingView;
 
-    // 编辑视口始终使用实时场景模式。让编译器在生成 SPIR-V 时移除离线路径与降噪分支，
-    // 避免驱动在首次打开场景时优化整套渲染器。共享源码中的其余参数保持动态。
-    private static uint[] CompileViewportShader(bool editing, bool hardware, bool legacy = false, bool package = false)
+    // 在生成 SPIR-V 前固定模式，消除不可能执行的反弹和后处理分支。
+    private static uint[] CompileViewportShader(bool editing, bool pathMode, bool hardware, bool legacy = false, bool package = false)
     {
         var source = hardware ? HardwareSceneComputeShader : SceneComputeShader;
-        if (editing)
-            source = source.Replace("values[P_SCENE_PREVIEW]", "1.0")
-                .Replace("values[P_MODE_PATH]", "0.0").Replace("values[86]", "0.0");
-        var name = editing ? "MVoxel.Edit" : "MVoxel.Scene";
+        string path = pathMode ? "1.0" : "0.0";
+        string preview = editing ? "1.0" : "0.0";
+        source = source.Replace("values[P_SCENE_PREVIEW]", preview).Replace("values[115]", preview)
+            .Replace("values[P_MODE_PATH]", path).Replace("values[86]", path);
+        if (!editing)
+            source = source.Replace("#version 450", "#version 450\n#define SAMPLE_ONLY 1")
+                           .Replace("#version 460", "#version 460\n#define SAMPLE_ONLY 1")
+                           .Replace("values[63]", "0.0");
+        var name = editing ? "MVoxel.Edit" : pathMode ? "MVoxel.Path" : "MVoxel.Realtime";
         return VulkanShaderCompiler.Compile(source, ShaderKind.ComputeShader, name + (hardware ? ".rt.comp" : ".comp"),
             rayTracing: hardware, vulkan11: legacy, package: package);
     }
 
+    // 显示通道不做光线求交，实时与路径追踪、软件与硬件后端只需一份。
+    private static uint[] CompilePostShader(bool package = false) =>
+        VulkanShaderCompiler.Compile(SceneComputeShader.Replace("#version 450", "#version 450\n#define POST_ONLY 1"),
+            ShaderKind.ComputeShader, "MVoxel.Post.comp", package: package);
+
     internal static void PackageShaders()
     {
-        foreach (var editing in new[] { false, true })
+        CompilePostShader(package: true);
+        foreach (var (editing, pathMode) in new[] { (true, false), (false, false), (false, true) })
         {
-            CompileViewportShader(editing, false, package: true);
+            CompileViewportShader(editing, pathMode, false, package: true);
             foreach (var legacy in new[] { false, true })
-                CompileViewportShader(editing, true, legacy, package: true);
+                CompileViewportShader(editing, pathMode, true, legacy, package: true);
         }
     }
 
-    private Pipeline CreateComputePipeline()
+    private Pipeline CreateComputePipeline(bool pathMode)
     {
-        lock (ComputeBuildGate) return BuildComputePipeline();
+        lock (ComputeBuildGate) return BuildComputePipeline(pathMode);
     }
 
-    private Pipeline BuildComputePipeline()
+    private Pipeline BuildComputePipeline(bool pathMode, bool post = false)
     {
         var pipelineWatch = Stopwatch.StartNew();
-        var words = CompileViewportShader(_editingView, false);
+        var words = post ? CompilePostShader() : CompileViewportShader(_editingView, pathMode, false);
         MVoxelLog.Info("体素 Compute 管线阶段：开始创建 ShaderModule");
         var shaderModule = CreateShaderModule(words);
         nint entryPoint = SilkMarshal.StringToPtr("main");
@@ -2395,17 +2461,16 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 Stage = stage,
                 Layout = _computePipelineLayout,
                 BasePipelineIndex = -1,
-                Flags = _context?.IsRadeonVII == true ? (PipelineCreateFlags)0x00000001 : 0
+                Flags = _context?.IsRadeonVII == true ? (PipelineCreateFlags)1 : 0
             };
-            bool disableOptimization = _context?.IsRadeonVII == true;
-            if (disableOptimization) MVoxelLog.Info("Radeon VII 软件 Compute 管线启用 DisableOptimizationBit");
+            bool disableOptimization = createInfo.Flags != 0;
             var nativeWatch = Stopwatch.StartNew();
             MVoxelLog.Info($"体素 Compute 管线阶段：开始调用 vkCreateComputePipelines（DisableOptimizationBit={disableOptimization}）");
             var pipelineResult = _api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline);
             MVoxelLog.Info($"体素 Compute 管线阶段：vkCreateComputePipelines 返回 {pipelineResult}，native 耗时 {nativeWatch.Elapsed.TotalMilliseconds:0.0} ms");
             Check(pipelineResult, UiText.Get("创建 Vulkan 体素 Compute 管线"));
             pipelineWatch.Stop();
-            MVoxelLog.Info($"体素 Compute 管线创建完成：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
+            MVoxelLog.Info($"体素 Compute 管线创建完成（后处理={post}，编辑={_editingView}，光追={pathMode}）：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
             _context?.QueuePipelineCacheSave();
             return pipeline;
         }
@@ -2426,9 +2491,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     internal void QueueHardwarePipeline()
     {
         if (!HardwareRayTracingPreferred || _context?.IsDeviceLost != false) return;
-        if (_hardwareShadowPipeline.Handle != 0 || _hardwareShadowPipelineFailed) return;
+        if (_variant.HardwareShadowPipeline.Handle != 0 || _variant.HardwareShadowPipelineFailed) return;
         if (_context?.SupportsHardwareRayQuery != true || _computePipelineLayout.Handle == 0 || _api is null) return;
-        _hardwarePipelineCreation ??= Task.Run(CreateHardwareShadowPipeline);
+        var pathMode = _variant == _path;
+        _variant.HardwarePipelineCreation ??= Task.Run(() => CreateHardwareShadowPipeline(pathMode));
     }
 
     private void EnsureHardwareShadowPipeline()
@@ -2439,12 +2505,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
     private void CompleteHardwarePipelineCreation(bool wait = false)
     {
-        var task = _hardwarePipelineCreation;
+        var task = _variant.HardwarePipelineCreation;
         if (task is null || (!wait && !task.IsCompleted)) return;
-        _hardwarePipelineCreation = null;
+        _variant.HardwarePipelineCreation = null;
         try
         {
-            _hardwareShadowPipeline = task.GetAwaiter().GetResult();
+            _variant.HardwareShadowPipeline = task.GetAwaiter().GetResult();
             MVoxelLog.Info("硬件光追加速结构已就绪，视口求交改由 ray query（场景窗口不渲染阴影）");
         }
         catch (Exception exception)
@@ -2454,22 +2520,22 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 _context?.MarkDeviceLost();
                 if (!wait) throw;
             }
-            _hardwareShadowPipelineFailed = true;
-            _hardwareShadowFailure = exception.Message;
-            _hardwareShadowPipeline = default;
+            _variant.HardwareShadowPipelineFailed = true;
+            _variant.HardwareShadowFailure = exception.Message;
+            _variant.HardwareShadowPipeline = default;
             MVoxelLog.Warn($"硬件光追阴影管线创建失败，保持 Compute 路径：{exception.Message}");
         }
     }
 
-    private Pipeline CreateHardwareShadowPipeline()
+    private Pipeline CreateHardwareShadowPipeline(bool pathMode)
     {
-        lock (RayQueryBuildGate) return BuildHardwareShadowPipeline();
+        lock (RayQueryBuildGate) return BuildHardwareShadowPipeline(pathMode);
     }
 
-    private Pipeline BuildHardwareShadowPipeline()
+    private Pipeline BuildHardwareShadowPipeline(bool pathMode)
     {
         var pipelineWatch = Stopwatch.StartNew();
-        var words = CompileViewportShader(_editingView, true, _context!.HardwareShadersTargetVulkan11);
+        var words = CompileViewportShader(_editingView, pathMode, true, _context!.HardwareShadersTargetVulkan11);
         var shaderModule = CreateShaderModule(words);
         nint entryPoint = SilkMarshal.StringToPtr("main");
         try
@@ -2491,7 +2557,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             Check(_api!.CreateComputePipelines(_device, _context?.PipelineCacheHandle ?? default, 1, in createInfo, null, out var pipeline),
                 UiText.Get("创建 Ray Query 阴影加速管线"));
             pipelineWatch.Stop();
-            MVoxelLog.Info($"Ray Query 阴影加速管线创建完成：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
+            MVoxelLog.Info($"Ray Query 阴影加速管线创建完成（编辑={_editingView}，光追={pathMode}）：{pipelineWatch.Elapsed.TotalMilliseconds:0.0} ms");
             _context?.QueuePipelineCacheSave();
             return pipeline;
         }
@@ -2774,7 +2840,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (_editRegionActive && _editRegionAnchored && CanUseEditRegionAcceleration())
             {
                 EnsureHardwareShadowPipeline();
-                if (_hardwareShadowPipeline.Handle != 0)
+                if (_variant.HardwareShadowPipeline.Handle != 0)
                 {
                     _hardwareShadowsActive = true;
                     _hardwareShadowCellCount = _shadowAcceleration!.AccelerationCellCount;
@@ -2807,7 +2873,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _lastComputeIdleWaitMs = idleWatch.Elapsed.TotalMilliseconds;
             _shadowAccelerationBuildValid = false;
             _shadowAccelerationRetryAtMs = 0;
-            if (!_hardwareShadowPipelineFailed) _hardwareShadowFailure = null;
+            if (!_variant.HardwareShadowPipelineFailed) _variant.HardwareShadowFailure = null;
             var buildWatch = Stopwatch.StartNew();
             try
             {
@@ -2817,7 +2883,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 !exception.ToString().Contains("ErrorDeviceLost", StringComparison.OrdinalIgnoreCase))
             {
                 _shadowAccelerationBuiltVersion = version;
-                _hardwareShadowFailure = exception.Message;
+                _variant.HardwareShadowFailure = exception.Message;
                 if (IsTransientHardwareMemoryFailure(exception.ToString()))
                     _shadowAccelerationRetryAtMs = now + 5000;
                 MVoxelLog.Warn($"初始化硬件阴影失败，回退软件 BVH：{exception.Message}");
@@ -2837,8 +2903,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             {
                 _shadowAccelerationBuiltVersion = version;
                 _shadowAccelerationRetryAtMs = now + 5000;
-                _hardwareShadowFailure = UiText.Get("硬件求交工作集快照内存不足，暂用软件 BVH");
-                MVoxelLog.Warn($"{_hardwareShadowFailure}：{exception.Message}");
+                _variant.HardwareShadowFailure = UiText.Get("硬件求交工作集快照内存不足，暂用软件 BVH");
+                MVoxelLog.Warn($"{_variant.HardwareShadowFailure}：{exception.Message}");
                 return;
             }
             // 拖动实例把对象快照、局部原点、累计平移一起交给加速结构；
@@ -2878,7 +2944,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             else PatchAccelerationCellMarks();
             // 本次重建已经追平工作集，笔划结束时挂起的重建请求到此完成
             _shadowRebuildRequested = false;
-            if (!_hardwareShadowPipelineFailed) _hardwareShadowFailure = null;
+            if (!_variant.HardwareShadowPipelineFailed) _variant.HardwareShadowFailure = null;
             // 加速结构句柄变了，binding 13 必须重写
             UpdateComputeDescriptors();
             _dragPreviewAccelerationVersion = dragCells is not null ? _dragPreviewGeometryVersion : -1;
@@ -2886,7 +2952,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         if (!_shadowAccelerationBuildValid || _context.IsDeviceLost) return;
         EnsureHardwareShadowPipeline();
-        if (_hardwareShadowPipeline.Handle == 0 || _shadowAcceleration?.HasAccelerationStructure != true) return;
+        if (_variant.HardwareShadowPipeline.Handle == 0 || _shadowAcceleration?.HasAccelerationStructure != true) return;
         if (dragCells is not null)
         {
             // 同一拖动内只有实例变换变化：这一步约 2ms，替换掉每次跨格重建整份 BLAS
@@ -2934,7 +3000,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             acceleration.AccelerationCellBuffer.Handle == 0 ||
             acceleration.AccelerationCellCount <= 0) return;
         EnsureHardwareShadowPipeline();
-        if (_hardwareShadowPipeline.Handle == 0) return;
+        if (_variant.HardwareShadowPipeline.Handle == 0) return;
         _hardwareShadowsActive = true;
         _hardwareShadowCellCount = acceleration.AccelerationCellCount;
     }
@@ -3105,7 +3171,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     TransitionAccumulationToGeneral(commandBuffer);
                     if (pathMode || selectionActive || realtimeFinish) TransitionGuideToGeneral(commandBuffer);
                 }
-                BindComputeTile(commandBuffer, _ringSets[slot], 0, 0);
+                BindComputeTile(commandBuffer, _ringSets[slot], 0, 0, post: !_editingView);
                 api.CmdDispatch(commandBuffer, ((uint)widthPixels + 7U) / 8U,
                     ((uint)heightPixels + 7U) / 8U, 1);
                 LastDispatchCount++;
@@ -4141,7 +4207,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <param name="descriptorSet">该槽位的描述符集</param>
     /// <param name="tileX">分块左上角 X</param>
     /// <param name="tileY">分块左上角 Y</param>
-    private void BindComputeTile(CommandBuffer commandBuffer, DescriptorSet descriptorSet, int tileX, int tileY)
+    private void BindComputeTile(CommandBuffer commandBuffer, DescriptorSet descriptorSet, int tileX, int tileY, bool post = false)
     {
         var api = _api!;
         // 笔划区域体素写在主机可见内存里，提交前必须让 GPU 看到最新内容；
@@ -4164,8 +4230,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         // 两个变体共用管线布局与描述符集；硬件变体加速部分求交，着色和后处理共用。
-        var pipeline = _hardwareShadowsActive && _hardwareShadowPipeline.Handle != 0
-            ? _hardwareShadowPipeline : _computePipeline;
+        var pipeline = post ? _postPipeline : _hardwareShadowsActive && _variant.HardwareShadowPipeline.Handle != 0
+            ? _variant.HardwareShadowPipeline : _variant.ComputePipeline;
         api.CmdBindPipeline(commandBuffer, PipelineBindPoint.Compute, pipeline);
         api.CmdBindDescriptorSets(commandBuffer, PipelineBindPoint.Compute, _computePipelineLayout,
             0, 1, in descriptorSet, 0, null);
@@ -7381,6 +7447,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) + tilePush.tileOffset;
             gSceneOutlineMask = 0.0;
+            #ifndef POST_ONLY
             if (values[P_SUN_PASS] > 0.5)
             {
                 if (values[P_SUN_PASS] < 1.5) BuildSunDepth(pixel);
@@ -7388,8 +7455,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 else FilterSunReconstruction(pixel);
                 return;
             }
+            #endif
             int width = int(values[11]);
             int height = int(values[15]);
+            bool pathMode = values[86] > 0.5;
+            bool bloomRequested = values[109] > 0.5 && values[110] > 0.0 &&
+                (pathMode || values[57] < 0.5);
+            #ifndef SAMPLE_ONLY
             // 降噪通道要整工作组协作预取邻域，barrier 之前不能让任何线程提前退出，
             // 因此这一步必须排在图像边界判断之前，组内所有线程都会到达
             if (DenoiseShadingRequested()) PrefetchDenoiseTile(pixel, width, height);
@@ -7477,10 +7549,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 imageStore(outputImage, pixel, base);
                 return;
             }
-            bool pathMode = values[86] > 0.5;
             bool useDenoise = pathMode && values[92] > 0.5;
-            bool bloomRequested = values[109] > 0.5 && values[110] > 0.0 &&
-                (pathMode || values[57] < 0.5);
             if (values[103] > 0.5 && useDenoise)
             {
                 vec3 color = DenoiseAt(pixel, width, height);
@@ -7498,6 +7567,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 return;
             }
 
+            #else
+            if (pixel.x >= width || pixel.y >= height) return;
+            #endif
+            #ifndef POST_ONLY
             int samples = pathMode ? max(int(values[78]), 1) : clamp(int(values[P_REALTIME_AA_SAMPLES]), 1, 16);
             int accumulatedSamples = max(int(values[79]), 0);
             // 渐进太阳阴影需要逐帧变化的采样盘：把帧号混入实时通道的种子；
@@ -7721,6 +7794,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             // 必须始终不透明，否则关闭 Bloom 后天空像素 alpha 为 0，会透出视口底色发黑
             float outputAlpha = pathMode || values[115] < 0.5 || primarySurfaceHit ? 1.0 : 0.0;
             StoreSceneOutput(pixel, vec4(PostProcess(color, pixel, width, height, primarySurfaceDistance), outputAlpha));
+            #endif
         }
 
         // 以固定世界网格定义粒子，时间只平移粒子场。DDA 只访问射线经过的网格。

@@ -169,7 +169,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>
     /// 按状态机创建渲染视口管线，失败时记录阶段并进入退避重试，不再使用一次性阻断标志
     /// </summary>
-    private void InitializeVoxelPipeline()
+    private void InitializeVoxelPipeline(bool pathMode)
     {
         if (_pipeline is not null) return;
         if (_gpuState.DeviceState != GpuDeviceState.Ready || _vulkan is null || _imguiRenderer is null) return;
@@ -182,7 +182,7 @@ internal sealed partial class ImGuiEditorWindow
         try
         {
             RefreshRuntimeMaterialTable();
-            _pipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer);
+            _pipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer, pathMode: pathMode);
             // 重建时重传当前材质表，工作集由新管线按需重新上传
             _pipeline.SetMaterialTable(Project.MaterialAsset.PackTable(_runtimeMaterials));
         }
@@ -2488,12 +2488,13 @@ internal sealed partial class ImGuiEditorWindow
         var nowCheck = Environment.TickCount64;
         if (renderHealth.State == GpuPipelineState.Failed) return false;
         if (renderHealth.State == GpuPipelineState.WaitingRetry && nowCheck < renderHealth.NextRetryAtMs) return false;
-        if (_pipeline is null) InitializeVoxelPipeline();
+        if (_pipeline is null) InitializeVoxelPipeline(effective.PathTracingEnabled);
         if (_pipeline is not { } pipeline) return false;
         // 失败阶段按当前真正执行到的步骤记录，提交失败不能被误记为工作集准备失败
         var stage = UiText.Get("编译渲染管线");
         try
         {
+            pipeline.SelectMode(effective.PathTracingEnabled);
             // 硬件编译与基础管线、工作集准备重叠，仍遵循项目设置和驱动回退。
             pipeline.HardwareRayTracingPreferred = !_pathViewForceSoftware && !effective.ForceComputePath &&
                 (effective.HardwareRayTracingAuto || effective.UseHardwareRayTracing);

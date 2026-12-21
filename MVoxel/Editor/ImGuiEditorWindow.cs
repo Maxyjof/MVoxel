@@ -542,6 +542,22 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：开始绘制编辑器面板");
                 _inputViewport = null;
                 DrawEditorFrame();
+                // 等编辑视口首帧提交后再预热项目所选模式，避免与编辑管线争抢驱动。
+                if (_project is not null && _pipeline is null && _scenePipeline is { DisplayTextureId: not 0 }
+                    && _gpuState.Render.State != GpuPipelineState.Failed)
+                {
+                    var preferred = ResolveRenderSettings(GetActiveRenderCameraObject());
+                    if (preferred.Backend != RenderBackend.Cpu)
+                    {
+                        InitializeVoxelPipeline(preferred.PathTracingEnabled);
+                        if (_pipeline is { } warm)
+                        {
+                            warm.HardwareRayTracingPreferred = !_pathViewForceSoftware && !preferred.ForceComputePath &&
+                                (preferred.HardwareRayTracingAuto || preferred.UseHardwareRayTracing);
+                            warm.QueueHardwarePipeline();
+                        }
+                    }
+                }
                 CompleteInputFrame();
                 if (traceFrame) MVoxelLog.Info("AMD 诊断：面板绘制返回，开始处理截图与导出");
                 MeasureSince(uiStart, ref _analysisLive.UiMs);
@@ -4210,7 +4226,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 _gpuState.Export.BeginAttempt(_gpuState.DeviceGeneration);
                 using (StartupTimeline.Begin(UiText.Get("导出·创建渲染管线")))
                 {
-                    pipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer);
+                    pipeline = new VulkanVoxelRenderPipeline(_vulkan, _imguiRenderer, pathMode: job.Settings.PathTracingEnabled);
                 }
                 _exportPipeline = pipeline;
                 _exportBoundPipeline = null;
@@ -4221,6 +4237,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             {
                 pipeline = _exportPipeline;
             }
+            pipeline.SelectMode(job.Settings.PathTracingEnabled);
             if (pipeline.IsInitializing)
             {
                 _gpuState.Export.MarkCompiling(_gpuState.DeviceGeneration);

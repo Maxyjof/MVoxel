@@ -6,6 +6,8 @@
 
 MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯色体素和材质属性构建场景，并提供场景编辑、实时渲染、项目模板、插件和命令行工具。
 
+**0.4.2 · 本地预览**　在「窗口 → 渲染 → 环境配置」打开水面，选择「体素方块」。调节波长、细节强度和浪尖白沫，制作起伏的海面。
+
 **0.4.1 · 场景工具栏**　场景左侧的五个工具依次是选择（Q）、移动（W）、旋转（E）、缩放（R）和综合变换（T）。按 T 可以同时使用三种变换手柄。悬停查看当前快捷键。[下载 Windows 绿色版](https://maxyjof.itch.io/mvoxel) · [更新日志](https://maxyjof.itch.io/mvoxel/devlog/1888071/mvoxel-041-new-transform-icons-in-the-scene-view)
 
 **0.4.0 · 体素交换**　[MagicaVoxel 迁移](MVoxel/Editor/Guide/Docs/MagicaVoxel迁移.md) 介绍独立实例、材质与快照动画的导入方式。[Minecraft 结构与存档](MVoxel/Editor/Guide/Docs/资产与渲染.md) 介绍 Java 存档、.nbt 与 Sponge .schem 的导入及结构导出。

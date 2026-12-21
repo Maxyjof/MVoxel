@@ -7,18 +7,42 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
     private const string BlockSeaShader = """
         const float seaMiss = 3.402823e+38;
 
-        // 每个方向使用整数倍相位，保证正放、倒放、跳帧时同一时刻的列高完全确定。
+        // 世界空间的平滑随机场。四个角同时散列，避免给无限海面分配噪声纹理。
+        float SeaNoise(vec2 p)
+        {
+            uvec2 k = uvec2(ivec2(floor(p)));
+            uvec4 h = (k.x + uvec4(0,1,0,1))*0x9e3779b9u
+                    + (k.y + uvec4(0,0,1,1))*0x85ebca6bu;
+            h = (h ^ (h >> 16u))*0x7feb352du;
+            h = (h ^ (h >> 15u))*0x846ca68bu;
+            vec4 v = vec4(h >> 8u)*(2.0/16777216.0)-1.0;
+            vec2 f = fract(p);
+            f = f*f*(3.0-2.0*f);
+            vec2 rows = mix(v.xz,v.yw,f.x);
+            return mix(rows.x,rows.y,f.y);
+        }
+
+        // 时间只以整数倍相位参与，保证正放、倒放和跳帧可循环。
         vec2 SeaColumn(vec2 cell, vec2 flow, float frequency, float phase, float layers)
         {
             vec2 p = (cell + vec2(0.5)) * frequency;
             vec2 uv = vec2(dot(p,flow), dot(p,vec2(-flow.y,flow.x)));
             float detail = values[P_WATER_DETAIL_STRENGTH];
-            float swell = sin(uv.x + 0.31*uv.y - phase + 0.45*sin(uv.y*0.57 - phase));
-            float crossWave = sin(0.73*uv.x - 0.62*uv.y - phase + 1.7);
-            float chop = sin(1.71*uv.x + 1.12*uv.y - 2.0*phase + 0.4);
-            float wave = (0.67*swell + 0.33*crossWave + 0.23*detail*chop) / (1.0 + 0.23*detail);
-            float level = floor(clamp(0.5 + 0.61*wave,0.0,1.0)*layers + 0.5);
-            return vec2(level, wave);
+            vec2 drift = vec2(cos(phase),sin(phase));
+            float bank = SeaNoise(uv*0.115 + 0.22*drift);
+            float bend = SeaNoise(uv*vec2(0.19,0.32) + 0.18*drift.yx + 31.7);
+            float swell = sin(dot(uv,vec2(0.43,-0.16)) + 2.7*bank - phase);
+            float ridge = uv.x + 2.6*bank + 1.45*bend + 0.48*swell - phase;
+            float crest = cos(ridge);
+            float ripples = sin(dot(uv,vec2(1.83,0.71)) + 3.1*bend - 2.0*phase);
+            float chop = sin(dot(uv,vec2(3.29,-1.54)) + 2.2*bank + ripples - 3.0*phase);
+            float breakup = (0.09 + 0.16*detail)*ripples + 0.09*detail*chop;
+            float wave = 0.31*swell + 0.19*bank + (0.48+0.19*bend)*crest + breakup;
+            float level = floor(clamp(0.45 + 0.61*wave,0.0,1.0)*layers + 0.5);
+            // 白沫仅沿迎浪面断续出现，不给整块最高台阶铺白。
+            float lip = cos(ridge-0.36+0.20*breakup);
+            float foam = smoothstep(0.87,0.99,lip)*smoothstep(0.40,0.79,wave+breakup+0.16*bend);
+            return vec2(level, foam);
         }
 
         float SeaIntersection(vec3 origin, vec3 dir, float limit, out vec3 normal, out vec2 column)
@@ -109,10 +133,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         {
             float layers = values[P_WATER_BLOCK_LAYERS];
             float height = layers > 0.0 ? column.x/layers : 0.5;
-            float light = (0.76 + 0.44*height) * (normal.y > 0.5 ? 1.0 : 0.69);
-            float foam = normal.y > 0.5 && height >= 0.99
-                ? smoothstep(0.62,0.91,column.y)*values[P_WATER_BLOCK_FOAM] : 0.0;
-            return mix(baseColor*light,vec3(0.84,0.96,1.0),foam);
+            vec3 tint = mix(vec3(0.38,0.44,0.64),vec3(1.0),min(height*2.0,1.0));
+            tint *= mix(vec3(1.0),vec3(2.1,2.35,1.78),max(2.0*height-1.0,0.0));
+            float foam = normal.y > 0.5 ? column.y*values[P_WATER_BLOCK_FOAM] : 0.0;
+            return mix(baseColor*tint*(normal.y > 0.5 ? 1.0 : 0.72),vec3(0.76,0.96,1.0),foam);
         }
         """;
 }
