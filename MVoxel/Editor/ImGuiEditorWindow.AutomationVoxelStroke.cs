@@ -209,6 +209,12 @@ internal sealed partial class ImGuiEditorWindow
                     break;
             }
 
+            if (_sceneSliceEnabled)
+            {
+                var range = SliceRange;
+                cells.RemoveWhere(cell => !range.Contains(SliceComponent(cell)));
+            }
+
             if (commit && cells.Count > 0)
             {
                 CommitCells(toolText switch

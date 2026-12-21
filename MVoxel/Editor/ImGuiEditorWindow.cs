@@ -2628,7 +2628,10 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (SceneToolbarButton(UiText.Get("切面查看##SceneSlice"), _sceneSliceEnabled, buttonWidth, buttonHeight))
         {
             _sceneSliceEnabled = !_sceneSliceEnabled;
-            _sceneSliceWorld = null;
+            DiscardPendingSceneSettle();
+            _sliceCache.Clear();
+            _sliceDragCache.Clear();
+            _sceneSliceBoundsSource = null;
         }
 
         ImGui.SameLine(0F, spacing);
@@ -7196,6 +7199,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         _project = null;
         ReleaseRenderSnapshot();
         _lastProjectSettingsSnapshot = string.Empty;
+        ResetSceneSlice();
         _sceneDocument = null;
         _activeSceneRelativePath = "Scenes/主场景.mvox";
         _sceneDocumentDirty = false;

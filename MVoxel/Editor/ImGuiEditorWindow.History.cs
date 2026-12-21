@@ -110,8 +110,8 @@ internal sealed partial class ImGuiEditorWindow
         nameof(_sceneGizmoMode), nameof(_brushShape), nameof(_brushRadius), nameof(_paletteIndex), nameof(_brushEmissive), nameof(_brushMaterialSlot),
         nameof(_showGrid),
         nameof(_generatorSource), nameof(_generatorRelativePath), nameof(_generatorDirty), nameof(_paletteIsProjectLevel), nameof(_selectedProjectPalettePath),
-        nameof(_sampledBrushColor), nameof(_hollowBox), nameof(_sceneSliceEnabled), nameof(_sceneSliceAxis), nameof(_sceneSliceCoordinate),
-        nameof(_sceneSliceKeepGreater), nameof(_worldLoadFailed),
+        nameof(_sampledBrushColor), nameof(_hollowBox), nameof(_sceneSliceEnabled), nameof(_sceneSliceAxis), nameof(_slicePositions),
+        nameof(_sliceMode), nameof(_sliceThickness), nameof(_worldLoadFailed),
         nameof(_editingMaterialPath),
     }.Select(name => typeof(ImGuiEditorWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic))
         .Select(field => field ?? throw new InvalidOperationException(UiText.Get("撤销状态字段不存在"))).ToArray();

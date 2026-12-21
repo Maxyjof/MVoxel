@@ -828,6 +828,7 @@ internal sealed partial class ImGuiEditorWindow
         _selectedVoxel = null;
         _selectedSceneObjectId = null;
         _pinnedVoxelModelId = null;
+        ResetSceneSlice();
         _sceneDocument = preload?.Scene ?? LoadSceneDocument(project);
         // 欢迎页阶段绘制的是空世界，载入项目前必须丢掉这份引用，否则包围盒与取景会沿用空世界
         _axisOcclusionWorld = null;
@@ -1599,16 +1600,6 @@ internal sealed partial class ImGuiEditorWindow
         return _axisOcclusionHasBounds;
     }
 
-    private bool _sceneSliceEnabled;
-    private int _sceneSliceAxis;
-    private int _sceneSliceCoordinate;
-    private bool _sceneSliceKeepGreater;
-    private VoxelWorld? _sceneSliceWorld;
-    private VoxelWorld? _sceneSliceSource;
-    private int _sceneSliceSourceVersion = -1;
-    private int _sceneSliceCachedAxis = -1;
-    private int _sceneSliceCachedCoordinate;
-    private bool _sceneSliceCachedKeepGreater;
     private VoxelWorld? _sceneSliceBoundsSource;
     private int _sceneSliceBoundsVersion = -1;
     private VoxelCoord64 _sceneSliceMinimum;
@@ -1629,55 +1620,6 @@ internal sealed partial class ImGuiEditorWindow
         _sceneSliceMinimum = minimum;
         _sceneSliceMaximum = maximum;
         return true;
-    }
-
-    private VoxelWorld GetSceneInspectionWorld(VoxelWorld source)
-    {
-        if (!_sceneSliceEnabled) return source;
-        if (_sceneSliceWorld is not null && ReferenceEquals(_sceneSliceSource, source)
-            && _sceneSliceSourceVersion == source.ContentVersion && _sceneSliceCachedAxis == _sceneSliceAxis
-            && _sceneSliceCachedCoordinate == _sceneSliceCoordinate && _sceneSliceCachedKeepGreater == _sceneSliceKeepGreater)
-            return _sceneSliceWorld;
-
-        _sceneSliceWorld = VoxelWorldSlice.CreateHalfSpace(source, _sceneSliceAxis, _sceneSliceCoordinate, _sceneSliceKeepGreater);
-        _sceneSliceSource = source;
-        _sceneSliceSourceVersion = source.ContentVersion;
-        _sceneSliceCachedAxis = _sceneSliceAxis;
-        _sceneSliceCachedCoordinate = _sceneSliceCoordinate;
-        _sceneSliceCachedKeepGreater = _sceneSliceKeepGreater;
-        return _sceneSliceWorld;
-    }
-
-    private void DrawSceneSliceControls()
-    {
-        if (!_sceneSliceEnabled) return;
-
-        var world = SceneViewportWorld();
-        if (!TryGetSceneSliceBounds(world, out var min, out var max))
-        {
-            ImGui.TextDisabled(UiText.Get("场景中没有体素"));
-            return;
-        }
-
-        ImGui.SetNextItemWidth(72F);
-        if (ImGui.Combo(UiText.Get("轴##SceneSliceAxis"), ref _sceneSliceAxis, "X\0Y\0Z\0", 3)) _sceneSliceWorld = null;
-        ImGui.SameLine();
-        var keepGreater = _sceneSliceKeepGreater;
-        if (ImGui.Checkbox(UiText.Get("保留正侧##SceneSliceSide"), ref keepGreater))
-        {
-            _sceneSliceKeepGreater = keepGreater;
-            _sceneSliceWorld = null;
-        }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("保留坐标大于或等于切面位置的一侧"));
-
-        var minimum = _sceneSliceAxis switch { 0 => min.X, 1 => min.Y, _ => min.Z };
-        var maximum = _sceneSliceAxis switch { 0 => max.X, 1 => max.Y, _ => max.Z };
-        var low = (int)Math.Clamp(minimum, int.MinValue, int.MaxValue);
-        var high = (int)Math.Clamp(maximum, int.MinValue, int.MaxValue);
-        if (_sceneSliceCoordinate < low || _sceneSliceCoordinate > high)
-            _sceneSliceCoordinate = (int)Math.Clamp(minimum + (maximum - minimum) / 2, int.MinValue, int.MaxValue);
-        if (low < high && SliderInt(UiText.Get("切面位置##SceneSlicePosition"), ref _sceneSliceCoordinate, low, high))
-            _sceneSliceWorld = null;
     }
 
     private bool SaveWorldToProject(ProjectHandle project)
@@ -2334,8 +2276,8 @@ internal sealed partial class ImGuiEditorWindow
             if (dragInstance)
             {
                 var dragObjectWorld = _sceneSliceEnabled
-                    ? VoxelWorldSlice.CreateHalfSpace(_dragInstanceObjectWorld!, _sceneSliceAxis, _sceneSliceCoordinate,
-                        _sceneSliceKeepGreater)
+                    ? _sliceDragCache.Get(_dragInstanceObjectWorld!, _sceneSliceAxis,
+                        SliceRange.ShiftBack(SliceComponent(_sceneGizmoGridDragCells)))
                     : _dragInstanceObjectWorld!;
                 pipeline.SyncWorldDragPreview(GetSceneInspectionWorld(_dragInstanceStaticWorld!), dragObjectWorld,
                     _sceneGizmoGridDragCells, 0, settings.SceneLod,
@@ -2344,7 +2286,7 @@ internal sealed partial class ImGuiEditorWindow
                     //旋转预览的档内残差交给实例变换，逐帧只更新 TLAS，不重建体素几何
                     rotation: _sceneGizmoGridDragRotation, pivot: _sceneGizmoGridDragPivot,
                     //选中对象时已在空闲帧把静态世界工作集建好；内部体素变体参数不同，不能复用
-                    staticPrepared: IncludeInteriorVoxels ? null : _dragInstanceStaticPrepared);
+                    staticPrepared: _sceneSliceEnabled || IncludeInteriorVoxels ? null : _dragInstanceStaticPrepared);
             }
             else
             {
@@ -3529,6 +3471,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             foreach (var point in VoxelBrush.CellsAround(center, stroke.Shape, stroke.Radius))
             {
+                if (_sceneSliceEnabled && !SliceRange.Contains(SliceComponent(point))) continue;
                 if (!stroke.Cells.Add(point)) continue;
                 if (stroke.Cells.Count > ProceduralVoxelBudget)
                 {
@@ -3536,9 +3479,6 @@ internal sealed partial class ImGuiEditorWindow
                     SetStatus(DragBudgetMessage());
                     return;
                 }
-                var layer = _sceneSliceAxis switch { 0 => point.X, 1 => point.Y, _ => point.Z };
-                if (_sceneSliceEnabled && (_sceneSliceKeepGreater ? layer < _sceneSliceCoordinate : layer > _sceneSliceCoordinate))
-                    continue;
                 // 只维护新增格子的外露面，两个相邻落点的公共面互相抵消。
                 foreach (var (delta, side, opposite) in BrushSides)
                 {
@@ -3721,6 +3661,11 @@ internal sealed partial class ImGuiEditorWindow
     private void CommitCells(string name, IReadOnlyList<VoxelCoord64> cells, VoxelValue value,
         StableId? targetId = null)
     {
+        if (_sceneSliceEnabled)
+        {
+            var range = SliceRange;
+            cells = cells.Where(point => range.Contains(SliceComponent(point))).ToArray();
+        }
         if (cells.Count == 0) return;
         if (_project is null)
         {
@@ -3903,7 +3848,10 @@ internal sealed partial class ImGuiEditorWindow
             SetStatus(UiText.Get("请点中当前模型的体素"));
             return true;
         }
-        var cells = VoxelEditingTools.FloodFillCells(targetWorld, hit.Value.Coordinate, MaximumFloodCells, out var truncated);
+        var fillWorld = _sceneSliceEnabled
+            ? VoxelWorldSlice.CreateRange(targetWorld, _sceneSliceAxis, SliceRange.Low, SliceRange.High)
+            : targetWorld;
+        var cells = VoxelEditingTools.FloodFillCells(fillWorld, hit.Value.Coordinate, MaximumFloodCells, out var truncated);
         var value = CurrentBrushValue(destroy);
         if (truncated)
         {
@@ -4409,8 +4357,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_sceneSliceEnabled)
         {
             hash.Add(_sceneSliceAxis);
-            hash.Add(_sceneSliceCoordinate);
-            hash.Add(_sceneSliceKeepGreater);
+            hash.Add(SliceRange);
         }
         foreach (var item in _sceneDocument.Objects)
         {
@@ -4448,7 +4395,7 @@ internal sealed partial class ImGuiEditorWindow
                     writer.Set(coordinate + shift, RemapRuntimeMaterial(item.Id, value));
             }
             _selectedSubtreeWorld = _sceneSliceEnabled
-                ? VoxelWorldSlice.CreateHalfSpace(combined, _sceneSliceAxis, _sceneSliceCoordinate, _sceneSliceKeepGreater)
+                ? VoxelWorldSlice.CreateRange(combined, _sceneSliceAxis, SliceRange.Low, SliceRange.High)
                 : combined;
             _selectedSubtreeSignature = signature;
         }
