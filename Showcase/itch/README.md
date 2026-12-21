@@ -28,6 +28,13 @@
 - [更新日志与下载附件](https://maxyjof.itch.io/mvoxel/devlog/1887789/mvoxel-0119-box-tools-animation-tracks-and-voxel-waves)
 - 绿色版为 66,623,700 字节。本地与浏览器上传前的 SHA-256 均为 `01e2625dfb7a275b3374d70c729b4159135fb882b6213ea8f45de017e94b1bba`。
 
+## 0.1.20 发布记录
+
+[项目主页](https://maxyjof.itch.io/mvoxel) 下载区只保留 MVoxel-v0.1.20-win-x64.zip，确认新版公开后已删除线上 0.1.19。[英文日志](https://maxyjof.itch.io/mvoxel/devlog/1887871/mvoxel-0120-undo-after-a-brush-stroke) 已发布并核对正文和附件。
+
+- 通过 Kimi WebBridge 2.0.44 的 upload 直接上传。绿色包 66,745,655 字节，本地 SHA-256 为 `8812e47d8819032b221b1716e6060fbf4615757da4acbbadf594779b1a73ea82`。
+- 解压交付包，使用随包 MCP 在 MorningBathFinal 副本的青瓷砖与石地面上连续画三笔，格数依次为 134110、134123、134141、134163。撤销三次再重做三次，格数逐步吻合。预览中撤销未修改历史。框选填充、框选擦除和直线分别撤销成功。未复现原闪退，未覆盖实体键盘长按及松手同帧按键。
+
 ## 后续发布
 
 确认新版 Windows 绿色版已出现在公开下载区后，直接删除 itch.io 上的旧版绿色包。发布日志只附新版 ZIP，再核对主页、日志正文和附件。本地继续保留最近三个版本。
