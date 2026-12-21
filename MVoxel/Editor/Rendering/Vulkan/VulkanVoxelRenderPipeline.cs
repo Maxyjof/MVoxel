@@ -30,7 +30,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private const int PathDispatchPixelBudget = 1_000_000;
 
     /// <summary>
-    /// 单个界面帧最多提交的路径像素样本数：一轮采样会被切成多条横条跨帧推进，
+    /// 单条横带的目标像素样本数：一轮采样会被切成多条横条跨帧推进，
     /// 数值越小界面帧越轻、单位时间的样本吞吐略低
     /// </summary>
     private const int PathStripPixelBudget = 32_768;
@@ -91,6 +91,18 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private double _lastComputeIdleWaitMs;
     /// <summary>AMD 调度诊断日志的节流时间戳，避免每帧刷屏</summary>
     private long _amdSchedulingLogMs;
+    // 只根据实际完成的路径采样调整每次提交量，不碰分辨率、反弹次数或每像素样本。
+    private const double AmdBatchTargetMs = 8;
+    private const int AmdMaxStrips = 8;
+    private int _amdBatchLimit = PathStripsPerFrame;
+    private int _lastBatchStrips;
+    private long _timedBatchSamples, _timedStripSamples;
+    private bool _amdAdaptive;
+    private bool _timedHardware;
+    private double _amdSampleNs;
+    private int _amdTimingCount;
+    private readonly bool _fixedPathBatch =
+        Environment.GetEnvironmentVariable("MVOXEL_FIXED_PATH_BATCH") == "1";
     private double _lastShadowAccelerationBuildMs;
     private bool? _lastHardwareBackend;
     private bool _hardwareAccelerationDisabledByUser;
@@ -265,6 +277,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private const int TileRingDepth = 8;
     private readonly VkBuffer[] _ringParameterBuffers = new VkBuffer[TileRingDepth];
     private readonly DeviceMemory[] _ringParameterMemory = new DeviceMemory[TileRingDepth];
+    private readonly nint[] _mappedParameters = new nint[TileRingDepth];
     private readonly DescriptorSet[] _ringSets = new DescriptorSet[TileRingDepth];
     private readonly CommandBuffer[] _ringCommands = new CommandBuffer[TileRingDepth];
     private readonly Fence[] _ringFences = new Fence[TileRingDepth];
@@ -2301,6 +2314,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 if (_ringFences[slot].Handle != 0) api.DestroyFence(_device, _ringFences[slot], null);
                 if (_ringParameterBuffers[slot].Handle != 0)
                 {
+                    if (_mappedParameters[slot] != 0)
+                    {
+                        api.UnmapMemory(_device, _ringParameterMemory[slot]);
+                        _mappedParameters[slot] = 0;
+                    }
                     api.DestroyBuffer(_device, _ringParameterBuffers[slot], null);
                     api.FreeMemory(_device, _ringParameterMemory[slot], null);
                 }
@@ -2370,6 +2388,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     parameterBytes,
                     BufferUsageFlags.UniformBufferBit,
                     MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+                void* mapped = null;
+                Check(_api!.MapMemory(_device, _ringParameterMemory[slot], 0, parameterBytes, 0, &mapped),
+                    UiText.Get("映射体素 Compute 参数缓冲"));
+                _mappedParameters[slot] = (nint)mapped;
             }
 
             CreateRingCommands();
@@ -3057,6 +3079,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _lastHardwareBackend = _hardwareShadowsActive;
         if (backendChanged)
         {
+            _amdBatchLimit = PathStripsPerFrame;
+            _amdTimingCount = 0;
+            _amdSampleNs = 0;
+            _timedBatchSamples = 0;
             // 软硬求交的边界精度可能不同，不能将两种结果混入同一渐进帧。
             ResetAccumulation();
             _sunDepthKey = null;
@@ -3261,10 +3287,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             _amdSchedulingLogMs = Environment.TickCount64;
             MVoxelLog.Info(
+                (pathMode ? $"AMD 采样批次：横条 {_lastBatchStrips}，自适应 {_amdAdaptive}，上限 {(_amdAdaptive ? _amdBatchLimit : PathStripsPerFrameBudget)}，像素样本均耗 {_amdSampleNs:F2} ns，计时次数 {_amdTimingCount}，" : "") +
                 UiText.Format($"AMD 调度：{(pathMode ? UiText.Get("路径追踪") : UiText.Get("实时场景"))}，输出 {widthPixels}x{heightPixels}，") +
                 UiText.Format($"条带高 {_pathRoundStripHeight}，条带进度 {_pathRoundNextStrip}/{_pathRoundTotalStrips}，") +
                 UiText.Format($"每像素样本 {_pathRoundSamplesPerPixel}，本帧派发 {LastDispatchCount} 次，") +
-                UiText.Format($"累计工作组 {LastWorkgroupCount}，求交 {(_usingHardwareRayTracing ? UiText.Get("硬件 ray query") : UiText.Get("软件 BVH"))}，") +
+                UiText.Format($"累计工作组 {LastWorkgroupCount}，求交 {(_hardwareShadowsActive ? UiText.Get("硬件 ray query") : UiText.Get("软件 BVH"))}，") +
                 UiText.Format($"环形槽 {TileRingDepth}，设备 {_context.DeviceName}"));
         }
 
@@ -3306,8 +3333,22 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         CommitRingSlot(slot);
     }
 
+    // GPU 时间戳异步返回，按实际提交的像素样本数归一化，排除降噪、显示和短尾条。
+    private void UpdateAmdBatch(double ms)
+    {
+        if (!double.IsFinite(ms) || ms <= 0 || _timedStripSamples <= 0) return;
+        double cost = ms * 1_000_000 / _timedBatchSamples;
+        _amdSampleNs = _amdTimingCount++ == 0 ? cost : _amdSampleNs * .75 + cost * .25;
+        double projected = _amdSampleNs * _timedStripSamples * _amdBatchLimit / 1_000_000;
+        // 慢帧优先降低队列压力。连续的低耗时样本才允许逐步扩批。
+        if (ms > 2 * AmdBatchTargetMs || projected > 1.25 * AmdBatchTargetMs)
+            _amdBatchLimit = Math.Max(1, _amdBatchLimit / 2);
+        else if (_amdTimingCount >= 2 && projected < .75 * AmdBatchTargetMs)
+            _amdBatchLimit = Math.Min(AmdMaxStrips, _amdBatchLimit + 1);
+    }
+
     /// <summary>
-    /// 推进一轮路径采样的分块提交：一轮会被切成若干横条，通常每帧只提交其中一条，
+    /// 将本帧的相邻横条合并为一次派发，保留跨帧进度和整轮参数快照，
     /// 让界面帧在收敛过程中也能刷新；清空或换相机后的第一轮也分帧推进，
     /// 完整一轮结束后再更新显示图，避免同时出现不同轮次的横条。
     /// </summary>
@@ -3348,46 +3389,45 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _pathRoundOpen = true;
         }
 
-        var roundParameters = _pathRoundParameters!;
-        // 单帧横条上限可被后台管线调低，让出提交时间给交互视口
-        var stripsPerFrameLimit = Math.Max(1, PathStripsPerFrameBudget);
-        var submittedThisFrame = 0;
-        while (_pathRoundNextStrip < _pathRoundTotalStrips)
+        // 横条在 Y 方向连续且起点按 8 行对齐，着色器按全图坐标生成随机种子。
+        // 整批只需一个槽、一次参数写入、一次图像同步和一个 dispatch。
+        long stripSamples = (long)_pathRoundWidth * _pathRoundStripHeight * _pathRoundSamplesPerPixel;
+        var budget = Math.Max(1, PathStripsPerFrameBudget);
+        bool tune = _context!.IsAmdDevice && !_context.IsRadeonVII && !_fixedPathBatch &&
+            budget == PathStripsPerFrame && GpuProfilingEnabled && GpuTimingSupported &&
+            _pathRoundTotalStrips > 1;
+        _amdAdaptive = tune;
+        if (tune) budget = _amdBatchLimit;
+        // 整幅导航仍保留单帧完成语义。稳态批次限制总像素样本，避免高分辨率多采样放大单次工作量。
+        int batch = Math.Min(budget, _pathRoundTotalStrips - _pathRoundNextStrip);
+        batch = Math.Min(batch, (int)Math.Max(1L, PathDispatchPixelBudget / stripSamples));
+        var stripY = _pathRoundNextStrip * _pathRoundStripHeight;
+        var rowsThisBatch = Math.Min(batch * _pathRoundStripHeight, _pathRoundHeight - stripY);
+        var slot = AcquireRingSlot();
+        UploadParameters(slot, _pathRoundParameters!);
+        var commandBuffer = _ringCommands[slot];
+        var sequence = _gpuTimingSequence;
+        BeginGpuTiming(commandBuffer);
+        if (tune && sequence != _gpuTimingSequence && rowsThisBatch >= _pathRoundStripHeight)
         {
-            var slot = AcquireRingSlot();
-            UploadParameters(slot, roundParameters);
-            var commandBuffer = _ringCommands[slot];
-            if (submittedThisFrame == 0)
-            {
-                BeginGpuTiming(commandBuffer);
-            }
-
-            // 采样阶段不写输出图像，输出布局保持上一次显示通道留下的 ShaderReadOnly，
-            // 横条之间因此不需要切换输出图布局
-            // 采样阶段就要读写 HDR 累积与导引图，布局切换和上一轮的写后读依赖必须在采样前建立，
-            // 不能指望收尾通道补：收尾通道在另一条命令缓冲里
-            TransitionAccumulationToGeneral(commandBuffer);
-            TransitionGuideToGeneral(commandBuffer);
-
-            var stripY = _pathRoundNextStrip * _pathRoundStripHeight;
-            var stripRows = Math.Min(_pathRoundStripHeight, _pathRoundHeight - stripY);
-            BindComputeTile(commandBuffer, _ringSets[slot], 0, stripY);
-            api.CmdDispatch(commandBuffer, ((uint)_pathRoundWidth + 7U) / 8U,
-                ((uint)stripRows + 7U) / 8U, 1);
-            LastDispatchCount++;
-            LastWorkgroupCount += ((_pathRoundWidth + 7L) / 8L) * ((stripRows + 7L) / 8L);
-            _pathRoundNextStrip++;
-            submittedThisFrame++;
-            PathStripSubmittedCount++;
-
-            // 最后一条采样命令缓冲写采样段结束时间戳，收尾通道的耗时单独统计
-            if (_pathRoundNextStrip >= _pathRoundTotalStrips) MarkGpuSamplingEnd(commandBuffer);
-            CommitRingSlot(slot);
-
-            // 每帧提交多条横条：采样吞吐受帧率限制时，一条一帧会让一个样本等十几帧；
-            // 批量提交后同样的帧率下样本推进速度成倍提升
-            if (_pathRoundNextStrip < _pathRoundTotalStrips && submittedThisFrame >= stripsPerFrameLimit) break;
+            _timedStripSamples = stripSamples;
+            _timedBatchSamples = (long)rowsThisBatch * _pathRoundWidth * _pathRoundSamplesPerPixel;
+            _timedHardware = _hardwareShadowsActive;
         }
+
+        TransitionAccumulationToGeneral(commandBuffer);
+        TransitionGuideToGeneral(commandBuffer);
+        BindComputeTile(commandBuffer, _ringSets[slot], 0, stripY);
+        var groupsX = ((uint)_pathRoundWidth + 7U) / 8U;
+        var groupsY = ((uint)rowsThisBatch + 7U) / 8U;
+        api.CmdDispatch(commandBuffer, groupsX, groupsY, 1);
+        MarkGpuSamplingEnd(commandBuffer);
+        CommitRingSlot(slot);
+        LastDispatchCount++;
+        LastWorkgroupCount += (long)groupsX * groupsY;
+        _lastBatchStrips = batch;
+        _pathRoundNextStrip += batch;
+        PathStripSubmittedCount += batch;
 
         if (_pathRoundNextStrip < _pathRoundTotalStrips) return false;
         PathRoundCompletedCount++;
@@ -3759,6 +3799,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         {
             SType = StructureType.ImageMemoryBarrier,
             OldLayout = _guideInitialized ? ImageLayout.General : ImageLayout.Undefined,
+            NewLayout = ImageLayout.General,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
             DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
             Image = _guideImage,
@@ -3779,20 +3820,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     {
         if (parameters.Length != VoxelRenderParameters.SlotCount)
             throw new ArgumentException(UiText.Format($"Compute 参数槽数应为 {VoxelRenderParameters.SlotCount}，实际为 {parameters.Length}"), nameof(parameters));
-        var api = _api!;
-        void* mapped = null;
-        var byteCount = checked((ulong)(parameters.Length * 4 * sizeof(float)));
-        Check(api.MapMemory(_device, _ringParameterMemory[slot], 0, byteCount, 0, &mapped), UiText.Get("映射体素 Compute 参数缓冲"));
-        try
-        {
-            // std140 中 float 数组每项占 16 字节，与 GLSL 的 values[] 对齐。
-            var destination = (float*)mapped;
-            for (var index = 0; index < parameters.Length; index++) destination[index * 4] = parameters[index];
-        }
-        finally
-        {
-            api.UnmapMemory(_device, _ringParameterMemory[slot]);
-        }
+        // 每槽独立的 HOST_COHERENT 映射，AcquireRingSlot 的栅栏保证上一轮读取已经完成。
+        // std140 中 float 数组每项占 16 字节。
+        var destination = (float*)_mappedParameters[slot];
+        for (var index = 0; index < parameters.Length; index++) destination[index * 4] = parameters[index];
     }
 
     /// <summary>
@@ -3906,6 +3937,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             // 低频采样没有对应的分析器帧号，置零避免把结果写到旧帧槽位；
             // 分析器逐帧采样时仍使用编辑器传入的样本序号
             _gpuTimingToken = GpuTimingEveryFrame ? GpuTimingToken : 0;
+            _timedBatchSamples = 0;
             _gpuTimingSequence++;
             _lastGpuTimingRequestMs = now;
             _gpuTimingLastSampleAtMs = now;
@@ -4045,6 +4077,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             milliseconds = ((end - start) & mask) * nanosecondPerTick / 1_000_000D;
             _lastGpuFrameMs = milliseconds;
             _lastGpuSamplingMs = samplingMilliseconds;
+            if (_timedBatchSamples > 0 && _timedHardware == _hardwareShadowsActive)
+                UpdateAmdBatch(samplingMilliseconds);
             _lastGpuFinishMs = finishMilliseconds;
             _lastGpuSampleAtTimestamp = Stopwatch.GetTimestamp();
             LastTakenGpuSampleSequence = _gpuTimingSequence;
@@ -8224,29 +8258,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var nodeBytes = bvh.NodeBytes.Length == 0 ? new byte[VoxelGpuBvh.PackedNodeSize] : bvh.NodeBytes;
         SyncPackMs = phaseWatch.Elapsed.TotalMilliseconds;
         phaseWatch.Restart();
-        var required = checked((ulong)Math.Max(bytes.Length, PackedCellSize));
-        if (_voxelBuffer.Handle == 0 || _voxelBufferCapacity < required)
-        {
-            api.DeviceWaitIdle(_device);
-            DestroyVoxelBuffer(api);
-            (_voxelBuffer, _voxelMemory) = CreateBuffer(
-                NextCapacity(required),
-                BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
-                MemoryPropertyFlags.DeviceLocalBit);
-            _voxelBufferCapacity = NextCapacity(required);
-        }
-
-        var bvhRequired = checked((ulong)Math.Max(bvh.NodeBytes.Length, VoxelGpuBvh.PackedNodeSize));
-        if (_bvhBuffer.Handle == 0 || _bvhBufferCapacity < bvhRequired)
-        {
-            api.DeviceWaitIdle(_device);
-            DestroyBvhBuffer(api);
-            (_bvhBuffer, _bvhMemory) = CreateBuffer(
-                NextCapacity(bvhRequired),
-                BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
-                MemoryPropertyFlags.DeviceLocalBit);
-            _bvhBufferCapacity = NextCapacity(bvhRequired);
-        }
+        EnsureWorksetBuffers(api, bytes.Length, nodeBytes.Length);
 
         // 体素与 BVH 合并成一次提交：分开上传会各等一次 GPU 完成，笔刷提交时延迟翻倍
         UploadBytesBatch(new[]
@@ -8516,6 +8528,42 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         if (plan.Changed || plan.FullRebuild) ResetAccumulation();
     }
 
+    // 三个调用方均已通过 WaitForComputeIdle 等完本管线的环形栅栏。
+    // 工作集缓冲只被这些槽和同步上传命令引用，扩容无需再让窗口和导出队列一起停下。
+    private void EnsureWorksetBuffers(Vk api, int cellBytes, int nodeBytes)
+    {
+        var cells = (ulong)Math.Max(cellBytes, PackedCellSize);
+        var nodes = (ulong)Math.Max(nodeBytes, VoxelGpuBvh.PackedNodeSize);
+        const BufferUsageFlags usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit;
+        if (_voxelBuffer.Handle == 0 || _voxelBufferCapacity < cells)
+        {
+            DestroyVoxelBuffer(api);
+            var size = NextCapacity(cells);
+            (_voxelBuffer, _voxelMemory) = CreateBuffer(size, usage, MemoryPropertyFlags.DeviceLocalBit);
+            _voxelBufferCapacity = size;
+        }
+        if (_bvhBuffer.Handle == 0 || _bvhBufferCapacity < nodes)
+        {
+            DestroyBvhBuffer(api);
+            var size = NextCapacity(nodes);
+            (_bvhBuffer, _bvhMemory) = CreateBuffer(size, usage, MemoryPropertyFlags.DeviceLocalBit);
+            _bvhBufferCapacity = size;
+        }
+    }
+
+    private void UploadResidencyData(byte[] cells, byte[] nodes)
+    {
+        // 大型常驻池避免为了合批额外扩容暂存区，在小显存设备上保持原峰值。
+        ulong total = (ulong)cells.Length + (ulong)nodes.Length;
+        if (total <= _stagingCapacity || total <= 16UL * 1024 * 1024)
+            UploadBytesBatch([(cells, _voxelBuffer, 0L), (nodes, _bvhBuffer, 0L)]);
+        else
+        {
+            UploadBytes(cells, _voxelBuffer, 0);
+            UploadBytes(nodes, _bvhBuffer, 0);
+        }
+    }
+
     /// <summary>
     /// 整份上传常驻池（首次、池容量变化或回退时）
     /// </summary>
@@ -8526,31 +8574,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var cellBytes = PackCells(pool.Cells);
         if (cellBytes.Length == 0) cellBytes = new byte[PackedCellSize];
         var nodeBytes = pool.Nodes.Length == 0 ? new byte[48] : PackResidencyNodes(pool.Nodes, 0, pool.Nodes.Length);
-        var cellRequired = checked((ulong)Math.Max(cellBytes.Length, PackedCellSize));
-        if (_voxelBuffer.Handle == 0 || _voxelBufferCapacity < cellRequired)
-        {
-            api.DeviceWaitIdle(_device);
-            DestroyVoxelBuffer(api);
-            (_voxelBuffer, _voxelMemory) = CreateBuffer(NextCapacity(cellRequired),
-                BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
-                MemoryPropertyFlags.DeviceLocalBit);
-            _voxelBufferCapacity = NextCapacity(cellRequired);
-        }
-
-        var nodeRequired = checked((ulong)Math.Max(nodeBytes.Length, 48));
-        if (_bvhBuffer.Handle == 0 || _bvhBufferCapacity < nodeRequired)
-        {
-            api.DeviceWaitIdle(_device);
-            DestroyBvhBuffer(api);
-            (_bvhBuffer, _bvhMemory) = CreateBuffer(NextCapacity(nodeRequired),
-                BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
-                MemoryPropertyFlags.DeviceLocalBit);
-            _bvhBufferCapacity = NextCapacity(nodeRequired);
-        }
-
+        EnsureWorksetBuffers(api, cellBytes.Length, nodeBytes.Length);
         EnsureBrickTableBuffer(1);
-        UploadBytes(cellBytes, _voxelBuffer, 0);
-        UploadBytes(nodeBytes, _bvhBuffer, 0);
+        UploadResidencyData(cellBytes, nodeBytes);
         _bvhNodeCount = pool.Nodes.Length;
         UpdateComputeDescriptors();
     }
@@ -8598,31 +8624,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         WaitForComputeIdle();
         var cellBytes = PackCells(residency.Cells);
         var nodeBytes = PackResidencyNodes(residency.Nodes, 0, residency.Nodes.Length);
-        var cellRequired = checked((ulong)Math.Max(cellBytes.Length, PackedCellSize));
-        if (_voxelBuffer.Handle == 0 || _voxelBufferCapacity < cellRequired)
-        {
-            api.DeviceWaitIdle(_device);
-            DestroyVoxelBuffer(api);
-            (_voxelBuffer, _voxelMemory) = CreateBuffer(NextCapacity(cellRequired),
-                BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
-                MemoryPropertyFlags.DeviceLocalBit);
-            _voxelBufferCapacity = NextCapacity(cellRequired);
-        }
-
-        var nodeRequired = checked((ulong)Math.Max(nodeBytes.Length, 48));
-        if (_bvhBuffer.Handle == 0 || _bvhBufferCapacity < nodeRequired)
-        {
-            api.DeviceWaitIdle(_device);
-            DestroyBvhBuffer(api);
-            (_bvhBuffer, _bvhMemory) = CreateBuffer(NextCapacity(nodeRequired),
-                BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
-                MemoryPropertyFlags.DeviceLocalBit);
-            _bvhBufferCapacity = NextCapacity(nodeRequired);
-        }
-
+        EnsureWorksetBuffers(api, cellBytes.Length, nodeBytes.Length);
         EnsureBrickTableBuffer(1);
-        UploadBytes(cellBytes, _voxelBuffer, 0);
-        UploadBytes(nodeBytes, _bvhBuffer, 0);
+        UploadResidencyData(cellBytes, nodeBytes);
         _bvhNodeCount = residency.Nodes.Length;
         UpdateComputeDescriptors();
     }
@@ -9018,7 +9022,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return;
         }
 
-        api.DeviceWaitIdle(_device);
+        if (_brickTableBuffer.Handle != 0) WaitForComputeIdle();
         DestroyBrickTableBuffer(api);
         (_brickTableBuffer, _brickTableMemory) = CreateBuffer(
             NextCapacity(required),
