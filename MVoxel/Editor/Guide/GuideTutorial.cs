@@ -203,7 +203,7 @@ internal static class GuideTutorial
                 "底部项目资产按固定分类组织：场景、体素数据、预制体、材质、调色盘、环境、渲染预设、生成器、导出。",
                 "场景（.mvox）保存对象层级、位置、相机、灯光和可见性；体素数据（.mvmodel/.mvworld）保存方块、颜色、材质槽和世界坐标。",
                 "一个场景可以引用多个体素数据，同一份体素数据也能被多个场景对象复用。",
-                "“项目 → 导入”支持兼容导入 .vox/.qb/.schem、导入网格 obj/stl/glb/gltf 并体素化、导入 Minecraft 存档并自动分层树木。",
+                "“项目 → 导入”支持兼容导入 .vox/.qb/.schem/.nbt、导入网格 obj/stl/glb/gltf 并体素化、导入 Minecraft 存档并自动分层树木。",
                 "“项目 → 导出”优先原生 .mvmodel/.mvworld，保留颜色、材质槽和标记；兼容子菜单提供 .vox、.qb 和 Blender 网格 .obj。",
                 "双击体素数据切换当前编辑目标，双击预制体把对象组合实例化到场景。",
             ],

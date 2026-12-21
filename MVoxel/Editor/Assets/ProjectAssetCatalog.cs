@@ -254,7 +254,7 @@ internal static class ProjectAssetCatalog
         {
             ".mvtimeline.json" => ProjectAssetKind.Timeline,
             ".mvox" => ProjectAssetKind.Scene,
-            ".mvmodel" or ".mvworld" or ".vox" or ".qb" or ".schem" => ProjectAssetKind.VoxelModel,
+            ".mvmodel" or ".mvworld" or ".vox" or ".qb" or ".schem" or ".nbt" => ProjectAssetKind.VoxelModel,
             ".prefab" => ProjectAssetKind.Prefab,
             ".material" => ProjectAssetKind.Material,
             ".palette" or ".pal" => ProjectAssetKind.Palette,

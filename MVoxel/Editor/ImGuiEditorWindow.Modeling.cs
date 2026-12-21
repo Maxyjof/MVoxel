@@ -438,18 +438,16 @@ internal sealed partial class ImGuiEditorWindow
         return metadata.Definitions.Count == 0 ? null : metadata;
     }
 
-    private IReadOnlyDictionary<(int Part, ushort Slot), MaterialAsset> BuildVoxMaterialMap(SceneObject? target, bool selectedOnly)
+    private void BuildVoxMaterialMap(SceneObject target, int partIndex,
+        Dictionary<(int Part, ushort Slot), MaterialAsset> result)
     {
-        var result = new Dictionary<(int Part, ushort Slot), MaterialAsset>();
-        if (!selectedOnly || target is null) return result;
         var component = target.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel);
-        if (component is null) return result;
+        if (component is null) return;
         foreach (var binding in SceneComponentTypes.ReadVoxelModel(component).MaterialSlots ?? [])
         {
-            if (binding.Slot <= 0 || FindMaterialAsset(binding.MaterialAsset) is not { } material) continue;
-            result[(0, (ushort)binding.Slot)] = material;
+            if (binding.Slot is <= 0 or > ushort.MaxValue || FindMaterialAsset(binding.MaterialAsset) is not { } material) continue;
+            result[(partIndex, (ushort)binding.Slot)] = material;
         }
-        return result;
     }
 
     private IReadOnlyList<LargeWorldFormat.NativeObjectSegment> BuildNativeObjectSegments()
@@ -466,8 +464,8 @@ internal sealed partial class ImGuiEditorWindow
         return segments;
     }
 
-    /// <summary>当前场景按对象拆成 VOX 导出段：保留各自的世界原点，导出时按分区合并</summary>
-    private IReadOnlyList<VoxFormat.VoxScenePart> BuildSceneVoxParts()
+    /// <summary>按实际导出顺序记录各对象的局部材质槽；体素世界已经包含对象变换。</summary>
+    private IReadOnlyList<VoxFormat.VoxScenePart> BuildSceneVoxParts(Dictionary<(int Part, ushort Slot), MaterialAsset> materials)
     {
         var parts = new List<VoxFormat.VoxScenePart>();
         foreach (var sceneObject in _sceneDocument?.Objects ?? [])
@@ -475,7 +473,8 @@ internal sealed partial class ImGuiEditorWindow
             if (!sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel)) continue;
             var world = CaptureObjectVoxels(sceneObject);
             if (world.OccupiedVoxelCount == 0) continue;
-            parts.Add(new VoxFormat.VoxScenePart(sceneObject.Name, world, GetSceneModelOrigin(sceneObject)));
+            BuildVoxMaterialMap(sceneObject, parts.Count, materials);
+            parts.Add(new VoxFormat.VoxScenePart(sceneObject.Name, world, VoxelCoord64.Zero));
         }
 
         return parts;
@@ -492,7 +491,11 @@ internal sealed partial class ImGuiEditorWindow
         if (summary.MissingMaterialDefinitions > 0) ImGui.TextColored(new Vector4(1F, .4F, .2F, 1F), UiText.Format($"缺失材质定义：{summary.MissingMaterialDefinitions}"));
         foreach (var warning in summary.MaterialWarnings.Take(8)) ImGui.TextWrapped("· " + warning);
         ImGui.Separator();
+        if (summary.RequiresMaterialDecision)
+            ImGui.TextWrapped(UiText.Get("材质种类超过VOX的255项容量，需要进一步确认材质简化策略"));
+        ImGui.BeginDisabled(summary.RequiresMaterialDecision);
         var confirm = ImGui.Button(UiText.Get("确认有损导出"));
+        ImGui.EndDisabled();
         ImGui.SameLine();
         var cancel = ImGui.Button(UiText.Get("取消")) || ImGui.IsKeyPressed(ImGuiKey.Escape, false);
         if (confirm)
@@ -501,7 +504,15 @@ internal sealed partial class ImGuiEditorWindow
             var path = _pendingVoxExportPath;
             _pendingVoxExportPlan = null;
             _openVoxExportConfirmation = false;
-            var written = plan.Write(path, true);
+            IReadOnlyList<string> written;
+            try { written = plan.Write(path, true); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                SetStatus(UiText.Format($"导出失败：{ex.Message}"));
+                ImGui.CloseCurrentPopup();
+                ImGui.EndPopup();
+                return;
+            }
             SetStatus(written.Count > 1
                 ? UiText.Format($"已确认VOX有损导出 · {written.Count} 个文件：{Path.GetDirectoryName(written[0])}")
                 : UiText.Format($"已确认VOX有损导出：{path}"));
@@ -516,7 +527,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.EndPopup();
     }
 
-    private void ExportWorkingVoxels(bool selectedOnly, bool qubicle, bool native = false, bool obj = false)
+    private void ExportWorkingVoxels(bool selectedOnly, bool qubicle, bool native = false, bool obj = false, bool schem = false)
     {
         if (_project is null) return;
         try
@@ -546,21 +557,22 @@ internal sealed partial class ImGuiEditorWindow
                 return;
             }
             var name = selectedOnly ? target!.Name : _project.Manifest.Name;
-            var voxOnly = !native && !obj && !qubicle;
+            var voxOnly = !native && !obj && !qubicle && !schem;
             var source = selectedOnly ? CaptureObjectVoxels(target!)
                 : voxOnly ? null : GetRenderWorld(uint.MaxValue).Clone();
             var directory = Path.Combine(_project.AssetsPath, "Exports");
             Directory.CreateDirectory(directory);
             var safeName = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-            var extension = obj ? ".obj" : native ? selectedOnly ? ".mvmodel" : ".mvworld" : qubicle ? ".qb" : ".vox";
+            var extension = schem ? ".schem" : obj ? ".obj" : native ? selectedOnly ? ".mvmodel" : ".mvworld" : qubicle ? ".qb" : ".vox";
             var path = Path.Combine(directory, UniqueAssetFileName(directory, safeName, extension));
             var scope = selectedOnly ? UiText.Format($"选中模型：{name}")
                 : voxOnly ? UiText.Get("当前场景体素（按世界分区拆分）") : UiText.Get("场景可见体素（重叠按排序合成）");
-            nativeMetadata ??= BuildNativeMaterialMetadata(target, selectedOnly);
+            if (!voxOnly) nativeMetadata ??= BuildNativeMaterialMetadata(target, selectedOnly);
+            var contextual = new Dictionary<(int Part, ushort Slot), MaterialAsset>();
             IReadOnlyList<VoxFormat.VoxScenePart> voxParts =
                 selectedOnly
                     ? [new VoxFormat.VoxScenePart(name, source!, VoxelCoord64.Zero)]
-                    : voxOnly ? BuildSceneVoxParts() : [];
+                    : voxOnly ? BuildSceneVoxParts(contextual) : [];
             VoxExportPlan? voxPlan = null;
             if (voxOnly)
             {
@@ -570,7 +582,7 @@ internal sealed partial class ImGuiEditorWindow
                     return;
                 }
 
-                var contextual = BuildVoxMaterialMap(target, selectedOnly);
+                if (selectedOnly) BuildVoxMaterialMap(target!, 0, contextual);
                 voxPlan = VoxMaterialExchange.PrepareExport(voxParts, contextual);
                 if (voxPlan.LossSummary.HasLoss || voxPlan.LossSummary.RequiresMaterialDecision)
                 {
@@ -618,6 +630,7 @@ internal sealed partial class ImGuiEditorWindow
                         else if (native && nativeMetadata is not null) LargeWorldFormat.Write(path, world, nativeMetadata);
                         else LargeWorldFormat.Write(path, world);
                     }
+                    else if (schem) MVoxel.Voxels.Minecraft.SchematicWriter.Write(path, world);
                     else if (obj) ObjVoxelExporter.Write(path, world, cancellation);
                     else if (qubicle) QubicleFormat.Write(path, world);
                     return world.OccupiedVoxelCount;

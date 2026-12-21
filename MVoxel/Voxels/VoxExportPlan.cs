@@ -8,7 +8,7 @@ public sealed record VoxExportLossSummary(int SourceCombinations, int PaletteEnt
     IReadOnlyList<string> MaterialWarnings)
 {
     public bool RequiresMaterialDecision => MaterialCount > 255;
-    public bool HasLoss => ApproximatedVoxelCount > 0 || FlagsNotRepresentableVoxelCount > 0 ||
+    public bool HasLoss => RequiresMaterialDecision || ApproximatedVoxelCount > 0 || FlagsNotRepresentableVoxelCount > 0 ||
         MissingMaterialDefinitions > 0 || MaterialWarnings.Count > 0;
 }
 

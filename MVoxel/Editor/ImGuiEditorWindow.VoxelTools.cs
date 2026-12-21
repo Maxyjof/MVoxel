@@ -1819,7 +1819,7 @@ internal sealed partial class ImGuiEditorWindow
                 _world = document.World;
                 importedMaterials = document.Materials;
             }
-            else if (extension is ".vox" or ".qb" or ".schem")
+            else if (extension is ".vox" or ".qb" or ".schem" or ".nbt")
             {
                 // 外部交换格式不能直接成为可编辑工作资产；双击时先导入为原生 .mvmodel。
                 _world = ReadVoxelAsset(absolute);

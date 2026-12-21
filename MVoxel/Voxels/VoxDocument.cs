@@ -108,13 +108,17 @@ public readonly record struct VoxMaterial(int Id, string Type, float Weight, flo
 public sealed class VoxDocument
 {
     internal VoxDocument(IReadOnlyList<VoxModel> models, IReadOnlyList<VoxInstance> instances,
-        IReadOnlyList<VoxLayer> layers, IReadOnlyList<VoxMaterial> materials, bool hasSceneGraph)
+        IReadOnlyList<VoxLayer> layers, IReadOnlyList<VoxMaterial> materials, bool hasSceneGraph,
+        IReadOnlyList<int> frameIndices, bool loop, Func<int, IReadOnlyList<VoxInstance>>? sample)
     {
         Models = models;
         Instances = instances;
         Layers = layers;
         Materials = materials;
         HasSceneGraph = hasSceneGraph;
+        FrameIndices = frameIndices;
+        Loop = loop;
+        _sample = sample;
     }
 
     /// <summary>文件内的全部模型，索引即模型 id</summary>
@@ -131,6 +135,21 @@ public sealed class VoxDocument
 
     /// <summary>文件是否带 MagicaVoxel 场景图</summary>
     public bool HasSceneGraph { get; }
+
+    /// <summary>场景图中所有形状和变换关键帧的有序并集，始终包含第 0 帧。</summary>
+    public IReadOnlyList<int> FrameIndices { get; }
+
+    /// <summary>至少一个动画节点声明了循环。播放时长由最后一帧加一决定。</summary>
+    public bool Loop { get; }
+
+    private readonly Func<int, IReadOnlyList<VoxInstance>>? _sample;
+
+    /// <summary>保持场景实例次序，取该帧或最近的前一键；没有前一键时保持首键。</summary>
+    public IReadOnlyList<VoxInstance> InstancesAt(int frame)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(frame);
+        return frame == 0 || _sample is null ? Instances : _sample(frame);
+    }
 }
 
 /// <summary>
@@ -139,9 +158,9 @@ public sealed class VoxDocument
 /// </summary>
 internal static class VoxDocumentReader
 {
-    private const int MaximumVoxels = 4_000_000;
-    private const int MaximumAxisExtent = 256;
-    private const int MaximumModels = 4096;
+    private const int MaximumVoxels = VoxFormat.MaximumVoxels;
+    private const int MaximumAxisExtent = VoxFormat.MaximumAxisExtent;
+    private const int MaximumModels = VoxFormat.MaximumModels;
 
     internal static VoxDocument Read(byte[] bytes)
     {
@@ -249,6 +268,9 @@ internal static class VoxDocumentReader
                     case "MATL":
                         ReadMaterial(reader, contentStart + contentSize, materials);
                         break;
+                    case "MATT":
+                        ReadLegacyMaterial(reader, contentEnd, materials);
+                        break;
                     case "nTRN":
                         ReadTransition(reader, contentStart + contentSize, transitions);
                         break;
@@ -259,6 +281,7 @@ internal static class VoxDocumentReader
                         ReadShape(reader, contentStart + contentSize, shapes);
                         break;
                 }
+                if (stream.Position > contentEnd) throw new InvalidDataException(UiText.Get("VOX 块头被截断。"));
                 if (childrenSize > 0) Chunks(contentEnd, next, depth + 1);
                 cursor = next;
             }
@@ -268,13 +291,48 @@ internal static class VoxDocumentReader
         if (models.Count == 0) throw new InvalidDataException(UiText.Get("VOX 文件没有模型数据。"));
         // RGBA 块可能写在 XYZI 之后，体素的颜色与透明度要等整份文件读完、色板确定后再校正
         foreach (var model in models) model.ApplyPalette(palette);
+        return CreateDocument(models, transitions, groups, shapes, layers, materials);
+    }
+
+    // 采样函数仅持有解析后的模型及场景图，避免捕获整个原始文件和二进制读取器。
+    private static VoxDocument CreateDocument(List<VoxModel> models, Dictionary<int, TransitionNode> transitions,
+        Dictionary<int, GroupNode> groups, Dictionary<int, ShapeNode> shapes,
+        Dictionary<int, VoxLayer> layers, List<VoxMaterial> materials)
+    {
         var hasSceneGraph = transitions.Count > 0 || shapes.Count > 0;
-        var instances = hasSceneGraph
-            ? BuildInstances(transitions, groups, shapes, layers, models)
-            : BuildLooseInstances(models);
+        var frames = transitions.Values.SelectMany(node => node.Frames.Select(key => key.Frame))
+            .Concat(shapes.Values.SelectMany(node => node.Frames.Select(key => key.Frame)))
+            .Append(0).ToHashSet();
+        var loop = transitions.Values.Any(node => node.Loop) || shapes.Values.Any(node => node.Loop);
+        // 短轨道可能在另一条长轨道结束之前已经重复多次；每次切换都要生成独立采样点。
+        var end = frames.Max();
+        var repeats = new HashSet<(int Period, int Frame)>();
+        void Repeat<T>(T[] keys) where T : struct, IFrame
+        {
+            if (keys.Length < 2 || keys[^1].Frame >= end) return;
+            var period = keys[^1].Frame + 1;
+            foreach (var key in keys)
+            {
+                if (!repeats.Add((period, key.Frame))) continue;
+                for (long frame = period + (long)key.Frame; frame <= end; frame += period)
+                {
+                    if (frames.Count > 1_000_000) throw new InvalidDataException(UiText.Get("VOX 动画超出快照导入范围"));
+                    frames.Add((int)frame);
+                }
+            }
+        }
+        foreach (var node in transitions.Values) if (node.Loop) Repeat(node.Frames);
+        foreach (var node in shapes.Values) if (node.Loop) Repeat(node.Frames);
+        foreach (var node in shapes.Values)
+            if (node.Frames.Any(key => key.ModelId < 0 || key.ModelId >= models.Count))
+                throw new InvalidDataException(UiText.Get("VOX 形状节点模型数量无效。"));
+        List<VoxInstance> Sample(int frame) => BuildInstances(transitions, groups, shapes, layers, models, frame);
+        var instances = hasSceneGraph ? Sample(0) : BuildLooseInstances(models);
         if (instances.Count == 0) throw new InvalidDataException(UiText.Get("VOX 文件场景图没有引用任何模型。"));
         return new VoxDocument(models, instances, [.. layers.Values.OrderBy(layer => layer.Id)],
-            [.. materials.OrderBy(material => material.Id)], hasSceneGraph && transitions.Count > 0);
+            [.. materials.Where(item => item.Id is > 0 and <= 255).GroupBy(item => item.Id)
+                .OrderBy(group => group.Key).Select(group => group.Last())],
+            hasSceneGraph, frames.Order().ToArray(), loop, frames.Count > 1 ? Sample : null);
     }
 
     /// <summary>没有场景图的旧文件：每个模型一个实例，按包围盒沿 X 依次排开避免重叠</summary>
@@ -285,9 +343,9 @@ internal static class VoxDocumentReader
         for (var index = 0; index < models.Count; index++)
         {
             var model = models[index];
+            if (index > 0) offset += model.SizeX + 1;
             instances.Add(new VoxInstance(index, $"模型 {index + 1}", 0, false,
                 new VoxelCoord64(offset, 0, 0), VoxTransform.Identity));
-            offset += model.SizeX + 1;
         }
 
         return instances;
@@ -296,7 +354,7 @@ internal static class VoxDocumentReader
     /// <summary>从场景图根节点递归展开实例，累积平移与旋转</summary>
     private static List<VoxInstance> BuildInstances(Dictionary<int, TransitionNode> transitions,
         Dictionary<int, GroupNode> groups, Dictionary<int, ShapeNode> shapes,
-        Dictionary<int, VoxLayer> layers, IReadOnlyList<VoxModel> models)
+        Dictionary<int, VoxLayer> layers, IReadOnlyList<VoxModel> models, int frame)
     {
         var referenced = new HashSet<int>();
         foreach (var node in transitions.Values) referenced.Add(node.ChildId);
@@ -304,23 +362,29 @@ internal static class VoxDocumentReader
         foreach (var child in node.Children)
             referenced.Add(child);
         var roots = transitions.Keys.Where(id => !referenced.Contains(id)).OrderBy(id => id).ToArray();
-        if (roots.Length == 0) roots = [.. transitions.Keys.OrderBy(id => id)];
+        if (roots.Length == 0) roots = groups.Keys.Concat(shapes.Keys).Where(id => !referenced.Contains(id)).Order().ToArray();
+        if (roots.Length == 0) throw new InvalidDataException(UiText.Get("VOX 场景图存在环。"));
 
         var instances = new List<VoxInstance>();
         var visiting = new HashSet<int>();
+        var visited = 0;
         void Walk(int nodeId, VoxelCoord64 offset, VoxTransform rotation, int layerId, bool hidden,
             string? branchName)
         {
-            if (instances.Count >= MaximumModels * 64) throw new InvalidDataException(UiText.Get("VOX 实例数量超过上限。"));
+            if (visiting.Count > 256) throw new InvalidDataException(UiText.Get("VOX 块嵌套过深。"));
+            if (instances.Count >= MaximumModels * 64 || ++visited > MaximumModels * 256)
+                throw new InvalidDataException(UiText.Get("VOX 实例数量超过上限。"));
             if (!visiting.Add(nodeId)) throw new InvalidDataException(UiText.Get("VOX 场景图存在环。"));
             try
             {
                 if (transitions.TryGetValue(nodeId, out var transition))
                 {
-                    var childOffset = offset + rotation.Apply(transition.Offset);
-                    var childRotation = Multiply(rotation, transition.Rotation);
+                    var pose = FrameAt(transition.Frames, frame, transition.Loop);
+                    var childOffset = offset + rotation.Apply(pose.Offset);
+                    var childRotation = Multiply(rotation, pose.Rotation);
                     Walk(transition.ChildId, childOffset, childRotation,
-                        transition.LayerId ?? layerId, hidden || transition.Hidden || IsLayerHidden(layers, transition.LayerId ?? layerId),
+                        transition.LayerId ?? layerId, hidden || transition.Hidden || pose.Hidden ||
+                        (transition.LayerId is { } ownLayer && IsLayerHidden(layers, ownLayer)),
                         transition.Name ?? branchName);
                 }
                 else if (groups.TryGetValue(nodeId, out var group))
@@ -329,19 +393,16 @@ internal static class VoxDocumentReader
                 }
                 else if (shapes.TryGetValue(nodeId, out var shape))
                 {
-                    // nSHP 携带多个模型时是动画帧序列，各帧占据同一位置。
-                    // 只取第 0 帧；全部导入会得到一叠互相重叠的模型。
-                    if (shape.ModelIds.Count == 0) return;
-                    var modelId = shape.ModelIds[0];
-                    if (modelId < 0 || modelId >= models.Count) return;
+                    if (shape.Frames.Length == 0) return;
+                    var modelId = FrameAt(shape.Frames, frame, shape.Loop).ModelId;
                     var name = branchName;
-                    if (string.IsNullOrWhiteSpace(name)) name = $"模型 {modelId + 1}";
+                    if (string.IsNullOrWhiteSpace(name)) name = $"模型 {shape.Frames[0].ModelId + 1}";
                     var model = models[modelId];
                     var pivot = new VoxelCoord64(-(model.SizeX / 2), model.SizeZ / 2, model.SizeY / 2);
                     // 实例以模型尺寸中心为枢轴；负轴旋转需从旋转后的格角回到格子的最小角。
                     long CellShift(int row) => Math.Min(0, rotation[row, 0] + rotation[row, 1] + rotation[row, 2]);
                     var cellShift = new VoxelCoord64(CellShift(0), CellShift(1), CellShift(2));
-                    instances.Add(new VoxInstance(modelId, name, layerId, hidden,
+                    instances.Add(new VoxInstance(modelId, name, layerId, hidden || shape.Hidden || IsLayerHidden(layers, layerId),
                         offset - rotation.Apply(pivot) + cellShift, rotation));
                 }
             }
@@ -412,9 +473,52 @@ internal static class VoxDocumentReader
     {
         if (!attributes.TryGetValue(key, out var raw) || raw.Length == 0) return fallback;
         var text = Encoding.UTF8.GetString(raw).Trim();
-        if (float.TryParse(text, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out var parsed)) return parsed;
-        return raw.Length == 4 ? BitConverter.ToSingle(raw, 0) : fallback;
+        if (!float.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            parsed = raw.Length == 4 ? BitConverter.ToSingle(raw, 0) : fallback;
+        return float.IsFinite(parsed) ? parsed : fallback;
+    }
+
+    // 较早的 MATT 用位掩码按顺序写入可选的单精度参数。
+    private static void ReadLegacyMaterial(BinaryReader reader, long end, List<VoxMaterial> materials)
+    {
+        if (end - reader.BaseStream.Position < 16) throw new InvalidDataException(UiText.Get("VOX 块头被截断。"));
+        var id = reader.ReadInt32();
+        var type = reader.ReadInt32();
+        var weight = reader.ReadSingle();
+        if (!float.IsFinite(weight)) weight = 1;
+        var flags = reader.ReadInt32();
+        Span<float> fields = stackalloc float[7];
+        fields.Fill(-1);
+        for (var i = 0; i < fields.Length; ++i)
+        {
+            if ((flags & (1 << i)) == 0) continue;
+            if (end - reader.BaseStream.Position < 4) throw new InvalidDataException(UiText.Get("VOX 块头被截断。"));
+            var value = reader.ReadSingle();
+            if (float.IsFinite(value)) fields[i] = value;
+        }
+        materials.Add(new VoxMaterial(id, type switch { 1 => "_metal", 2 => "_glass", 3 => "_emit", _ => "_diffuse" },
+            weight, fields[1], fields[2], fields[3], fields[4], fields[5],
+            Metal: type == 1 ? weight : -1, Transmission: type == 2 ? weight : -1,
+            Emissive: type == 3 ? weight : -1, RefractionIndex: type == 2 ? fields[3] : -1));
+    }
+
+    private static int ReadFrame(Dictionary<string, byte[]> attributes, int fallback) =>
+        int.TryParse(ReadText(attributes, "_f"), out var frame) && frame is >= 0 and < int.MaxValue ? frame : fallback;
+
+    private static T FrameAt<T>(T[] keys, int frame, bool loop) where T : struct, IFrame
+    {
+        if (keys.Length == 1) return keys[0];
+        if (loop) frame %= keys[^1].Frame + 1;
+        var low = 0;
+        var high = keys.Length;
+        while (low < high)
+        {
+            var mid = low + (high - low) / 2;
+            if (keys[mid].Frame <= frame) low = mid + 1;
+            else high = mid;
+        }
+        return keys[Math.Max(0, low - 1)];
     }
 
     private static void ReadTransition(BinaryReader reader, long contentEnd,
@@ -426,18 +530,18 @@ internal static class VoxDocumentReader
         reader.ReadInt32();
         var layerId = reader.ReadInt32();
         var frames = reader.ReadInt32();
-        VoxelCoord64 offset = VoxelCoord64.Zero;
-        var rotation = VoxTransform.Identity;
-        if (frames > 0)
+        if (frames is < 0 or > 1_000_000 || frames * 4L > contentEnd - reader.BaseStream.Position)
+            throw new InvalidDataException(UiText.Get("VOX 字典条目数量无效。"));
+        var keys = new PoseFrame[Math.Max(1, frames)];
+        if (frames == 0) keys[0] = new PoseFrame(0, VoxelCoord64.Zero, VoxTransform.Identity, false);
+        for (var index = 0; index < frames; index++)
         {
             var frame = ReadDictionary(reader, contentEnd);
-            offset = ReadTranslation(frame);
-            rotation = ReadRotation(frame);
-            for (var index = 1; index < frames; index++) ReadDictionary(reader, contentEnd);
+            keys[index] = new PoseFrame(ReadFrame(frame, index), ReadTranslation(frame), ReadRotation(frame), ReadFlag(frame, "_hidden"));
         }
 
-        nodes[nodeId] = new TransitionNode(childId, layerId, ReadText(attributes, "_name"),
-            ReadFlag(attributes, "_hidden"), offset, rotation);
+        nodes[nodeId] = new TransitionNode(childId, layerId >= 0 ? layerId : null, ReadText(attributes, "_name"),
+            ReadFlag(attributes, "_hidden"), ReadFlag(attributes, "_loop"), keys.Length < 2 ? keys : keys.OrderBy(key => key.Frame).ToArray());
     }
 
     private static void ReadGroup(BinaryReader reader, long contentEnd, Dictionary<int, GroupNode> nodes)
@@ -445,7 +549,8 @@ internal static class VoxDocumentReader
         var nodeId = reader.ReadInt32();
         ReadDictionary(reader, contentEnd);
         var count = reader.ReadInt32();
-        if (count is < 0 or > ushort.MaxValue) throw new InvalidDataException(UiText.Get("VOX 组节点子项数量无效。"));
+        if (count is < 0 or > ushort.MaxValue || count * 4L > contentEnd - reader.BaseStream.Position)
+            throw new InvalidDataException(UiText.Get("VOX 组节点子项数量无效。"));
         var children = new List<int>(count);
         for (var index = 0; index < count; index++) children.Add(reader.ReadInt32());
         nodes[nodeId] = new GroupNode(children);
@@ -454,17 +559,19 @@ internal static class VoxDocumentReader
     private static void ReadShape(BinaryReader reader, long contentEnd, Dictionary<int, ShapeNode> nodes)
     {
         var nodeId = reader.ReadInt32();
-        ReadDictionary(reader, contentEnd);
+        var attributes = ReadDictionary(reader, contentEnd);
         var count = reader.ReadInt32();
-        if (count is < 0 or > ushort.MaxValue) throw new InvalidDataException(UiText.Get("VOX 形状节点模型数量无效。"));
-        var models = new List<int>(count);
+        if (count is < 0 or > ushort.MaxValue || count * 8L > contentEnd - reader.BaseStream.Position)
+            throw new InvalidDataException(UiText.Get("VOX 形状节点模型数量无效。"));
+        var keys = new ShapeFrame[count];
         for (var index = 0; index < count; index++)
         {
-            models.Add(reader.ReadInt32());
-            ReadDictionary(reader, contentEnd);
+            var modelId = reader.ReadInt32();
+            keys[index] = new ShapeFrame(ReadFrame(ReadDictionary(reader, contentEnd), index), modelId);
         }
 
-        nodes[nodeId] = new ShapeNode(models);
+        nodes[nodeId] = new ShapeNode(ReadFlag(attributes, "_hidden"), ReadFlag(attributes, "_loop"),
+            keys.Length < 2 ? keys : keys.OrderBy(key => key.Frame).ToArray());
     }
 
     /// <summary>读取 DICT：键和值都是 STRING（长度前缀 + 原始字节），值可能是打包的二进制</summary>
@@ -549,10 +656,13 @@ internal static class VoxDocumentReader
         }
     }
 
+    private interface IFrame { int Frame { get; } }
+    private readonly record struct PoseFrame(int Frame, VoxelCoord64 Offset, VoxTransform Rotation, bool Hidden) : IFrame;
+    private readonly record struct ShapeFrame(int Frame, int ModelId) : IFrame;
     private readonly record struct TransitionNode(int ChildId, int? LayerId, string? Name, bool Hidden,
-        VoxelCoord64 Offset, VoxTransform Rotation);
+        bool Loop, PoseFrame[] Frames);
 
     private readonly record struct GroupNode(IReadOnlyList<int> Children);
 
-    private readonly record struct ShapeNode(IReadOnlyList<int> ModelIds);
+    private readonly record struct ShapeNode(bool Hidden, bool Loop, ShapeFrame[] Frames);
 }

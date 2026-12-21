@@ -1,24 +1,29 @@
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
-using System.Linq;
+using Microsoft.Win32.SafeHandles;
 
 namespace MVoxel.Voxels.Minecraft;
 
 /// <summary>
-/// 已打开的 Anvil 区块文件，从文件名解析区域坐标并缓存全部字节
+/// 已打开的 Anvil 区块文件。只缓存扇区表，每个区块独立按偏移读取。
 /// </summary>
 public sealed class AnvilRegionFile : IDisposable
 {
-    private byte[] _data;
-    private bool _disposed;
+    private readonly byte[] _header = new byte[4096];
+    private readonly SafeFileHandle _file;
+    private readonly long _length;
 
-    private AnvilRegionFile(string path, int regionX, int regionZ, byte[] data)
+    private AnvilRegionFile(string path, int regionX, int regionZ, SafeFileHandle file)
     {
         Path = path;
         RegionX = regionX;
         RegionZ = regionZ;
-        _data = data;
+        _file = file;
+        _length = RandomAccess.GetLength(file);
+        if (_length < 8192)
+            throw new InvalidDataException(UiText.Format($"区域文件过小，缺少扇区表：{System.IO.Path.GetFileName(path)}"));
+        ReadAt(_header, 0);
     }
 
     /// <summary>
@@ -37,7 +42,7 @@ public sealed class AnvilRegionFile : IDisposable
     public int RegionZ { get; }
 
     /// <summary>
-    /// 从文件路径打开并读取整个区域文件
+    /// 从文件路径打开区域文件，允许多个线程从同一文件并发读区块
     /// </summary>
     /// <param name="path">r.X.Z.mca 文件路径</param>
     /// <returns>已打开的区域文件</returns>
@@ -55,13 +60,24 @@ public sealed class AnvilRegionFile : IDisposable
             throw new ArgumentException(UiText.Format($"区域文件名不符合 r.X.Z.mca 规范：{fileName}"), nameof(path));
         }
 
-        var data = File.ReadAllBytes(path);
-        if (data.Length < 8192)
+        var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
+        try { return new AnvilRegionFile(path, regionX, regionZ, file); }
+        catch
         {
-            throw new InvalidDataException(UiText.Format($"区域文件过小，缺少扇区表：{fileName}"));
+            file.Dispose();
+            throw;
         }
+    }
 
-        return new AnvilRegionFile(path, regionX, regionZ, data);
+    private void ReadAt(Span<byte> buffer, long offset)
+    {
+        while (!buffer.IsEmpty)
+        {
+            var count = RandomAccess.Read(_file, buffer, offset);
+            if (count == 0) throw new EndOfStreamException();
+            buffer = buffer[count..];
+            offset += count;
+        }
     }
 
     /// <summary>
@@ -84,49 +100,58 @@ public sealed class AnvilRegionFile : IDisposable
     /// <returns>区块 NBT 根，或 null</returns>
     public NbtCompound? ReadChunk(int localX, int localZ)
     {
-        var (offset, _) = ReadSectorHeader(localX, localZ);
+        var (offset, count) = ReadSectorHeader(localX, localZ);
         if (offset == 0)
         {
             return null;
         }
 
         var chunkStart = (long)offset * 4096;
-        if (chunkStart + 5 > _data.Length)
+        if (offset < 2 || count == 0 || chunkStart + 5 > _length)
         {
             throw new InvalidDataException(UiText.Get("区块扇区起始位置越界"));
         }
 
-        var length = BinaryPrimitives.ReadInt32BigEndian(_data.AsSpan((int)chunkStart, 4));
+        Span<byte> prefix = stackalloc byte[5];
+        ReadAt(prefix, chunkStart);
+        var length = BinaryPrimitives.ReadInt32BigEndian(prefix);
         if (length < 1)
         {
             throw new InvalidDataException(UiText.Get("区块数据长度非法"));
         }
 
-        var compressionType = _data[(int)chunkStart + 4];
+        var compressionType = prefix[4];
         var dataStart = chunkStart + 5;
-        if (dataStart + (length - 1) > _data.Length)
+        if (dataStart + (length - 1) > _length || length > count * 4096 - 4)
         {
             throw new InvalidDataException(UiText.Get("区块压缩数据越界"));
         }
 
-        var compressed = _data.AsSpan((int)dataStart, length - 1).ToArray();
+        byte[] compressed;
+        if ((compressionType & 0x80) != 0)
+        {
+            // Java 版超过单区块扇区容量时用独立的 c.<x>.<z>.mcc 存储压缩载荷。
+            var sidecar = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path)!,
+                $"c.{(long)RegionX * 32 + localX}.{(long)RegionZ * 32 + localZ}.mcc");
+            using var stream = File.OpenRead(sidecar);
+            if (stream.Length > 64 * 1024 * 1024) throw new InvalidDataException(UiText.Get("解压后的区块数据超出上限"));
+            compressed = new byte[(int)stream.Length];
+            stream.ReadExactly(compressed);
+            compressionType &= 0x7F;
+        }
+        else
+        {
+            compressed = new byte[length - 1];
+            ReadAt(compressed, dataStart);
+        }
         var nbtBytes = DecompressChunk(compressed, compressionType);
         return NbtReader.Read(nbtBytes);
     }
 
     /// <summary>
-    /// 释放缓存的区块文件字节
+    /// 关闭区域文件
     /// </summary>
-    public void Dispose()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-        _data = Array.Empty<byte>();
-    }
+    public void Dispose() => _file.Dispose();
 
     private (int Offset, int Count) ReadSectorHeader(int localX, int localZ)
     {
@@ -136,7 +161,7 @@ public sealed class AnvilRegionFile : IDisposable
         }
 
         var index = (localX & 31) + (localZ & 31) * 32;
-        var entry = BinaryPrimitives.ReadUInt32BigEndian(_data.AsSpan(index * 4, 4));
+        var entry = BinaryPrimitives.ReadUInt32BigEndian(_header.AsSpan(index * 4, 4));
         var offset = (int)(entry >> 8);
         var count = (int)(entry & 0xFF);
         return (offset, count);
@@ -219,10 +244,12 @@ public sealed class AnvilChunk
     public static AnvilChunk FromNbt(NbtCompound root)
     {
         ArgumentNullException.ThrowIfNull(root);
-        var chunkX = root.GetInt("xPos");
-        var chunkZ = root.GetInt("zPos");
+        // 1.18 起区块字段移至根标签，旧区块仍可与新格式共存于同一存档。
+        var level = root.TryGetCompound("Level", out var legacy) ? legacy : root;
+        var chunkX = level.GetInt("xPos");
+        var chunkZ = level.GetInt("zPos");
         var sections = new List<AnvilSection>();
-        if (root.TryGetList("sections", out var list))
+        if (level.TryGetList("sections", out var list) || level.TryGetList("Sections", out list))
         {
             foreach (var item in list.Items)
             {
@@ -246,6 +273,7 @@ public sealed class AnvilSection
     private readonly long[]? _data;
     private readonly int _bitsPerEntry;
     private readonly int _entriesPerLong;
+    private readonly bool _continuous;
     private string[]? _unpacked;
 
     /// <summary>
@@ -268,6 +296,13 @@ public sealed class AnvilSection
         {
             _bitsPerEntry = Math.Max(4, CeilLog2(_palette.Count));
             _entriesPerLong = 64 / _bitsPerEntry;
+            // 1.16 前跨 long 连续打包，之后每个 long 末尾剩余位留空。
+            // 逐节依据数组实际长度判断，兼容局部升级的区块；位宽整除 64 时两种排列一致。
+            var packed = 4096 * _bitsPerEntry / 64;
+            var padded = (4096 + _entriesPerLong - 1) / _entriesPerLong;
+            _continuous = packed != padded && data?.Length == packed;
+            if (!_continuous && data?.Length != padded)
+                throw new InvalidDataException("Invalid Anvil block state array length.");
         }
     }
 
@@ -300,6 +335,8 @@ public sealed class AnvilSection
             throw new ArgumentOutOfRangeException(nameof(x), UiText.Get("section 局部坐标必须在 0..15 之间"));
         }
 
+        if (_palette.Count == 0) return "minecraft:air";
+        if (_palette.Count == 1) return _palette[0];
         EnsureUnpacked();
         var index = (y << 8) | (z << 4) | x;
         return _unpacked![index];
@@ -312,20 +349,16 @@ public sealed class AnvilSection
             return;
         }
 
-        if (_palette.Count <= 1 || _data is null)
-        {
-            var single = _palette.Count == 0 ? "minecraft:air" : _palette[0];
-            _unpacked = Enumerable.Repeat(single, 4096).ToArray();
-            return;
-        }
-
         var blocks = new string[4096];
-        var mask = (1L << _bitsPerEntry) - 1;
+        var mask = (1UL << _bitsPerEntry) - 1;
+        var data = _data!;
         for (var index = 0; index < 4096; index++)
         {
-            var slot = index / _entriesPerLong;
-            var shift = (index % _entriesPerLong) * _bitsPerEntry;
-            var paletteIndex = (int)((_data[slot] >> shift) & mask);
+            var slot = _continuous ? index * _bitsPerEntry >> 6 : index / _entriesPerLong;
+            var shift = _continuous ? index * _bitsPerEntry & 63 : (index % _entriesPerLong) * _bitsPerEntry;
+            var bits = (ulong)data[slot] >> shift;
+            if (shift + _bitsPerEntry > 64) bits |= (ulong)data[slot + 1] << (64 - shift);
+            var paletteIndex = (int)(bits & mask);
             if ((uint)paletteIndex >= _palette.Count)
             {
                 throw new InvalidDataException(UiText.Get("方块索引超出 palette 范围"));
@@ -342,9 +375,10 @@ public sealed class AnvilSection
         var y = section.TryGetByte("Y", out var yByte) ? (sbyte)yByte : section.GetInt("Y");
         IReadOnlyList<string> palette;
         long[]? data = null;
-        if (section.TryGetCompound("block_states", out var blockStates))
+        if (section.TryGetCompound("block_states", out var blockStates) || section.Contains("Palette"))
         {
-            if (blockStates.TryGetList("palette", out var paletteList))
+            var source = blockStates ?? section;
+            if (source.TryGetList("palette", out var paletteList) || source.TryGetList("Palette", out paletteList))
             {
                 var names = new List<string>(paletteList.Count);
                 foreach (var entry in paletteList.Items)
@@ -366,13 +400,15 @@ public sealed class AnvilSection
                 palette = Array.Empty<string>();
             }
 
-            if (blockStates.TryGetLongArray("data", out var longArray))
+            if (source.TryGetLongArray("data", out var longArray) || source.TryGetLongArray("BlockStates", out longArray))
             {
                 data = longArray;
             }
         }
         else
         {
+            if (section.Contains("Blocks"))
+                throw new InvalidDataException("Legacy numeric block IDs are not supported. Open a copy of this save in Java 1.13 or later and upgrade it first.");
             palette = Array.Empty<string>();
         }
 

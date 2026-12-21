@@ -4,6 +4,13 @@
 
 完整模式用 `tools/list` 获取工具及参数。客户端工具数量受限时加 `--compact`，用 `editor.commands` 查询，再通过 `editor.exec` 调用。例如查询 `{"prefix":"clip.","limit":10,"offset":0}`，再调用 `{"commandId":"clip.list","arguments":{}}`。可按 category 分类或用 query 搜索编号、标题和描述。离线 project.info 读取磁盘项目，当前编辑器的同名命令从 editor.exec 进入。
 
+## 交换体素文件与 Minecraft 结构
+
+- `project.importVox {"path":"D:/Models/sample.vox"}` 在项目里新建场景并切换，返回模型资产路径和 animationKeys。同名 .vox 会备份并更新已有同名模型。需要保留独立实例时，用 `project.createFromVox` 指定 vox 和空目录 folder。
+- `asset.exportVox {"path":"Worlds/sample.mvmodel"}` 输出静态 .vox，files 列出此次写出的全部分区，path 为第一份。把命令改为 `asset.exportSchem` 可导出 Sponge v2 .schem。文件在 Assets/Exports 下。
+- `minecraft.inspect {"path":"D:/Worlds/Example"}` 检查 Java 版存档与维度。用 `minecraft.import {"path":"D:/Worlds/Example","min":[-17,40,-17],"max":[17,100,17],"position":[0,0,0],"splitTrees":false}` 追加指定区域，min、max 均包含边界。可选 dimension 为 overworld、the_nether 或 the_end。
+- `minecraft.importSchem {"path":"D:/Models/tower.nbt","position":[80,0,0]}` 将 .nbt 或 .schem 追加为模型。两种 minecraft 导入均在后台执行，调用 `minecraft.status` 查看 phase 和 result，运行中可用 `minecraft.cancel`。完成后保存项目。
+
 ## 从画面到操作
 
 1. `editor.snapshot` 直接返回含面板的 PNG，不包含桌面或系统标题栏。需要保存文件时用 editor.captureWindow 或 editor.captureView，再查 editor.captureStatus。

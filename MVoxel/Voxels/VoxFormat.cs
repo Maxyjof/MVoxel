@@ -15,7 +15,7 @@ public static class VoxFormat
     public const uint Magic = 0x2058_4F56;
 
     /// <summary>单模型体素上限</summary>
-    public const int MaximumVoxels = 4_000_000;
+    public const int MaximumVoxels = MaximumAxisExtent * MaximumAxisExtent * MaximumAxisExtent;
 
     /// <summary>MagicaVoxel 单模型每轴上限</summary>
     public const int MaximumAxisExtent = 256;
@@ -83,45 +83,64 @@ public static class VoxFormat
     /// <returns>实际写出的文件路径</returns>
     public static IReadOnlyList<string> WriteSceneFiles(string path, IReadOnlyList<VoxScenePart> parts,
         IReadOnlyList<VoxMaterial>? materials = null)
+        => PrepareSceneExport(parts, materials, null, 0, []).Write(path, confirmLoss: true);
+
+    private sealed record ExportRegion(VoxelCoord64 Minimum, List<PartChunks> Parts, PaletteResult Palette);
+
+    // 预览摘要与真正写文件使用同一份分区、调色板和体素快照，避免分析与实际输出不一致。
+    internal static VoxExportPlan PrepareSceneExport(IReadOnlyList<VoxScenePart> parts,
+        IReadOnlyList<VoxMaterial>? materials, IReadOnlyDictionary<(int Part, ushort Slot), ushort>? remap,
+        int missing, IReadOnlyList<string> warnings)
     {
-        ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(parts);
         if (WorldRegionExtent % MaximumAxisExtent != 0 || WorldRegionExtent < MaximumAxisExtent)
             throw new InvalidOperationException(UiText.Get("VOX 世界分区必须大于等于单模型上限且为整数倍"));
 
-        var regions = CollectRegions(parts);
+        var glass = materials?.Where(VoxMaterialExchange.IsGlassMaterial).Select(m => m.Id).ToHashSet() ?? [];
+        var groups = CollectRegions(parts, remap, glass, out var flagsLost);
+        var regions = new List<ExportRegion>(groups.Count);
+        foreach (var (minimum, items) in groups)
+        {
+            if (items.Sum(item => item.Chunks.Count) > MaximumModels)
+                throw new InvalidOperationException(UiText.Get("场景切块后超过 VOX 模型数量上限。"));
+            var palette = BuildPalette(items.SelectMany(part => part.Chunks));
+            regions.Add(new ExportRegion(minimum, items, palette));
+        }
         if (regions.Count == 0) throw new InvalidOperationException(UiText.Get("没有可导出的体素，请先绘制方块。"));
+        var summary = new VoxExportLossSummary(regions.Sum(region => region.Palette.SourceCount),
+            regions.Sum(region => region.Palette.Colors.Count), regions.Max(region => region.Palette.MaterialCount),
+            regions.Sum(region => region.Palette.Approximated), flagsLost, missing, warnings);
+        return new VoxExportPlan(summary, path => WriteRegions(path, regions, materials));
+    }
 
+    private static IReadOnlyList<string> WriteRegions(string path, List<ExportRegion> regions, IReadOnlyList<VoxMaterial>? materials)
+    {
+        ArgumentNullException.ThrowIfNull(path);
         var directory = Path.GetDirectoryName(path) ?? string.Empty;
         var stem = Path.GetFileNameWithoutExtension(path);
         var extension = Path.GetExtension(path);
         if (extension.Length == 0) extension = ".vox";
         var written = new List<string>(regions.Count);
-        foreach (var (minimum, partChunks) in regions)
+        foreach (var (minimum, partChunks, palette) in regions)
         {
-            if (partChunks.Sum(item => item.Chunks.Count) > MaximumModels)
-                throw new InvalidOperationException(UiText.Get("场景切块后超过 VOX 模型数量上限。"));
             var target = regions.Count == 1
                 ? path
                 : Path.Combine(directory, FormattableString.Invariant(
                     $"{stem}_X{minimum.X}_Y{minimum.Y}_Z{minimum.Z}{extension}"));
-            WriteDocument(target, partChunks, materials);
+            WriteDocument(target, partChunks, palette, materials);
             written.Add(target);
         }
 
         return written;
     }
 
-    private static void WriteDocument(string path, IReadOnlyList<PartChunks> parts,
+    private static void WriteDocument(string path, IReadOnlyList<PartChunks> parts, PaletteResult palette,
         IReadOnlyList<VoxMaterial>? materials)
     {
-        var chunks = parts.SelectMany(part => part.Chunks).ToList();
-        var palette = BuildPalette(chunks);
-
-        var body = new MemoryStream();
+        using var body = new MemoryStream();
         using (var writer = new BinaryWriter(body, Encoding.ASCII, leaveOpen: true))
         {
-            foreach (var chunk in chunks)
+            foreach (var chunk in parts.SelectMany(part => part.Chunks))
             {
                 Header(writer, "SIZE", 12);
                 writer.Write(chunk.SizeX); writer.Write(chunk.SizeY); writer.Write(chunk.SizeZ);
@@ -141,22 +160,18 @@ public static class VoxFormat
             }
 
             for (var index = palette.Colors.Count; index < 256; index++) writer.Write(0U);
-            WriteMaterials(writer, palette, chunks, materials);
+            WriteMaterials(writer, palette, materials);
             WriteSceneGraph(writer, parts);
             writer.Flush();
         }
 
-        var bytes = body.ToArray();
-        var file = new MemoryStream(12 + bytes.Length);
-        using (var writer = new BinaryWriter(file, Encoding.ASCII, leaveOpen: true))
+        AtomicFile.WriteStream(path, stream =>
         {
+            using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: true);
             writer.Write(Magic); writer.Write(150);
-            Header(writer, "MAIN", 0, bytes.Length);
-            writer.Write(bytes);
-            writer.Flush();
-        }
-
-        AtomicFile.WriteBytes(path, file.ToArray());
+            Header(writer, "MAIN", 0, checked((int)body.Length));
+            body.WriteTo(stream);
+        });
     }
 
     /// <summary>
@@ -165,8 +180,10 @@ public static class VoxFormat
     /// 文件内的几何坐标平移到该窗口内，因此所有文件的场景图平移都落在世界范围内。
     /// </summary>
     private static List<(VoxelCoord64 Minimum, List<PartChunks> Parts)> CollectRegions(
-        IReadOnlyList<VoxScenePart> parts)
+        IReadOnlyList<VoxScenePart> parts, IReadOnlyDictionary<(int Part, ushort Slot), ushort>? remap,
+        HashSet<int> glass, out long flagsLost)
     {
+        flagsLost = 0;
         var offset = -WorldRegionMinimum;
         var regions = new Dictionary<VoxelCoord64, RegionContent>();
         for (var index = 0; index < parts.Count; index++)
@@ -174,10 +191,13 @@ public static class VoxFormat
             var part = parts[index];
             foreach (var (coordinate, value) in part.World.EnumerateOccupied())
             {
-                if (value.Color.A == 0) continue;
-                var worldX = coordinate.X + part.Origin.X;
-                var worldY = coordinate.Y + part.Origin.Y;
-                var worldZ = coordinate.Z + part.Origin.Z;
+                if (value.Color.A == 0) { flagsLost++; continue; }
+                var slot = remap is null ? value.MaterialSlot : remap.GetValueOrDefault((index, value.MaterialSlot));
+                var expected = value.Color.A < 255 || glass.Contains(slot) ? VoxelFlags.Translucent : VoxelFlags.None;
+                if (value.Flags != expected) flagsLost++;
+                var worldX = checked(coordinate.X + part.Origin.X);
+                var worldY = checked(coordinate.Y + part.Origin.Y);
+                var worldZ = checked(coordinate.Z + part.Origin.Z);
                 var regionIndex = new VoxelCoord64(
                     FloorDiv(worldX + offset, WorldRegionExtent),
                     FloorDiv(worldY + offset, WorldRegionExtent),
@@ -203,7 +223,7 @@ public static class VoxFormat
                     (byte)(MaximumAxisExtent - 1 - (localX - chunkMinimum.X)),
                     (byte)(localZ - chunkMinimum.Z),
                     (byte)(localY - chunkMinimum.Y),
-                    value.Color, value.MaterialSlot));
+                    value.Color, slot));
             }
         }
 
@@ -216,8 +236,7 @@ public static class VoxFormat
             {
                 var models = chunks
                     .OrderBy(item => item.Key.Z).ThenBy(item => item.Key.Y).ThenBy(item => item.Key.X)
-                    .Select(item => new Chunk(MaximumAxisExtent, MaximumAxisExtent, MaximumAxisExtent,
-                        item.Value, item.Key))
+                    .Select(item => TrimChunk(item.Value, item.Key))
                     .ToList();
                 partChunks.Add(new PartChunks(parts[index].Name, models));
             }
@@ -226,6 +245,25 @@ public static class VoxFormat
         }
 
         return result;
+    }
+
+    // SIZE 只包含实际占用范围，避免一个小模型在 MagicaVoxel 中出现 256³ 的编辑框。
+    private static Chunk TrimChunk(List<ChunkVoxel> voxels, VoxelCoord64 origin)
+    {
+        var minX = 255; var minY = 255; var minZ = 255;
+        var maxX = 0; var maxY = 0; var maxZ = 0;
+        foreach (var v in voxels)
+        {
+            minX = Math.Min(minX, v.X); minY = Math.Min(minY, v.Y); minZ = Math.Min(minZ, v.Z);
+            maxX = Math.Max(maxX, v.X); maxY = Math.Max(maxY, v.Y); maxZ = Math.Max(maxZ, v.Z);
+        }
+        for (var i = 0; i < voxels.Count; i++)
+        {
+            var v = voxels[i];
+            voxels[i] = v with { X = (byte)(v.X - minX), Y = (byte)(v.Y - minY), Z = (byte)(v.Z - minZ) };
+        }
+        return new Chunk(maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1, voxels,
+            origin + new VoxelCoord64(255 - maxX, minZ, minY));
     }
 
     /// <summary>向下取整的整数除法，负坐标也按统一的世界网格分区</summary>
@@ -280,6 +318,10 @@ public static class VoxFormat
     /// <summary>把文档里的每个实例按平移与旋转摆好，合并成一个世界。</summary>
     public static VoxelWorld Compose(VoxDocument document) => Compose(document, VoxelCoord64.Zero);
 
+    /// <summary>合成指定动画帧。形状、局部变换及其父节点均使用同一帧号。</summary>
+    public static VoxelWorld Compose(VoxDocument document, int frame) =>
+        Compose(document, VoxelCoord64.Zero, frame);
+
     /// <summary>把单个实例的变换烘焙到独立世界，保留颜色和材质槽。</summary>
     public static VoxelWorld ComposeInstance(VoxDocument document, VoxInstance instance, VoxelCoord64 origin = default)
     {
@@ -290,12 +332,13 @@ public static class VoxFormat
         return world;
     }
 
-    private static VoxelWorld Compose(VoxDocument document, VoxelCoord64 origin)
+    private static VoxelWorld Compose(VoxDocument document, VoxelCoord64 origin, int frame = 0)
     {
         var world = new VoxelWorld();
         var writer = world.CreateBulkWriter();
         var glassSlots = GlassSlots(document);
-        foreach (var instance in document.Instances) AppendInstance(document, instance, origin, writer, glassSlots);
+        foreach (var instance in document.InstancesAt(frame))
+            if (!instance.Hidden) AppendInstance(document, instance, origin, writer, glassSlots);
         return world;
     }
 
@@ -318,46 +361,52 @@ public static class VoxFormat
     }
 
     /// <summary>收集所有块用到的颜色与材质组合；超过255项时按出现频率保留并映射其余组合</summary>
-    private static PaletteResult BuildPalette(List<Chunk> chunks)
+    private static PaletteResult BuildPalette(IEnumerable<Chunk> chunks)
     {
         var counts = new Dictionary<(Rgba32 Color, ushort MaterialSlot), int>();
         foreach (var chunk in chunks)
         foreach (var voxel in chunk.Voxels)
             counts[(voxel.Color, voxel.MaterialSlot)] = counts.GetValueOrDefault((voxel.Color, voxel.MaterialSlot)) + 1;
 
-        var combinations = counts.Count <= MaximumPaletteColors
-            ? counts.Keys.ToList()
-            : counts.OrderByDescending(item => item.Value).Take(MaximumPaletteColors).Select(item => item.Key).ToList();
+        var slots = counts.Keys.Select(k => k.MaterialSlot).Distinct().Count();
+        if (slots > MaximumPaletteColors) return new PaletteResult([], [], [], counts.Count, slots, 0);
+        var combinations = counts.Keys.ToList();
+        if (counts.Count > MaximumPaletteColors)
+        {
+            // 每种材质至少保留一个色板项，其余名额按出现次数填满。
+            combinations.Sort((a, b) =>
+            {
+                var result = counts[b].CompareTo(counts[a]);
+                if (result != 0) return result;
+                result = a.MaterialSlot.CompareTo(b.MaterialSlot);
+                return result != 0 ? result : (a.Color.R, a.Color.G, a.Color.B, a.Color.A)
+                    .CompareTo((b.Color.R, b.Color.G, b.Color.B, b.Color.A));
+            });
+            combinations = combinations.DistinctBy(k => k.MaterialSlot).Concat(combinations)
+                .Distinct().Take(MaximumPaletteColors).ToList();
+        }
         var index = new Dictionary<(Rgba32 Color, ushort MaterialSlot), byte>(combinations.Count);
         for (var i = 0; i < combinations.Count; i++) index[combinations[i]] = (byte)(i + 1);
+        var bySlot = combinations.ToLookup(c => c.MaterialSlot);
+        long approximated = 0;
         foreach (var combination in counts.Keys)
         {
             if (index.ContainsKey(combination)) continue;
             var nearest = combinations[0];
             var best = int.MaxValue;
-            foreach (var candidate in combinations)
+            approximated += counts[combination];
+            foreach (var candidate in bySlot[combination.MaterialSlot])
             {
-                if (candidate.MaterialSlot != combination.MaterialSlot) continue;
                 var distance = Squared(combination.Color, candidate.Color);
                 if (distance >= best) continue;
                 best = distance;
                 nearest = candidate;
             }
-            if (best == int.MaxValue)
-            {
-                foreach (var candidate in combinations)
-                {
-                    var distance = Squared(combination.Color, candidate.Color);
-                    if (distance >= best) continue;
-                    best = distance;
-                    nearest = candidate;
-                }
-            }
             index[combination] = index[nearest];
         }
 
         return new PaletteResult(combinations.Select(item => item.Color).ToList(), index,
-            combinations.ToDictionary(item => (byte)(index[item]), item => item));
+            combinations.ToDictionary(item => index[item], item => item), counts.Count, slots, approximated);
     }
 
     private static int Squared(Rgba32 a, Rgba32 b)
@@ -367,11 +416,10 @@ public static class VoxFormat
     }
 
     /// <summary>
-    /// 写出 MATL：材质按调色板索引绑定，所以先按“颜色 → 主材质槽”投票，
-    /// 再为该调色板索引写一份材质。没有材质的颜色不写，MagicaVoxel 侧按默认材质处理。
+    /// 每个调色板项按颜色与材质槽的组合绑定 MATL。没有材质的颜色由 MagicaVoxel 按默认材质处理。
     /// </summary>
     private static void WriteMaterials(BinaryWriter writer, PaletteResult palette,
-        List<Chunk> chunks, IReadOnlyList<VoxMaterial>? materials)
+        IReadOnlyList<VoxMaterial>? materials)
     {
         if (materials is not { Count: > 0 }) return;
         var bySlot = new Dictionary<int, VoxMaterial>();
@@ -396,6 +444,14 @@ public static class VoxFormat
                 if (material.Ior > 0F) properties.Add(("_ior", FloatText(material.Ior)));
                 if (material.Absorption >= 0F) properties.Add(("_att", FloatText(material.Absorption)));
                 if (material.Flux >= 0F) properties.Add(("_flux", FloatText(material.Flux)));
+                if (material.Metal >= 0F) properties.Add(("_metal", FloatText(material.Metal)));
+                if (material.Transmission >= 0F) properties.Add(("_trans", FloatText(material.Transmission)));
+                if (material.Emissive >= 0F) properties.Add(("_emit", FloatText(material.Emissive)));
+                if (material.RefractionIndex > 0F) properties.Add(("_ri", FloatText(material.RefractionIndex)));
+                if (material.Density >= 0F) properties.Add(("_d", FloatText(material.Density)));
+                if (material.ScatterAnisotropy > -1F) properties.Add(("_g", FloatText(material.ScatterAnisotropy)));
+                if (material.SpecularLevel >= 0F) properties.Add(("_sp", FloatText(material.SpecularLevel)));
+                if (!string.IsNullOrEmpty(material.MediaType)) properties.Add(("_media_type", material.MediaType));
                 WriteDictionary(node, [.. properties]);
             }
 
@@ -576,5 +632,6 @@ public static class VoxFormat
 
     private sealed record PaletteResult(List<Rgba32> Colors,
         Dictionary<(Rgba32 Color, ushort MaterialSlot), byte> Index,
-        Dictionary<byte, (Rgba32 Color, ushort MaterialSlot)> CombinationByIndex);
+        Dictionary<byte, (Rgba32 Color, ushort MaterialSlot)> CombinationByIndex, int SourceCount,
+        int MaterialCount, long Approximated);
 }

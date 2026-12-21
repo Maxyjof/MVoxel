@@ -15,6 +15,12 @@ public static class MinecraftBlockColors
         public bool Emissive;
     }
 
+    internal static readonly string[] DyeNames =
+    [
+        "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+        "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"
+    ];
+
     private static readonly Dictionary<string, BlockInfo> _blocks = Build();
 
     /// <summary>
@@ -324,7 +330,7 @@ public static class MinecraftBlockColors
 
             // 黑曜石与末地
             { "minecraft:obsidian", new() { Color = new(17, 12, 26) } },
-            { "minecraft:crying_obsidian", new() { Color = new(25, 12, 40) } },
+            { "minecraft:crying_obsidian", new() { Color = new(25, 12, 40), Emissive = true } },
             { "minecraft:end_stone", new() { Color = new(224, 220, 160) } },
             { "minecraft:chorus_plant", new() { Color = new(150, 120, 175) } },
             { "minecraft:chorus_fruit", new() { Color = new(130, 100, 160) } },
@@ -487,11 +493,11 @@ public static class MinecraftBlockColors
             { "minecraft:nether_wart_block", new() { Color = new(150, 50, 50) } },
             { "minecraft:warped_wart_block", new() { Color = new(60, 120, 110) } },
 
-            // 珊瑚十六色块
-            { "minecraft:tube_coral_block", new() { Color = new(240, 107, 107) } },
-            { "minecraft:brain_coral_block", new() { Color = new(240, 156, 107) } },
-            { "minecraft:bubble_coral_block", new() { Color = new(107, 200, 240) } },
-            { "minecraft:fire_coral_block", new() { Color = new(240, 130, 80) } },
+            // 珊瑚块
+            { "minecraft:tube_coral_block", new() { Color = new(49, 87, 206) } },
+            { "minecraft:brain_coral_block", new() { Color = new(205, 88, 158) } },
+            { "minecraft:bubble_coral_block", new() { Color = new(164, 52, 159) } },
+            { "minecraft:fire_coral_block", new() { Color = new(165, 35, 47) } },
             { "minecraft:horn_coral_block", new() { Color = new(230, 220, 120) } },
             { "minecraft:dead_tube_coral_block", new() { Color = new(150, 150, 150) } },
             { "minecraft:dead_brain_coral_block", new() { Color = new(150, 150, 150) } },
@@ -500,6 +506,150 @@ public static class MinecraftBlockColors
             { "minecraft:dead_horn_coral_block", new() { Color = new(150, 150, 150) } },
         };
 
+        void Add(string name, Rgba32 color, bool translucent = false, bool emissive = false) =>
+            table["minecraft:" + name] = new BlockInfo { Color = color, Translucent = translucent, Emissive = emissive };
+        void Copy(string name, string source) => table["minecraft:" + name] = table["minecraft:" + source];
+
+        // Java 版完整方块及常见地形；brick 是物品名，实际方块 ID 是 bricks。
+        Copy("bricks", "brick");
+        Add("bedrock", new(84, 84, 84));
+        Add("smooth_stone", new(159, 159, 159));
+        Add("dirt_path", new(148, 121, 65));
+        Add("farmland", new(128, 84, 47));
+        Add("red_sandstone", new(186, 99, 29));
+        Add("smooth_red_sandstone", new(181, 97, 31));
+        Copy("cut_red_sandstone", "red_sandstone");
+        Copy("chiseled_red_sandstone", "red_sandstone");
+        Add("mud_bricks", new(137, 103, 79));
+        Add("purpur_block", new(170, 126, 170));
+        Copy("purpur_pillar", "purpur_block");
+        Add("polished_blackstone", new(53, 48, 56));
+        Add("polished_blackstone_bricks", new(48, 42, 50));
+        Copy("cracked_polished_blackstone_bricks", "polished_blackstone_bricks");
+        Copy("chiseled_polished_blackstone", "polished_blackstone");
+        Copy("chiseled_deepslate", "deepslate");
+        Copy("cracked_deepslate_tiles", "deepslate_tiles");
+        Copy("chiseled_quartz_block", "quartz_block");
+        Copy("quartz_bricks", "quartz_block");
+        Add("nether_quartz_ore", new(118, 65, 62));
+        Add("ancient_debris", new(94, 65, 56));
+        Add("polished_tuff", new(99, 106, 99));
+        Add("tuff_bricks", new(98, 103, 96));
+        Add("sculk", new(12, 30, 36));
+        Add("sculk_catalyst", new(55, 84, 84), emissive: true);
+        Add("tinted_glass", new(44, 38, 48), translucent: true);
+        Add("ochre_froglight", new(247, 229, 172), emissive: true);
+        Add("verdant_froglight", new(211, 235, 188), emissive: true);
+        Add("pearlescent_froglight", new(235, 211, 229), emissive: true);
+        Add("fire", new(255, 135, 26), emissive: true);
+        Add("soul_fire", new(45, 219, 233), emissive: true);
+        Add("nether_portal", new(129, 36, 198), translucent: true, emissive: true);
+        Copy("wall_torch", "torch");
+        Copy("soul_wall_torch", "soul_torch");
+        Add("redstone_torch", new(207, 46, 30), emissive: true);
+        Copy("redstone_wall_torch", "redstone_torch");
+        Add("redstone_wire", new(149, 16, 10));
+        Add("iron_bars", new(135, 138, 141));
+        Copy("iron_door", "iron_block");
+        Copy("iron_trapdoor", "iron_block");
+        Add("chain", new(61, 66, 81));
+        Add("piston", new(151, 134, 103));
+        Add("sticky_piston", new(113, 151, 92));
+        Copy("dispenser", "furnace");
+        Copy("dropper", "furnace");
+        Copy("observer", "furnace");
+        Add("hopper", new(73, 72, 75));
+        Add("ladder", new(165, 130, 77));
+        Add("scaffolding", new(213, 171, 82));
+        Copy("short_grass", "tall_grass");
+        Copy("grass", "tall_grass");
+        Add("azalea_leaves", new(91, 133, 40));
+        Add("flowering_azalea_leaves", new(128, 139, 75));
+        Add("pale_moss_block", new(124, 135, 123));
+        Copy("pale_moss_carpet", "pale_moss_block");
+        Add("seagrass", new(59, 133, 55));
+        Copy("tall_seagrass", "seagrass");
+        Copy("kelp", "seagrass");
+        Copy("kelp_plant", "seagrass");
+        Add("lily_pad", new(42, 111, 32));
+        Add("powder_snow", new(246, 251, 253));
+
+        Add("cherry_log", new(54, 33, 44));
+        Add("stripped_cherry_log", new(215, 145, 148));
+        Add("cherry_planks", new(226, 178, 172));
+        Add("cherry_leaves", new(245, 174, 207));
+        Add("pale_oak_log", new(87, 83, 80));
+        Add("stripped_pale_oak_log", new(192, 183, 177));
+        Add("pale_oak_planks", new(221, 216, 211));
+        Add("pale_oak_leaves", new(127, 140, 129));
+        Add("bamboo_planks", new(193, 173, 80));
+        Add("bamboo_block", new(126, 144, 57));
+        Copy("stripped_bamboo_block", "bamboo_planks");
+        Copy("bamboo_mosaic", "bamboo_planks");
+        Add("crimson_stem", new(99, 30, 54));
+        Add("crimson_planks", new(101, 48, 70));
+        Add("warped_stem", new(53, 96, 100));
+        Add("warped_planks", new(43, 104, 99));
+
+        foreach (var wood in new[] { "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove",
+                     "cherry", "pale_oak", "bamboo", "warped", "crimson" })
+        {
+            var planks = wood + "_planks";
+            if (wood is "warped" or "crimson")
+            {
+                Copy(wood + "_hyphae", wood + "_stem");
+                Copy("stripped_" + wood + "_stem", planks);
+                Copy("stripped_" + wood + "_hyphae", planks);
+            }
+            else if (wood != "bamboo")
+            {
+                Copy(wood + "_wood", wood + "_log");
+                Copy("stripped_" + wood + "_wood", "stripped_" + wood + "_log");
+            }
+            foreach (var suffix in new[] { "stairs", "slab", "fence", "fence_gate", "door", "trapdoor", "pressure_plate",
+                         "button", "sign", "wall_sign", "hanging_sign", "wall_hanging_sign" })
+                Copy(wood + "_" + suffix, planks);
+        }
+        foreach (var dye in DyeNames)
+        {
+            Copy(dye + "_glazed_terracotta", dye + "_terracotta");
+            Copy(dye + "_shulker_box", dye + "_concrete");
+            Copy(dye + "_banner", dye + "_wool");
+            Copy(dye + "_wall_banner", dye + "_wool");
+            Copy(dye + "_candle", dye + "_wool");
+        }
+        // 铜方块的原版命名在未氧化和氧化后不同，涂蜡不改变颜色。
+        Add("exposed_copper", new(161, 125, 103));
+        Add("weathered_copper", new(108, 153, 115));
+        Add("oxidized_copper", new(82, 162, 132));
+        foreach (var stage in new[] { "", "exposed_", "weathered_", "oxidized_" })
+        {
+            var source = stage.Length == 0 ? "copper_block" : stage + "copper";
+            Copy("waxed_" + source, source);
+            foreach (var suffix in new[] { "cut_copper", "cut_copper_slab", "cut_copper_stairs", "chiseled_copper",
+                         "copper_grate", "copper_bulb", "copper_door", "copper_trapdoor" })
+            {
+                Copy(stage + suffix, source);
+                Copy("waxed_" + stage + suffix, source);
+            }
+        }
+        foreach (var source in new[] { "stone", "granite", "polished_granite", "diorite", "polished_diorite", "andesite",
+                     "polished_andesite", "cobblestone", "mossy_cobblestone", "stone_bricks", "mossy_stone_bricks",
+                     "bricks", "nether_bricks", "red_nether_bricks", "sandstone", "red_sandstone", "smooth_sandstone",
+                     "smooth_red_sandstone", "end_stone_bricks", "prismarine", "prismarine_bricks", "dark_prismarine",
+                     "mud_bricks", "cobbled_deepslate", "polished_deepslate", "deepslate_bricks", "deepslate_tiles",
+                     "blackstone", "polished_blackstone", "polished_blackstone_bricks", "tuff", "polished_tuff", "tuff_bricks",
+                     "quartz_block", "smooth_quartz", "purpur_block", "bamboo_mosaic" })
+        {
+            var prefix = source.EndsWith("_block", StringComparison.Ordinal) ? source[..^6] : source.TrimEnd('s');
+            Copy(prefix + "_stairs", source);
+            Copy(prefix + "_slab", source);
+            if (source is not ("stone" or "polished_granite" or "polished_diorite" or "polished_andesite" or "smooth_sandstone"
+                or "smooth_red_sandstone" or "prismarine_bricks" or "dark_prismarine" or "quartz_block" or "smooth_quartz" or "purpur_block" or "bamboo_mosaic"))
+                Copy(prefix + "_wall", source);
+        }
+        Copy("smooth_stone_slab", "smooth_stone");
+        Copy("nether_brick_fence", "nether_bricks");
         return table;
     }
 }

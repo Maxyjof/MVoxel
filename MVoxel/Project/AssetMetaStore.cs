@@ -29,7 +29,7 @@ public static class AssetMetaStore
         new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             ".mvmodel", ".mvworld", ".mvox", ".prefab", ".material", ".mvgenerator", ".palette", ".pal",
-            ".mvrenderpreset", ".mvrender", ".hdr", ".exr", ".vox", ".qb", ".schem",
+            ".mvrenderpreset", ".mvrender", ".hdr", ".exr", ".vox", ".qb", ".schem", ".nbt",
         };
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)

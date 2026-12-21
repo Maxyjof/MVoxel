@@ -248,10 +248,21 @@ internal sealed partial class ImGuiEditorWindow
                 var vox = VoxFormat.ReadDocument(absolutePath);
                 var world = VoxFormat.Compose(vox);
                 info["objects"] = vox.Instances.Count;
+                info["frames"] = vox.FrameIndices;
+                info["loop"] = vox.Loop;
                 info["voxels"] = world.OccupiedVoxelCount;
                 info["materials"] = vox.Materials.Count;
                 if (world.TryGetBounds(out var min, out var max))
                     info["bounds"] = new { min = new[] { min.X, min.Y, min.Z }, max = new[] { max.X, max.Y, max.Z } };
+                return;
+            }
+            if (Path.GetExtension(absolutePath).ToLowerInvariant() is ".schem" or ".nbt" or ".qb")
+            {
+                var model = ReadVoxelAsset(absolutePath);
+                info["objects"] = 1;
+                info["voxels"] = model.OccupiedVoxelCount;
+                if (model.TryGetBounds(out var lo, out var hi))
+                    info["bounds"] = new { min = CellArray(lo), max = CellArray(hi) };
                 return;
             }
             if (LargeWorldFormat.IsObjectDocument(absolutePath))
@@ -346,25 +357,26 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>把项目内体素资产导出为 .vox，包含 MATL 材质，返回导出结果与输出路径</summary>
     /// <param name="payload">参数：path 为相对 Assets 的路径</param>
     /// <returns>导出状态与 Exports 下的相对路径</returns>
-    private object ExportAssetVox(JsonElement payload) => RunOnUi(() =>
+    private object ExportAssetVox(JsonElement payload, bool schem = false) => RunOnUi(() =>
     {
         var project = _project ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
         var path = (ReadString(payload, "path") ?? throw new ArgumentException(UiText.Get("缺少 path")))
             .Replace('\\', '/').Trim('/');
-        var exportDirectory = Path.Combine(project.AssetsPath, "Exports");
-        ExportVoxAsset(path);
-        var exported = Directory.Exists(exportDirectory)
-            ? Directory.EnumerateFiles(exportDirectory, "*.vox")
-                .Select(file => new FileInfo(file))
-                .OrderByDescending(file => file.LastWriteTimeUtc)
-                .FirstOrDefault()
-            : null;
-        return new
+        var absolute = Path.GetFullPath(path, project.AssetsPath);
+        if (!absolute.StartsWith(Path.TrimEndingDirectorySeparator(project.AssetsPath) + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase) || !File.Exists(absolute))
+            throw new FileNotFoundException(UiText.Format($"体素数据文件不存在：{path}"));
+        if (!schem)
         {
-            exported = exported is not null,
-            path = exported is null ? string.Empty : "Exports/" + exported.Name,
-            status = _statusText,
-        };
+            var files = WriteVoxAsset(path);
+            return new { exported = files.Length > 0, path = files.FirstOrDefault() ?? string.Empty, files, status = _statusText };
+        }
+        var directory = Path.Combine(project.AssetsPath, "Exports");
+        Directory.CreateDirectory(directory);
+        var name = UniqueAssetFileName(directory, Path.GetFileNameWithoutExtension(path), ".schem");
+        var world = ReadVoxelAsset(absolute);
+        MVoxel.Voxels.Minecraft.SchematicWriter.Write(Path.Combine(directory, name), world);
+        return new { exported = true, path = "Exports/" + name, voxels = world.OccupiedVoxelCount };
     });
 
     /// <summary>把当前编辑的资产另存为副本并切换编辑副本</summary>

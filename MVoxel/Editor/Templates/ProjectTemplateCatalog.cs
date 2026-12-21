@@ -379,7 +379,7 @@ public static class ProjectTemplateCatalog
         // _trans 大于 0 的槽在渲染时要走半透明分支，体素标志必须同步，
         // 否则玻璃材质资产虽然写对了，几何仍是实心，透射与折射都不会发生。
         var translucentSlots = document.Materials
-            .Where(material => material.Transmission > 0F)
+            .Where(VoxMaterialExchange.IsGlassMaterial)
             .Select(material => material.Id)
             .ToHashSet();
 
@@ -491,8 +491,8 @@ public static class ProjectTemplateCatalog
                 asset.Ior = Math.Clamp(refraction, 1F, 2.5F);
             }
             // _d 是介质密度，与吸收步长同量纲；旧文件的 _att 优先
-            if (source.Absorption >= 0F) asset.AbsorptionStep = Math.Clamp(source.Absorption, 0F, 8F);
-            else if (source.Density >= 0F) asset.AbsorptionStep = Math.Clamp(source.Density, 0F, 8F);
+            if (isGlass && source.Absorption >= 0F) asset.AbsorptionStep = Math.Clamp(source.Absorption, 0F, 8F);
+            else if (isGlass && source.Density >= 0F) asset.AbsorptionStep = Math.Clamp(source.Density, 0F, 8F);
 
             // 半透明与金属优先看参数化字段，_type 只作为旧文件的兜底
             if (source.Metal >= 0F) asset.Metallic = Math.Clamp(source.Metal, 0F, 1F);

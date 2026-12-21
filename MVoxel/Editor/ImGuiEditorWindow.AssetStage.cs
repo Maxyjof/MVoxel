@@ -134,7 +134,7 @@ internal sealed partial class ImGuiEditorWindow
         var path = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { SetStatus(UiText.Get("体素资产路径无效")); return; }
         var extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension is ".vox" or ".qb" or ".schem") { ImportExternalVoxelForEditing(path); return; }
+        if (extension is ".vox" or ".qb" or ".schem" or ".nbt") { ImportExternalVoxelForEditing(path); return; }
         if (extension is not (".mvmodel" or ".mvworld")) { SetStatus(UiText.Get("不支持的体素资产格式")); return; }
         BeginStageTransition();
         try

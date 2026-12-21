@@ -60,21 +60,34 @@ public static class McWorldImporter
     public static McImportResult ConvertRange(MinecraftSaveInfo info,
         long minChunkX, long minChunkZ, long maxChunkX, long maxChunkZ,
         Action<string>? progress = null, CancellationToken cancellationToken = default)
+        => ConvertRegion(info, minChunkX, minChunkZ, maxChunkX, maxChunkZ, null, true, progress, cancellationToken);
+
+    /// <summary>按 Minecraft 绝对方块坐标闭区间读取，保留世界坐标，便于定位到场景任意原点。</summary>
+    internal static McImportResult ConvertBlocks(MinecraftSaveInfo info, VoxelCoord64 min, VoxelCoord64 max,
+        bool splitTrees, Action<string>? progress, CancellationToken cancellationToken)
+        => ConvertRegion(info, min.X >> 4, min.Z >> 4, max.X >> 4, max.Z >> 4,
+            (min, max), splitTrees, progress, cancellationToken);
+
+    private static McImportResult ConvertRegion(MinecraftSaveInfo info,
+        long minChunkX, long minChunkZ, long maxChunkX, long maxChunkZ,
+        (VoxelCoord64 Min, VoxelCoord64 Max)? bounds, bool splitTrees,
+        Action<string>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
         cancellationToken.ThrowIfCancellationRequested();
         (minChunkX, maxChunkX) = (Math.Min(minChunkX, maxChunkX), Math.Max(minChunkX, maxChunkX));
         (minChunkZ, maxChunkZ) = (Math.Min(minChunkZ, maxChunkZ), Math.Max(minChunkZ, maxChunkZ));
-        var widthX = maxChunkX - minChunkX + 1;
-        var widthZ = maxChunkZ - minChunkZ + 1;
+        if ((minChunkX >> 5) < int.MinValue || (minChunkZ >> 5) < int.MinValue ||
+            (maxChunkX >> 5) > int.MaxValue || (maxChunkZ >> 5) > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(minChunkX), UiText.Get("Minecraft 方块坐标超出范围"));
+        var widthX = (Int128)maxChunkX - minChunkX + 1;
+        var widthZ = (Int128)maxChunkZ - minChunkZ + 1;
         if (widthX * widthZ > MaximumSelectionChunks)
         {
             throw new InvalidDataException(UiText.Format($"选中区块数 {widthX * widthZ} 超出单次导入上限 {MaximumSelectionChunks}"));
         }
 
-        var originX = minChunkX << 4;
-        var originZ = minChunkZ << 4;
-        var yBase = info.MinBlockY;
+        var yBase = bounds.HasValue ? 0 : info.MinBlockY;
         var full = new VoxelWorld();
         using var regions = new RegionCache(info.RootPath, info.Dimension.RegionDirectory);
         var chunkCoords = new List<(long X, long Z)>();
@@ -108,8 +121,9 @@ public static class McWorldImporter
                     var root = regions.ReadChunk(chunkX, chunkZ);
                     if (root is not null)
                     {
+                        // 分组键使用绝对区块坐标。重复叠加选区起点会使奇数起点跨组写入同一世界区块。
                         CollectChunkIntoGroup(result, AnvilChunk.FromNbt(root),
-                            originX + (chunkX << 4), originZ + (chunkZ << 4), yBase);
+                            chunkX << 4, chunkZ << 4, yBase, bounds, splitTrees);
                     }
 
                     var done = Interlocked.Increment(ref processed);
@@ -129,6 +143,7 @@ public static class McWorldImporter
                 }
             });
         timings.Add(new McPhaseTiming("区块解析与合并", phaseWatch.Elapsed.TotalMilliseconds));
+        if (!splitTrees) return new McImportResult(full, [], timings);
 
         phaseWatch.Restart();
         cancellationToken.ThrowIfCancellationRequested();
@@ -242,8 +257,13 @@ public static class McWorldImporter
     /// 方块名到颜色与特性的映射按区块缓存，同一方块名只查一次色表
     /// </summary>
     private static void CollectChunkIntoGroup(GroupResult target, AnvilChunk chunk,
-        long blockOriginX, long blockOriginZ, int yBase)
+        long blockOriginX, long blockOriginZ, int yBase,
+        (VoxelCoord64 Min, VoxelCoord64 Max)? bounds, bool splitTrees)
     {
+        var firstX = bounds is { } box ? (int)Math.Max(0, box.Min.X - blockOriginX) : 0;
+        var lastX = bounds is { } bx ? (int)Math.Min(15, bx.Max.X - blockOriginX) : 15;
+        var firstZ = bounds is { } bz ? (int)Math.Max(0, bz.Min.Z - blockOriginZ) : 0;
+        var lastZ = bounds is { } ez ? (int)Math.Min(15, ez.Max.Z - blockOriginZ) : 15;
         var mappings = new Dictionary<string, BlockMapping>(StringComparer.Ordinal);
         foreach (var section in chunk.Sections)
         {
@@ -255,9 +275,10 @@ public static class McWorldImporter
             for (var y = 0; y < 16; y++)
             {
                 var blockY = section.BaseY + y - yBase;
-                for (var z = 0; z < 16; z++)
+                if (bounds is { } limits && (blockY < limits.Min.Y || blockY > limits.Max.Y)) continue;
+                for (var z = firstZ; z <= lastZ; z++)
                 {
-                    for (var x = 0; x < 16; x++)
+                    for (var x = firstX; x <= lastX; x++)
                     {
                         var name = section.BlockAt(x, y, z);
                         if (IsAirName(name))
@@ -270,7 +291,7 @@ public static class McWorldImporter
                             var flags = VoxelFlags.None;
                             if (MinecraftBlockColors.IsTranslucent(name)) flags |= VoxelFlags.Translucent;
                             if (MinecraftBlockColors.IsEmissive(name)) flags |= VoxelFlags.Emissive;
-                            var isVegetation = IsVegetationName(name);
+                            var isVegetation = splitTrees && IsVegetationName(name);
                             mapping = new BlockMapping(
                                 new VoxelValue(MinecraftBlockColors.ColorOf(name), 0, flags),
                                 isVegetation,
@@ -625,7 +646,7 @@ public static class McWorldImporter
                 }
             }
 
-            return region?.ReadChunk((int)(chunkX - regionX * 32), (int)(chunkZ - regionZ * 32));
+            return region?.ReadChunk((int)(chunkX & 31), (int)(chunkZ & 31));
         }
 
         /// <summary>

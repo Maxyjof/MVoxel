@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using ImGuiNET;
+using MVoxel.Animation;
 using MVoxel.Core;
 using MVoxel.Editor.Templates;
 using MVoxel.Project;
@@ -130,6 +131,8 @@ internal partial class ImGuiEditorWindow
     /// </summary>
     private void RefreshMcImportInfo()
     {
+        foreach (var region in _mcRegions.Values) region.Dispose();
+        _mcRegions.Clear();
         _mcImportInfo = MinecraftSaveScanner.Inspect(_mcImportSavePath, _mcImportSelectedDimensionId);
         _mcChunkColors.Clear();
         _mcColorCursor = 0;
@@ -197,6 +200,7 @@ internal partial class ImGuiEditorWindow
             $"{info.LevelName}    {info.MinecraftVersion}    DataVersion {info.DataVersion}");
         ImGui.SameLine();
         ImGui.SetNextItemWidth(160F);
+        ImGui.BeginDisabled(_mcImportBusy);
         if (ImGui.BeginCombo("##mc维度", DimensionLabel(info.Dimension.Id, _mcImportDimensions)))
         {
             foreach (var dimension in _mcImportDimensions)
@@ -212,6 +216,7 @@ internal partial class ImGuiEditorWindow
 
             ImGui.EndCombo();
         }
+        ImGui.EndDisabled();
 
         ImGui.TextDisabled(
             UiText.Format($"区块范围 {info.MinChunkX}..{info.MaxChunkX} × {info.MinChunkZ}..{info.MaxChunkZ}，") +
@@ -720,7 +725,7 @@ internal partial class ImGuiEditorWindow
     }
 
     /// <summary>
-    /// 选择外部 .vox / .qb / .schem 文件并转换为项目世界文件，随后作为当前工作世界打开
+    /// 选择外部 .vox / .qb / .schem / .nbt 文件并转换为项目世界文件，随后作为当前工作世界打开
     /// </summary>
     private void ImportVoxAsWorld(bool native = false)
     {
@@ -731,7 +736,7 @@ internal partial class ImGuiEditorWindow
 
         var path = NativeDialogs.PickFile(UiText.Get("选择体素模型"), native
             ? UiText.Get("MVoxel 原生体素数据\0*.mvmodel;*.mvworld\0全部文件\0*.*\0\0")
-            : UiText.Get("兼容体素模型\0*.vox;*.qb;*.schem\0MagicaVoxel 模型\0*.vox\0Qubicle 模型\0*.qb\0Minecraft 结构\0*.schem\0全部文件\0*.*\0\0"));
+            : UiText.Get("兼容体素模型\0*.vox;*.qb;*.schem;*.nbt\0MagicaVoxel 模型\0*.vox\0Qubicle 模型\0*.qb\0Minecraft 结构\0*.schem;*.nbt\0全部文件\0*.*\0\0"));
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
@@ -755,7 +760,7 @@ internal partial class ImGuiEditorWindow
             SetStatus(UiText.Get("请等待当前项目操作完成后再导入"));
     }
 
-    private sealed record PreparedVoxImport(VoxelWorld World, MaterialExchangeMetadata? Materials);
+    private sealed record PreparedVoxImport(VoxelWorld World, MaterialExchangeMetadata? Materials, VoxDocument Document);
 
     private static PreparedVoxImport PrepareVoxImport(string path, CancellationToken token,
         Action<BlockingOperationProgress>? report = null)
@@ -772,9 +777,9 @@ internal partial class ImGuiEditorWindow
         foreach (var (_, value) in world.EnumerateOccupied())
             if (value.MaterialSlot != 0) usedSlots.Add(value.MaterialSlot);
         var materials = VoxMaterialExchange.BuildImportMetadata(document,
-            Path.GetFileNameWithoutExtension(path), usedSlots);
+            Path.GetFileNameWithoutExtension(path), document.FrameIndices.Count > 1 ? null : usedSlots);
         token.ThrowIfCancellationRequested();
-        return new PreparedVoxImport(world, materials);
+        return new PreparedVoxImport(world, materials, document);
     }
 
     /// <summary>
@@ -794,9 +799,25 @@ internal partial class ImGuiEditorWindow
         {
             VoxelWorld world;
             MaterialExchangeMetadata? materials = null;
+            VoxDocument? animated = null;
             if (extension == ".vox")
             {
-                (world, materials) = prepared ?? PrepareVoxImport(path, CancellationToken.None);
+                var (first, metadata, document) = prepared ?? PrepareVoxImport(path, CancellationToken.None);
+                world = first;
+                materials = metadata;
+                if (document.FrameIndices.Count > 1)
+                {
+                    long work = 0;
+                    if (document.FrameIndices.Count > 4096 || document.FrameIndices[^1] >= 1_000_000)
+                        throw new InvalidDataException(UiText.Get("VOX 动画超出快照导入范围"));
+                    foreach (var frame in document.FrameIndices)
+                    foreach (var instance in document.InstancesAt(frame))
+                    {
+                        work += document.Models[instance.ModelIndex].Voxels.Count;
+                        if (work > 8_000_000) throw new InvalidDataException(UiText.Get("VOX 动画超出快照导入范围"));
+                    }
+                    animated = document;
+                }
             }
             else
             {
@@ -804,7 +825,7 @@ internal partial class ImGuiEditorWindow
                 {
                     ".mvmodel" or ".mvworld" => LargeWorldFormat.Read(path),
                     ".qb" => QubicleFormat.Read(path),
-                    ".schem" => SchematicFormat.Read(path),
+                    ".schem" or ".nbt" => SchematicFormat.Read(path),
                     _ => throw new InvalidDataException(UiText.Format($"不支持导入的体素格式：{extension}"))
                 };
             }
@@ -849,7 +870,7 @@ internal partial class ImGuiEditorWindow
             }
             // 兼容导入按“新建一个场景”的方式落地：不覆盖当前场景，
             // 生成 Assets/Scenes/<模型名>.mvox 并切换过去
-            var sceneRelative = CreateSceneForImportedAsset(baseName, fileName, world);
+            var sceneRelative = CreateSceneForImportedAsset(baseName, fileName, world, animated);
             SetStatus(sceneRelative is not null
                 ? UiText.Format($"已导入 {Path.GetFileName(path)} 并创建场景 {sceneRelative}：{world.OccupiedVoxelCount:N0} 个体素")
                 : UiText.Format($"已导入 {Path.GetFileName(path)}：{world.OccupiedVoxelCount:N0} 个体素"));
@@ -857,6 +878,7 @@ internal partial class ImGuiEditorWindow
             {
                 asset = "Worlds/" + fileName,
                 scene = sceneRelative,
+                animationKeys = animated?.FrameIndices.Count ?? 0,
                 voxels = world.OccupiedVoxelCount,
                 bounds = world.TryGetBounds(out var minimum, out var maximum)
                     ? new[] { maximum.X - minimum.X + 1, maximum.Y - minimum.Y + 1, maximum.Z - minimum.Z + 1 }
@@ -997,7 +1019,7 @@ internal partial class ImGuiEditorWindow
     /// <param name="worldFile">Worlds 目录下的文件名</param>
     /// <param name="world">导入后的体素世界，用于计算取景</param>
     /// <returns>新场景的相对路径；无法创建时返回 null</returns>
-    private string? CreateSceneForImportedAsset(string baseName, string worldFile, VoxelWorld world)
+    private string? CreateSceneForImportedAsset(string baseName, string worldFile, VoxelWorld world, VoxDocument? animated)
     {
         if (_project is not { } project) return null;
         var voxelCount = world.OccupiedVoxelCount;
@@ -1052,6 +1074,30 @@ internal partial class ImGuiEditorWindow
             WriteCameraTransform(cameraObject, position, center - position, OpenTK.Mathematics.Vector3.UnitY);
         }
 
+        if (animated is not null)
+        {
+            // 所有快照共用首帧基点，否则每帧单独归零会抹掉平移动画。
+            var clip = new AnimationClip
+            {
+                Name = sceneName, RootObjectId = imported.Id.ToString(),
+                LengthFrames = animated.FrameIndices[^1] + 1
+            };
+            var basis = new GridTransform(hasBounds ? minimum : VoxelCoord64.Zero, OrthogonalRotation.Identity);
+            foreach (var frame in animated.FrameIndices)
+            {
+                var sample = frame == 0 ? world : VoxFormat.Compose(animated, frame);
+                var key = WriteVoxelSnapshot(sample, frame, true, basis);
+                key.ObjectId = clip.RootObjectId;
+                clip.Keyframes.Add(key);
+            }
+            var clipPath = NewClipPath(imported);
+            SaveAnimationAsset(clipPath, clip);
+            imported.Components.Add(SceneComponentTypes.CreateAnimation(new AnimationComponentData
+            {
+                ClipAsset = Path.GetRelativePath(project.RootPath, clipPath).Replace('\\', '/'),
+                Loop = animated.Loop
+            }));
+        }
         SceneSerializer.Save(Path.Combine(scenesDirectory, fileName), scene);
 
         _activeSceneRelativePath = "Scenes/" + fileName;
@@ -1072,24 +1118,26 @@ internal partial class ImGuiEditorWindow
     /// 把资产浏览器中的体素世界导出为 MagicaVoxel .vox 交换文件，写入 Assets/Exports
     /// </summary>
     /// <param name="relativePath">相对 Assets 的世界文件路径</param>
-    private void ExportVoxAsset(string relativePath)
+    private void ExportVoxAsset(string relativePath) => WriteVoxAsset(relativePath);
+
+    private string[] WriteVoxAsset(string relativePath)
     {
         if (_project is not { } project)
         {
             SetStatus(UiText.Get("请先打开项目再导出 .vox"));
-            return;
+            return [];
         }
         if (relativePath.Length == 0)
         {
             SetStatus(UiText.Get("未选择可导出的体素数据"));
-            return;
+            return [];
         }
 
         var absolute = Path.GetFullPath(Path.Combine(project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!File.Exists(absolute))
         {
             SetStatus(UiText.Format($"体素数据文件不存在：{relativePath}"));
-            return;
+            return [];
         }
 
         try
@@ -1101,20 +1149,19 @@ internal partial class ImGuiEditorWindow
                 Path.GetFileNameWithoutExtension(absolute), ".vox"));
             // 带材质导出：读回资产内的材质元数据反向映射成 MATL，
             // 否则金属/镜面材质在导出后会被当成普通漫反射
-            var materials = VoxMaterialExchange.BuildExportMaterials(LargeWorldFormat.ReadMaterials(absolute));
-            if (materials.Count > 0)
-            {
-                VoxFormat.WriteScene(target, [new VoxFormat.VoxScenePart(UiText.Get("模型"), world, VoxelCoord64.Zero)], materials);
-            }
-            else
-            {
-                VoxFormat.Write(target, world);
-            }
-            SetStatus(UiText.Format($"已导出 .vox：Exports/{Path.GetFileName(target)}（{world.OccupiedVoxelCount:N0} 体素）"));
+            var materials = Path.GetExtension(absolute).ToLowerInvariant() is ".mvmodel" or ".mvworld"
+                ? VoxMaterialExchange.BuildExportMaterials(LargeWorldFormat.ReadMaterials(absolute)) : [];
+            var files = VoxFormat.WriteSceneFiles(target, [new VoxFormat.VoxScenePart(
+                Path.GetFileNameWithoutExtension(absolute), world, VoxelCoord64.Zero)], materials);
+            SetStatus(files.Count > 1
+                ? UiText.Format($"已导出 {files.Count} 个 VOX 分区：{exportDirectory}")
+                : UiText.Format($"已导出 .vox：Exports/{Path.GetFileName(files[0])}（{world.OccupiedVoxelCount:N0} 体素）"));
+            return files.Select(file => "Exports/" + Path.GetFileName(file)).ToArray();
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or OverflowException)
         {
             SetStatus(UiText.Format($"导出 .vox 失败：{exception.Message}"));
+            return [];
         }
     }
 
@@ -1173,7 +1220,7 @@ internal partial class ImGuiEditorWindow
         {
             ".vox" => VoxFormat.Read(path),
             ".qb" => QubicleFormat.Read(path),
-            ".schem" => SchematicFormat.Read(path),
+            ".schem" or ".nbt" => SchematicFormat.Read(path),
             ".mvmodel" or ".mvworld" => ReadNativeVoxelDocument(path).World,
             _ => throw new InvalidDataException(UiText.Format($"不支持读取的体素文件：{Path.GetExtension(path)}")),
         };

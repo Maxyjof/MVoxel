@@ -1575,7 +1575,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (ImGui.BeginMenu(UiText.Get("导入"), _project is not null))
             {
                 if (ImGui.MenuItem(UiText.Get("MVoxel 原生体素数据"))) ImportVoxAsWorld(native: true);
-                if (ImGui.MenuItem(UiText.Get("兼容体素格式（.vox / .qb / .schem）"))) ImportVoxAsWorld();
+                if (ImGui.MenuItem(UiText.Get("兼容体素格式（.vox / .qb / .schem / .nbt）"))) ImportVoxAsWorld();
                 if (ImGui.MenuItem(UiText.Get("网格模型（obj / stl / glb / gltf）"))) ShowMeshImportDialog();
                 if (ImGui.MenuItem(UiText.Get("Minecraft 存档"))) ShowMinecraftImportDialog();
                 ImGui.EndMenu();
@@ -1590,6 +1590,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                     if (ImGui.MenuItem(UiText.Get("整个场景体素 → MagicaVoxel (.vox)"))) ExportWorkingVoxels(false, false);
                     if (ImGui.MenuItem(UiText.Get("选中模型 → Blender 网格 (.obj)"))) ExportWorkingVoxels(true, false, obj: true);
                     if (ImGui.MenuItem(UiText.Get("整个场景体素 → Blender 网格 (.obj)"))) ExportWorkingVoxels(false, false, obj: true);
+                    if (ImGui.MenuItem(UiText.Get("选中模型 → Minecraft (.schem)"))) ExportWorkingVoxels(true, false, schem: true);
+                    if (ImGui.MenuItem(UiText.Get("整个场景体素 → Minecraft (.schem)"))) ExportWorkingVoxels(false, false, schem: true);
                     if (ImGui.MenuItem(UiText.Get("选中模型 → Qubicle (.qb)"))) ExportWorkingVoxels(true, true);
                     if (ImGui.MenuItem(UiText.Get("整个场景体素 → Qubicle (.qb)"))) ExportWorkingVoxels(false, true);
                     ImGui.EndMenu();

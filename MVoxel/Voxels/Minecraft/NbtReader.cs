@@ -654,6 +654,9 @@ internal ref struct NbtDecoder
 {
     private readonly ReadOnlySpan<byte> _data;
     private int _offset;
+    // 列表里的空 compound 只占一个字节，展开为对象树后会放大很多倍。
+    private const int MaximumDepth = 128;
+    private int _remainingNodes;
 
     /// <summary>
     /// 绑定待解码字节
@@ -663,6 +666,7 @@ internal ref struct NbtDecoder
     {
         _data = data;
         _offset = 0;
+        _remainingNodes = 2_000_000;
     }
 
     /// <summary>
@@ -678,12 +682,12 @@ internal ref struct NbtDecoder
         }
 
         ReadString();
-        return ReadCompound();
+        return ReadCompound(0);
     }
 
     private void Ensure(int count)
     {
-        if (_offset + count > _data.Length)
+        if ((uint)count > (uint)(_data.Length - _offset))
         {
             throw new InvalidDataException(UiText.Get("NBT 数据在预期位置被截断"));
         }
@@ -799,8 +803,10 @@ internal ref struct NbtDecoder
         return result;
     }
 
-    private NbtNode ReadPayload(NbtTagType type)
+    private NbtNode ReadPayload(NbtTagType type, int depth)
     {
+        if (depth > MaximumDepth || --_remainingNodes < 0)
+            throw new InvalidDataException("NBT nesting or node count exceeds supported limits.");
         switch (type)
         {
             case NbtTagType.Byte:
@@ -820,9 +826,9 @@ internal ref struct NbtDecoder
             case NbtTagType.String:
                 return new NbtString(ReadString());
             case NbtTagType.List:
-                return ReadList();
+                return ReadList(depth);
             case NbtTagType.Compound:
-                return ReadCompound();
+                return ReadCompound(depth);
             case NbtTagType.IntArray:
                 return new NbtIntArray(ReadInt32Array(ReadInt32()));
             case NbtTagType.LongArray:
@@ -832,7 +838,7 @@ internal ref struct NbtDecoder
         }
     }
 
-    private NbtCompound ReadCompound()
+    private NbtCompound ReadCompound(int depth)
     {
         var entries = new Dictionary<string, NbtNode>(StringComparer.Ordinal);
         while (true)
@@ -849,13 +855,13 @@ internal ref struct NbtDecoder
             }
 
             var name = ReadString();
-            entries[name] = ReadPayload(type);
+            entries[name] = ReadPayload(type, depth + 1);
         }
 
         return new NbtCompound(entries);
     }
 
-    private NbtList ReadList()
+    private NbtList ReadList(int depth)
     {
         var elementType = (NbtTagType)ReadByte();
         if (elementType != NbtTagType.End && !Enum.IsDefined(elementType))
@@ -869,10 +875,13 @@ internal ref struct NbtDecoder
             throw new InvalidDataException(UiText.Get("NBT 列表元素个数为负"));
         }
 
-        var items = new List<NbtNode>(count);
+        if (count > _remainingNodes || count > _data.Length - _offset || (count > 0 && elementType == NbtTagType.End))
+            throw new InvalidDataException("Invalid or oversized NBT list.");
+
+        var items = new List<NbtNode>(Math.Min(4096, count));
         for (var index = 0; index < count; index++)
         {
-            items.Add(ReadPayload(elementType));
+            items.Add(ReadPayload(elementType, depth + 1));
         }
 
         return new NbtList(elementType, items);

@@ -84,11 +84,14 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_project is null || !_objectVoxels.TryGetWorld(target.Id, out var world))
             throw new InvalidOperationException(UiText.Get("当前对象的体素数据尚未加载"));
+        return WriteVoxelSnapshot(world, frame, target.Transform.Mode == TransformMode.Grid, target.Transform.Grid);
+    }
+
+    private AnimationKeyframe WriteVoxelSnapshot(VoxelWorld world, int frame, bool local, GridTransform grid)
+    {
         var relative = $"Assets/Animations/Snapshots/{Guid.NewGuid():N}.voxel.json";
-        var local = target.Transform.Mode == TransformMode.Grid;
-        var grid = target.Transform.Grid;
         var inverse = local ? grid.Rotation.Inverse() : OrthogonalRotation.Identity;
-        AtomicFile.WriteStream(Path.Combine(_project.RootPath, relative), stream =>
+        AtomicFile.WriteStream(Path.Combine(_project!.RootPath, relative), stream =>
         {
             using var writer = new Utf8JsonWriter(stream);
             writer.WriteStartArray();
