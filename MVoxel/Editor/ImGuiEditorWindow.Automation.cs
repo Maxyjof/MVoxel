@@ -1497,7 +1497,7 @@ internal sealed partial class ImGuiEditorWindow
         RequireTimelineArguments(arguments, "path");
         var path = ResolveTimelinePath(ReadString(arguments, "path")!);
         if (!File.Exists(path)) throw new FileNotFoundException(UiText.Get("未找到时间轴资产"), path);
-        var timeline = JsonSerializer.Deserialize<TimelineAsset>(File.ReadAllText(path)) ?? new TimelineAsset();
+        var timeline = JsonSerializer.Deserialize<TimelineAsset>(File.ReadAllText(path), TimelineAutomationJson) ?? new TimelineAsset();
         timeline.Normalize();
         return new { path = Path.GetRelativePath(RequireProject().AssetsPath, path).Replace('\\', '/'), timeline };
     });

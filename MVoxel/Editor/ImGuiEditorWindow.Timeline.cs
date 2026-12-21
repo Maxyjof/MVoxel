@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using ImGuiNET;
 using MVoxel.Animation;
@@ -21,7 +22,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>取消时保留时间轴窗口，不执行后续动作</summary>
     private bool _timelineConfirmationKeepWindow;
     private Action? _afterTimelineConfirmation;
-    private bool TimelineIsDirty => JsonSerializer.Serialize(_timelineAsset) != _timelineSavedState;
+    private bool TimelineIsDirty => TimelineState != _timelineSavedState;
 
     /// <summary>时间轴绝对时间约定：第0帧为0秒，采样时刻等于帧号除以时间轴帧率</summary>
     private static float TimelineSampleTime(TimelineAsset timeline, int frame) =>
@@ -31,20 +32,21 @@ internal sealed partial class ImGuiEditorWindow
 
     /// <summary>当前预览或截图使用的统一采样时刻，水面、雾噪声与天气共用</summary>
     private float CurrentSamplingTime =>
-        _capturePath is not null ? _captureWeatherTime : TimelineWeatherTime;
+        _capturePath is not null ? _captureWeatherTime : _animationPreviewTime ?? TimelineWeatherTime;
 
     /// <summary>当前预览或截图使用的水面采样时刻，截图按指定时间轴帧对齐</summary>
     private float CurrentWaterSamplingTime =>
-        _capturePath is not null ? _captureWaterTime : TimelineWeatherTime;
+        _capturePath is not null ? _captureWaterTime : _animationPreviewTime ?? TimelineWeatherTime;
 
     private void ResetTimelineWeather()
     {
         _timelineAssetPath = string.Empty;
         _timelineAsset = new TimelineAsset();
+        ResetTimelineEditing();
         _timelineFrame = 0;
         _timelineWeatherFrame = 0;
         _timelineWeatherPlaying = false;
-        _timelineSavedState = JsonSerializer.Serialize(_timelineAsset);
+        _timelineSavedState = _timelineState = JsonSerializer.Serialize(_timelineAsset);
         _timelineCloseConfirmation = false;
         _afterTimelineConfirmation = null;
     }
@@ -86,8 +88,10 @@ internal sealed partial class ImGuiEditorWindow
     private void ConfirmTimelineDiscard()
     {
         var continuation = _afterTimelineConfirmation;
+        var open = _timelineCloseConfirmation;
         ResetTimelineWeather();
         _afterTimelineConfirmation = continuation;
+        _timelineCloseConfirmation = open;
         _timelineConfirmationResolved = true;
         _timelineConfirmationKeepWindow = false;
     }
@@ -102,6 +106,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private void RequestTimelineSwitch(string relativePath, bool forceReload = false)
     {
+        _showTimelineWindow = true;
         if (!forceReload && string.Equals(relativePath, _timelineAssetPath, StringComparison.OrdinalIgnoreCase)) return;
         void Switch()
         {
@@ -113,26 +118,12 @@ internal sealed partial class ImGuiEditorWindow
         else Switch();
     }
 
-    private void AdvanceTimelineWeather(double elapsed)
-    {
-        if (!_showTimelineWindow) _timelineWeatherPlaying = false;
-        if (!_timelineWeatherPlaying || _project is null) return;
-        _timelineWeatherFrame += Math.Max(0, elapsed) * Math.Max(1, _timelineAsset.FrameRate);
-        if (_timelineWeatherFrame >= _timelineAsset.LengthFrames)
-        {
-            _timelineWeatherFrame = _timelineAsset.LengthFrames;
-            _timelineWeatherPlaying = false;
-        }
-        _timelineFrame = (int)_timelineWeatherFrame;
-    }
-
     /// <summary>关闭时间轴：有未保存修改时先弹确认，避免直接丢掉改动</summary>
     private void CloseTimelineWindow()
     {
         if (TimelineIsDirty)
         {
-            _timelineCloseConfirmation = true;
-            _showTimelineWindow = true;
+            ConfirmTimelineChangesBefore(() => { });
             return;
         }
 
@@ -143,6 +134,7 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawTimelineWindow()
     {
         if (!_showTimelineWindow) return;
+        ImGui.SetNextWindowSize(Vector2.Min(new Vector2(49, 30) * ImGui.GetFontSize(), ImGui.GetIO().DisplaySize * .9F), ImGuiCond.FirstUseEver);
         if (_timelineCloseConfirmation)
         {
             //确认框在时间轴窗口内，关窗或退出时把它显式抬到前面，避免提示被其他面板挡住
@@ -161,140 +153,12 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
-        var paths = Directory.Exists(_project.AssetsPath)
-            ? Directory.GetFiles(_project.AssetsPath, "*.mvtimeline.json", SearchOption.AllDirectories)
-                .Select(path => Path.GetRelativePath(_project.AssetsPath, path).Replace('\\', '/')).OrderBy(path => path).ToArray()
-            : Array.Empty<string>();
-        ImGui.SetNextItemWidth(-1F);
-        var label = string.IsNullOrWhiteSpace(_timelineAssetPath) ? UiText.Get("临时时间轴") : _timelineAssetPath;
-        if (TimelineIsDirty) label += " *";
-        if (ImGui.BeginCombo("##TimelineAsset", label))
-        {
-            if (ImGui.Selectable(UiText.Get("临时时间轴"), string.IsNullOrWhiteSpace(_timelineAssetPath))) RequestTimelineSwitch(string.Empty);
-            foreach (var path in paths)
-            {
-                if (!ImGui.Selectable(path, path == _timelineAssetPath)) continue;
-                RequestTimelineSwitch(path);
-            }
-            ImGui.EndCombo();
-        }
-        ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("刷新")))
-        {
-            if (!string.IsNullOrWhiteSpace(_timelineAssetPath)) RequestTimelineSwitch(_timelineAssetPath, forceReload: true);
-        }
-        var frameRate = _timelineAsset.FrameRate;
-        if (ImGui.DragInt(UiText.Get("帧率"), ref frameRate, 1F, 1, 240))
-        {
-            frameRate = Math.Clamp(frameRate, 1, 240);
-            var seconds = _timelineAsset.LengthFrames / (double)Math.Max(1, _timelineAsset.FrameRate);
-            var currentSeconds = _timelineFrame / (double)Math.Max(1, _timelineAsset.FrameRate);
-            _timelineAsset.FrameRate = frameRate;
-            _timelineAsset.LengthFrames = (int)Math.Clamp(Math.Round(seconds * frameRate), 1, 10_000_000);
-            _timelineFrame = (int)Math.Clamp(Math.Round(currentSeconds * frameRate), 0, _timelineAsset.LengthFrames);
-            _timelineWeatherFrame = _timelineFrame;
-        }
-        var duration = _timelineAsset.LengthFrames / (float)Math.Max(1, _timelineAsset.FrameRate);
-        if (ImGui.DragFloat(UiText.Get("总时长（秒）"), ref duration, .1F, 1F / _timelineAsset.FrameRate, 10_000_000F / _timelineAsset.FrameRate, "%.2f"))
-        {
-            _timelineAsset.LengthFrames = (int)Math.Clamp(Math.Round((double)duration * _timelineAsset.FrameRate), 1, 10_000_000);
-            _timelineFrame = Math.Min(_timelineFrame, _timelineAsset.LengthFrames);
-            _timelineWeatherFrame = _timelineFrame;
-        }
-        var length = _timelineAsset.LengthFrames;
-        if (ImGui.DragInt(UiText.Get("总帧数"), ref length, 1F, 1, 10_000_000))
-        {
-            _timelineAsset.LengthFrames = length;
-            _timelineFrame = Math.Min(_timelineFrame, length);
-            _timelineWeatherFrame = _timelineFrame;
-        }
-        if (ImGui.Button(_timelineWeatherPlaying ? UiText.Get("暂停") : UiText.Get("播放")))
-        {
-            if (!_timelineWeatherPlaying && _timelineFrame >= _timelineAsset.LengthFrames) _timelineFrame = 0;
-            _timelineWeatherFrame = _timelineFrame;
-            _timelineWeatherPlaying = !_timelineWeatherPlaying;
-        }
-        if (ImGui.SliderInt(UiText.Get("播放头"), ref _timelineFrame, 0, Math.Max(1, _timelineAsset.LengthFrames)))
-            _timelineWeatherFrame = _timelineFrame;
-        ImGui.SameLine();
-        ImGui.TextDisabled($"{_timelineFrame / (float)Math.Max(1, _timelineAsset.FrameRate):0.00}s");
-        if (ImGui.Button(UiText.Get("保存时间轴"))) SaveTimelineAsset();
-        ImGui.SameLine();
-        if (ImGui.Button(UiText.Get("另存为"))) SaveTimelineAsset(saveAs: true);
-        ImGui.SameLine();
-        ImGui.BeginDisabled(string.IsNullOrWhiteSpace(_timelineAssetPath));
-        if (ImGui.Button(UiText.Get("重载"))) RequestTimelineSwitch(_timelineAssetPath, forceReload: true);
-        ImGui.EndDisabled();
-
-        ImGui.SeparatorText(UiText.Get("对象启用轨道"));
-        foreach (var (range, index) in _timelineAsset.ActivationRanges.Select((value, index) => (value, index)).ToArray())
-        {
-            ImGui.PushID(index);
-            var objectId = range.ObjectId;
-            DrawTimelineObjectSelector(ref objectId);
-            range.ObjectId = objectId;
-            ImGui.SameLine();
-            if (ImGui.SmallButton(UiText.Get("删除##activation"))) { _timelineAsset.ActivationRanges.Remove(range); ImGui.PopID(); continue; }
-            var start = range.StartFrame;
-            if (ImGui.DragInt(UiText.Get("起始"), ref start, 1F, 0, _timelineAsset.LengthFrames)) range.StartFrame = start;
-            ImGui.SameLine();
-            var end = range.EndFrame;
-            if (ImGui.DragInt(UiText.Get("结束"), ref end, 1F, 0, _timelineAsset.LengthFrames)) range.EndFrame = end;
-            ImGui.SameLine();
-            var enabled = range.Enabled;
-            if (ImGui.Checkbox(UiText.Get("启用"), ref enabled)) range.Enabled = enabled;
-            ImGui.PopID();
-        }
-        if (ImGui.Button(UiText.Get("添加对象启用轨道"))) _timelineAsset.ActivationRanges.Add(new TimelineActivationRange());
-
-        ImGui.SeparatorText(UiText.Get("动画片段轨道"));
-        foreach (var (clip, index) in _timelineAsset.Clips.Select((value, index) => (value, index)).ToArray())
-        {
-            ImGui.PushID(index);
-            var objectId = clip.ObjectId;
-            DrawTimelineObjectSelector(ref objectId);
-            clip.ObjectId = objectId;
-            ImGui.SameLine();
-            if (ImGui.SmallButton(UiText.Get("删除##clip"))) { _timelineAsset.Clips.Remove(clip); ImGui.PopID(); continue; }
-            var clipLabel = string.IsNullOrWhiteSpace(clip.ClipAsset) ? UiText.Get("选择动画片段") : clip.ClipAsset;
-            if (ImGui.BeginCombo(UiText.Get("片段"), clipLabel))
-            {
-                foreach (var path in Directory.EnumerateFiles(_project.AssetsPath, "*.mvanim.json", SearchOption.AllDirectories))
-                {
-                    var relative = Path.GetRelativePath(_project.RootPath, path).Replace('\\', '/');
-                    if (ImGui.Selectable(relative, relative == clip.ClipAsset)) clip.ClipAsset = relative;
-                }
-                ImGui.EndCombo();
-            }
-            var clipStart = clip.StartFrame;
-            if (ImGui.DragInt(UiText.Get("起始帧"), ref clipStart, 1F, 0, _timelineAsset.LengthFrames)) clip.StartFrame = clipStart;
-            ImGui.SameLine();
-            var clipEnd = clip.EndFrame;
-            if (ImGui.DragInt(UiText.Get("结束帧"), ref clipEnd, 1F, 0, _timelineAsset.LengthFrames)) clip.EndFrame = clipEnd;
-            var clipSpeed = clip.Speed;
-            if (ImGui.DragFloat(UiText.Get("速度"), ref clipSpeed, .05F, -8F, 8F, "%.2fx")) clip.Speed = clipSpeed;
-            var loop = clip.Loop;
-            if (ImGui.Checkbox(UiText.Get("循环"), ref loop)) clip.Loop = loop;
-            ImGui.PopID();
-        }
-        if (ImGui.Button(UiText.Get("添加动画片段轨道"))) _timelineAsset.Clips.Add(new TimelineClipPlacement());
-
-        ImGui.SeparatorText(UiText.Get("条件事件轨道"));
-        foreach (var (marker, index) in _timelineAsset.Events.Select((value, index) => (value, index)).ToArray())
-        {
-            ImGui.PushID(index);
-            if (ImGui.SmallButton(UiText.Get("删除##event"))) { _timelineAsset.Events.Remove(marker); ImGui.PopID(); continue; }
-            var markerFrame = marker.Frame;
-            if (ImGui.DragInt(UiText.Get("事件帧"), ref markerFrame, 1F, 0, _timelineAsset.LengthFrames)) marker.Frame = markerFrame;
-            var condition = marker.Condition;
-            if (ImGui.InputText(UiText.Get("条件"), ref condition, 256, ImGuiInputTextFlags.AutoSelectAll)) marker.Condition = condition;
-            var action = marker.Action;
-            if (ImGui.InputText(UiText.Get("动作"), ref action, 256, ImGuiInputTextFlags.AutoSelectAll)) marker.Action = action;
-            var targetObject = marker.TargetObjectId;
-            if (ImGui.InputText(UiText.Get("目标对象"), ref targetObject, 128, ImGuiInputTextFlags.AutoSelectAll)) marker.TargetObjectId = targetObject;
-            ImGui.PopID();
-        }
-        if (ImGui.Button(UiText.Get("添加条件事件"))) _timelineAsset.Events.Add(new TimelineEventMarker { Frame = _timelineFrame });
+        if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows))
+            _timelineFocusedFrame = ImGui.GetFrameCount();
+        DrawTimelineToolbar();
+        DrawTimelineTracks();
+        DrawTimelineInspector();
+        if (!ImGui.IsAnyItemActive()) _timelineCoalescing = false;
         if (_timelineCloseConfirmation)
         {
             ImGui.OpenPopup(UiText.Get("保存时间轴修改？##TimelineClose"));
@@ -327,34 +191,25 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.End();
     }
 
-    private void DrawTimelineObjectSelector(ref string objectId)
-    {
-        var selectedId = objectId;
-        var selected = _sceneDocument?.Objects.FirstOrDefault(item => item.Id.ToString() == selectedId);
-        if (!ImGui.BeginCombo(UiText.Get("对象"), selected?.Name ?? UiText.Get("选择对象"))) return;
-        if (_sceneDocument is not null)
-            foreach (var item in _sceneDocument.Objects)
-                if (ImGui.Selectable($"{item.Name}##{item.Id}", item.Id.ToString() == objectId)) objectId = item.Id.ToString();
-        ImGui.EndCombo();
-    }
-
     private void LoadTimelineAsset(string relativePath)
     {
         if (_project is null) return;
-        var fullPath = Path.Combine(_project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
         try
         {
-            var loaded = JsonSerializer.Deserialize<TimelineAsset>(File.ReadAllText(fullPath))
+            var fullPath = ResolveTimelinePath(relativePath);
+            var loaded = JsonSerializer.Deserialize<TimelineAsset>(File.ReadAllText(fullPath), TimelineAutomationJson)
                 ?? throw new InvalidDataException(UiText.Get("时间轴内容为空"));
             loaded.Normalize();
             _timelineAsset = loaded;
-            _timelineAssetPath = relativePath;
+            ResetTimelineEditing();
+            StopAnimationPreview();
+            _timelineAssetPath = Path.GetRelativePath(_project.AssetsPath, fullPath).Replace('\\', '/');
             _timelineFrame = Math.Clamp(_timelineFrame, 0, _timelineAsset.LengthFrames);
             _timelineWeatherFrame = _timelineFrame;
             _timelineWeatherPlaying = false;
-            _timelineSavedState = JsonSerializer.Serialize(_timelineAsset);
+            _timelineSavedState = _timelineState = JsonSerializer.Serialize(_timelineAsset);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
         {
             SetStatus(UiText.Format($"加载时间轴失败：{exception.Message}"));
         }
@@ -373,7 +228,7 @@ internal sealed partial class ImGuiEditorWindow
                 if (!string.IsNullOrWhiteSpace(explicitPath))
                 {
                     //自动化给出明确目标，存在冲突时要求显式覆盖
-                    fullPath = Path.GetFullPath(explicitPath);
+                    fullPath = Path.GetFullPath(explicitPath, _project.AssetsPath);
                     if (!fullPath.EndsWith(".mvtimeline.json", StringComparison.OrdinalIgnoreCase)) fullPath += ".mvtimeline.json";
                     var currentFullPath = string.IsNullOrWhiteSpace(_timelineAssetPath)
                         ? null
@@ -410,7 +265,7 @@ internal sealed partial class ImGuiEditorWindow
                     return false;
                 }
             }
-            else fullPath = Path.Combine(_project.AssetsPath, _timelineAssetPath.Replace('/', Path.DirectorySeparatorChar));
+            else fullPath = ResolveTimelinePath(_timelineAssetPath);
             var savedTimeline = JsonSerializer.Deserialize<TimelineAsset>(JsonSerializer.Serialize(_timelineAsset))
                 ?? throw new InvalidDataException(UiText.Get("无法复制时间轴"));
             savedTimeline.Normalize();
@@ -424,8 +279,9 @@ internal sealed partial class ImGuiEditorWindow
             AtomicFile.WriteText(fullPath, JsonSerializer.Serialize(savedTimeline, new JsonSerializerOptions { WriteIndented = true }));
             AssetMetaStore.EnsureMeta(fullPath);
             _timelineAsset = savedTimeline;
+            _timelineCoalescing = false;
             _timelineAssetPath = Path.GetRelativePath(_project.AssetsPath, fullPath).Replace('\\', '/');
-            _timelineSavedState = JsonSerializer.Serialize(_timelineAsset);
+            _timelineSavedState = _timelineState = JsonSerializer.Serialize(_timelineAsset);
             SetStatus(UiText.Format($"已保存时间轴：{_timelineAssetPath}"));
             return true;
         }

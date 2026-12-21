@@ -59,6 +59,8 @@ internal sealed class ProjectAssetBrowser
     private bool _openMoveDialog;
 
     internal string SelectedAssetPath => _selectedAsset;
+    internal Action<string>? OpenAnimationAsset { get; set; }
+    internal string DraggingAnimationAssetPath { get; private set; } = string.Empty;
     internal string DraggingVoxelAssetPath { get; private set; } = string.Empty;
 
     /// <summary>当前正在独立编辑空间中打开的资产相对路径，用于在平铺里标出“编辑中”</summary>
@@ -288,6 +290,9 @@ internal sealed class ProjectAssetBrowser
                 // 其余类型没有独立编辑空间：有系统关联的直接打开，材质与场景给出明确去处
                 switch (entry.Kind)
                 {
+                    case ProjectAssetKind.AnimationClip:
+                        OpenAnimationAsset?.Invoke(entry.RelativePath);
+                        break;
                     case ProjectAssetKind.Material:
                         reportStatus(UiText.Get("材质资产：在右侧检查器中修改参数后保存"));
                         break;
@@ -298,6 +303,18 @@ internal sealed class ProjectAssetBrowser
                         OpenWithShell(project, entry.RelativePath, reportStatus);
                         break;
                 }
+            }
+
+            if (!entry.IsFolder && entry.Kind == ProjectAssetKind.AnimationClip && ImGui.BeginDragDropSource())
+            {
+                DraggingAnimationAssetPath = entry.RelativePath;
+                unsafe
+                {
+                    var marker = 1;
+                    ImGui.SetDragDropPayload("MVoxelAnimationClip", (nint)(&marker), sizeof(int));
+                }
+                ImGui.TextUnformatted(entry.DisplayName);
+                ImGui.EndDragDropSource();
             }
 
             if (!entry.IsFolder && entry.Kind == ProjectAssetKind.VoxelModel &&
@@ -328,6 +345,7 @@ internal sealed class ProjectAssetBrowser
                     else if (entry.Kind == ProjectAssetKind.Prefab) openPrefabRequest?.Invoke(entry.RelativePath);
                     else if (entry.Kind == ProjectAssetKind.Generator) openGeneratorRequest?.Invoke(entry.RelativePath);
                     else if (entry.Kind == ProjectAssetKind.Timeline) openTimelineRequest?.Invoke(entry.RelativePath);
+                    else if (entry.Kind == ProjectAssetKind.AnimationClip) OpenAnimationAsset?.Invoke(entry.RelativePath);
                     else OpenWithShell(project, entry.RelativePath, reportStatus);
                 }
 

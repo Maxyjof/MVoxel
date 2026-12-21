@@ -17,52 +17,53 @@ internal sealed partial class ImGuiEditorWindow
     private Dictionary<StableId, VoxelWorld>? _timelinePreviewWorlds;
     private VideoExportBatch? _samplingVideoBatch;
     private string _timelinePreviewError = string.Empty;
+    private StableId? _animationPreviewRootId;
+    private string _animationPreviewAsset = string.Empty;
+    private double _animationPreviewFrame;
+    private float? _animationPreviewTime;
+
+    private bool HasAnimationPreview => _animationPreviewRootId.HasValue || _timelineScenePreview &&
+        (_timelineAsset.ActivationRanges.Count > 0 || _timelineAsset.Clips.Count > 0 || _timelineAsset.Events.Count > 0);
+
+    private void SetAnimationPreview(StableId? rootId, string asset, double frame)
+    {
+        _animationPreviewRootId = rootId;
+        _animationPreviewAsset = asset;
+        _animationPreviewFrame = double.IsFinite(frame) ? frame : 0;
+        if (rootId is null) _animationPreviewTime = null;
+    }
 
     // 预览只在渲染调用期间替换场景引用，编辑、保存与撤销始终使用原场景。
-    private bool RenderWithTimelinePreview(Func<bool> render)
+    private bool RenderWithTimelinePreview(Func<bool> render, bool strict = false)
     {
-        //截图可临时指定时间轴与帧，优先级高于时间轴窗口里的当前值
         var timeline = _captureTimelineAsset ?? _timelineAsset;
         var frame = _captureTimelineFrame ?? _timelineFrame;
-        if (_sceneDocument is null || _project is null ||
-            (timeline.ActivationRanges.Count == 0 && timeline.Clips.Count == 0 && timeline.Events.Count == 0))
+        var previewClip = _captureTimelineAsset is null && _captureTimelineFrame is null && _animationPreviewRootId.HasValue;
+        if (_sceneDocument is null || _project is null || (!previewClip &&
+            ((_captureTimelineAsset is null && _captureTimelineFrame is null && !_timelineScenePreview) ||
+             (timeline.ActivationRanges.Count == 0 && timeline.Clips.Count == 0 && timeline.Events.Count == 0))))
+        {
+            _timelinePreviewSource = _timelinePreviewScene = null;
+            _timelinePreviewWorlds = null;
             return render();
+        }
         var originalScene = _sceneDocument;
         var originalWorlds = _objectVoxels.CaptureReferences();
+        var preparing = true;
         try
         {
-            // 与编辑历史使用同一场景修订号：未编辑时不必为两个视口每帧序列化整个场景。
-            var signature = new StringBuilder().Append(_historySceneRevision).Append('|').Append(JsonSerializer.Serialize(timeline)).Append('|').Append(frame);
-            foreach (var (id, world) in originalWorlds.OrderBy(item => item.Key.ToString()))
-                signature.Append('|').Append(id).Append(':').Append(RuntimeHelpers.GetHashCode(world)).Append(':').Append(world.ContentVersion);
-            foreach (var clip in timeline.Clips)
-            {
-                if (string.IsNullOrWhiteSpace(clip.ClipAsset)) continue;
-                var path = Path.Combine(_project.RootPath, clip.ClipAsset.Replace('/', Path.DirectorySeparatorChar));
-                signature.Append('|').Append(path).Append(':').Append(File.GetLastWriteTimeUtc(path).Ticks);
-            }
-            var key = signature.ToString();
-            if (!ReferenceEquals(originalScene, _timelinePreviewSource) || key != _timelinePreviewSignature || _timelinePreviewScene is null || _timelinePreviewWorlds is null)
-            {
-                var scene = SceneSerializer.LoadFromJson(SceneSerializer.ToJson(originalScene));
-                _sceneDocument = scene;
-                _objectVoxels.RestoreReferences(originalWorlds);
-                ApplyTimelineFrame(timeline, frame);
-                _timelinePreviewScene = scene;
-                _timelinePreviewWorlds = _objectVoxels.CaptureReferences();
-                _timelinePreviewSource = originalScene;
-                _timelinePreviewSignature = key;
-            }
-            _sceneDocument = _timelinePreviewScene;
-            _objectVoxels.RestoreReferences(_timelinePreviewWorlds);
+            PrepareAnimationPreview(originalScene, originalWorlds, previewClip, timeline, frame);
+            preparing = false;
             _timelinePreviewError = string.Empty;
             return render();
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException)
+        catch (Exception exception) when (!strict && preparing &&
+            (AnimationEditError(exception) || exception is FormatException or KeyNotFoundException or OverflowException))
         {
+            _animationPreviewTime = null;
             _sceneDocument = originalScene;
             _objectVoxels.RestoreReferences(originalWorlds);
-            var message = UiText.Format($"时间轴预览失败，已显示编辑场景：{exception.Message}");
+            var message = UiText.Format($"动画预览失败，已显示编辑场景：{exception.Message}");
             if (_timelinePreviewError != message)
             {
                 _timelinePreviewError = message;
@@ -78,6 +79,97 @@ internal sealed partial class ImGuiEditorWindow
         }
     }
 
+    private void PrepareAnimationPreview(SceneDocument originalScene, Dictionary<StableId, VoxelWorld> originalWorlds,
+        bool previewClip, TimelineAsset timeline, int frame)
+    {
+        var signature = new StringBuilder().Append(_historySceneRevision).Append('|');
+        foreach (var (id, world) in originalWorlds)
+            signature.Append(id).Append(':').Append(RuntimeHelpers.GetHashCode(world)).Append(':').Append(world.ContentVersion).Append('|');
+        var sourceKey = signature.Append('#').ToString();
+        AnimationClip? preview = null;
+        if (previewClip)
+        {
+            preview = LoadAnimationClip(_animationPreviewAsset) ?? throw new InvalidDataException(UiText.Get("动画片段引用为空"));
+            _animationPreviewTime = (float)(_animationPreviewFrame / preview.FrameRate);
+            signature.Append(_animationPreviewRootId).Append('|').Append(_animationPreviewFrame).Append('|')
+                .Append(_animationPreviewAsset).Append('|').Append(RuntimeHelpers.GetHashCode(preview));
+        }
+        else
+        {
+            signature.Append(ReferenceEquals(timeline, _timelineAsset) ? TimelineState : JsonSerializer.Serialize(timeline)).Append('|').Append(frame);
+            foreach (var placement in timeline.Clips)
+            {
+                if (frame >= placement.StartFrame && (frame <= placement.EndFrame || timeline.Events.Count > 0)
+                    && !string.IsNullOrWhiteSpace(placement.ClipAsset))
+                    AppendAnimationStamp(signature, placement.ClipAsset);
+            }
+        }
+        var key = signature.ToString();
+        if (!ReferenceEquals(originalScene, _timelinePreviewSource) || key != _timelinePreviewSignature || _timelinePreviewScene is null || _timelinePreviewWorlds is null ||
+            _previewSnapshotFiles.Any(file => AnimationFileStamp.Read(file.Key) != file.Value))
+        {
+            var previousSignature = _timelinePreviewSignature;
+            _timelinePreviewSignature = string.Empty;
+            _previewSnapshotFiles.Clear();
+            var scene = CopyAnimationScene(originalScene);
+            _sceneDocument = scene;
+            if (preview is not null)
+            {
+                var root = scene.Objects.FirstOrDefault(item => item.Id == _animationPreviewRootId)
+                    ?? throw new InvalidDataException(UiText.Get("找不到动画预览对象"));
+                EvaluateAnimation(root, preview, _animationPreviewFrame);
+            }
+            else ApplyTimelineFrame(timeline, frame);
+
+            var worlds = _objectVoxels.CaptureReferences();
+            if (ReferenceEquals(originalScene, _timelinePreviewSource) && previousSignature.StartsWith(sourceKey, StringComparison.Ordinal)
+                && _sceneGizmoGridDragObjectId is null)
+                ReuseAnimationComposition(_timelinePreviewScene, _timelinePreviewWorlds, scene, worlds);
+            _timelinePreviewScene = scene;
+            _timelinePreviewWorlds = worlds;
+            _timelinePreviewSource = originalScene;
+            _timelinePreviewSignature = key;
+        }
+        _sceneDocument = _timelinePreviewScene;
+        _objectVoxels.RestoreReferences(_timelinePreviewWorlds);
+    }
+
+    // 相机和灯光动画通常不改变体素。仅底层世界未变时允许复用，GetRenderWorld 仍校验
+    // 显隐、图层和材质等渲染签名。编辑场景的缓存不参与转移。
+    private void ReuseAnimationComposition(SceneDocument? previous, Dictionary<StableId, VoxelWorld>? before,
+        SceneDocument scene, Dictionary<StableId, VoxelWorld> after)
+    {
+        if (previous is null || before is null || before.Count != after.Count) return;
+        foreach (var (id, world) in after)
+            if (!before.TryGetValue(id, out var prior) || !ReferenceEquals(prior, world)) return;
+        for (var i = 0; i < _composedWorlds.Count; i++)
+            if (ReferenceEquals(_composedWorlds[i].Scene, previous))
+                _composedWorlds[i] = _composedWorlds[i] with { Scene = scene };
+    }
+
+    // 动画只写可见性、变换和组件记录。JsonElement、环境和预制体链接留作只读，
+    // 避免每帧将所有内嵌模型、材质和插件数据转换为 JSON。
+    private static SceneDocument CopyAnimationScene(SceneDocument source) => new()
+    {
+        FormatVersion = source.FormatVersion, SceneId = source.SceneId, Name = source.Name,
+        Environment = source.Environment, LayerNames = [..source.LayerNames],
+        HiddenLayerNames = [..source.HiddenLayerNames], SortingLayerNames = [..source.SortingLayerNames],
+        Objects = source.Objects.Select(item => new SceneObject
+        {
+            Id = item.Id, ParentId = item.ParentId, Name = item.Name, Visible = item.Visible,
+            Locked = item.Locked, LayerIndex = item.LayerIndex, Prefab = item.Prefab,
+            Transform = new TransformComponent(item.Transform.Mode, item.Transform.Grid, item.Transform.Free)
+            {
+                ScaleX = item.Transform.ScaleX, ScaleY = item.Transform.ScaleY, ScaleZ = item.Transform.ScaleZ
+            },
+            Components = item.Components.Select(component => new ComponentRecord
+            {
+                TypeId = component.TypeId, SchemaVersion = component.SchemaVersion, Enabled = component.Enabled,
+                OwnerPluginId = component.OwnerPluginId, Data = component.Data
+            }).ToList()
+        }).ToList()
+    };
+
     // 时间轴导出采样在独立场景和体素副本上进行，不能修改用户正在编辑的场景。
     private bool CaptureTimelineExportFrame(ExportJob job, string? asset)
     {
@@ -88,27 +180,38 @@ internal sealed partial class ImGuiEditorWindow
         if (timeline is null) return false;
         var originalScene = _sceneDocument;
         var originalWorlds = _objectVoxels.CaptureReferences();
-        var sampledScene = SceneSerializer.LoadFromJson(batch?.SceneJson ?? SceneSerializer.ToJson(originalScene));
-        // 采样时仅在实际写入某个对象时复制其体素，其他对象可安全共享只读引用。
-        var sampledWorlds = new Dictionary<StableId, VoxelWorld>(batch?.Worlds ?? originalWorlds);
+        var video = batch is null ? null : _videoSceneSources.GetValue(batch, static source =>
+            new VideoAnimationSource(SceneSerializer.LoadFromJson(source.SceneJson)));
+        var sampledScene = CopyAnimationScene(video?.Source ?? originalScene);
         var previousBatch = _samplingVideoBatch;
+        var draggedObject = _sceneGizmoGridDragObjectId;
         try
         {
+            // 排队后用户仍可拖动编辑场景，拖动中的临时偏移不能进入已冻结的导出。
+            _sceneGizmoGridDragObjectId = null;
             _samplingVideoBatch = batch;
             _sceneDocument = sampledScene;
-            _objectVoxels.RestoreReferences(sampledWorlds);
-            InvalidateComposedWorldCache();
-            if (!ApplyTimelineFrame(timeline, job.TimelineFrame)) return false;
-            InvalidateComposedWorldCache();
+            _objectVoxels.RestoreReferences(batch?.Worlds ?? originalWorlds);
+            var sample = batch is null ? job.TimelineFrame : batch.Completed * (double)timeline.FrameRate / batch.FrameRate;
+            if (!ApplyTimelineFrame(timeline, sample)) return false;
+            if (video is not null)
+            {
+                var worlds = _objectVoxels.CaptureReferences();
+                ReuseAnimationComposition(video.Previous, video.Worlds, sampledScene, worlds);
+                video.Previous = sampledScene;
+                video.Worlds = worlds;
+            }
             var mask = job.CullingMask ?? uint.MaxValue;
             job.World = GetRenderWorld(mask);
-            // 统一采样时钟：第0帧对应0秒，单帧与视频帧都按时间轴绝对帧号换算，
-            // 视频起点固定为时间轴第0帧，不随输出帧率或已完成帧数改变采样时刻
-            job.WeatherTime = TimelineSampleTime(timeline, job.TimelineFrame);
+            // 视频按输出帧的绝对时间采样，不截断子帧，也不累计浮点步长误差。
+            job.WeatherTime = (float)(sample / timeline.FrameRate);
             job.WaterTime = job.WeatherTime;
             job.SceneLights = CollectSceneLights(mask);
-            if (batch?.CameraId is { } cameraId && sampledScene.Objects.FirstOrDefault(item => item.Id == cameraId) is { } cameraObject)
+            if ((batch is null ? job.CameraId ?? _renderCameraId : batch.CameraId) is { } cameraId && sampledScene.Objects.FirstOrDefault(item => item.Id == cameraId) is { } cameraObject)
+            {
                 job.Camera = ToSceneCamera(cameraObject);
+                job.Settings.CameraFovDegrees = ResolveRenderSettings(cameraObject, job.Settings).CameraFovDegrees;
+            }
             job.SurfaceDeposits = CollectSurfaceDeposits(mask);
             job.ReceiverLayers = NeedsReceiverLayers(job.SurfaceDeposits)
                 ? _objectVoxels.CaptureReceiverLayers(sampledScene, mask, false) : null;
@@ -119,169 +222,287 @@ internal sealed partial class ImGuiEditorWindow
         {
             _sceneDocument = originalScene;
             _samplingVideoBatch = previousBatch;
+            _sceneGizmoGridDragObjectId = draggedObject;
             _objectVoxels.RestoreReferences(originalWorlds);
-            InvalidateComposedWorldCache();
         }
     }
 
     private TimelineAsset? LoadTimelineRuntimeAsset(string asset)
     {
         if (_project is null || string.IsNullOrWhiteSpace(asset)) return null;
-        var path = Path.Combine(_project.AssetsPath, asset.Replace('/', Path.DirectorySeparatorChar));
-        if (!File.Exists(path)) return null;
         try
         {
-            var timeline = JsonSerializer.Deserialize<TimelineAsset>(File.ReadAllText(path));
+            if (!asset.EndsWith(".mvtimeline.json", StringComparison.OrdinalIgnoreCase)) asset += ".mvtimeline.json";
+            var path = ResolveAnimationAssetPath(_project.RootPath, asset);
+            if (!File.Exists(path)) return null;
+            var timeline = JsonSerializer.Deserialize<TimelineAsset>(File.ReadAllText(path), TimelineAutomationJson);
             timeline?.Normalize();
             return timeline;
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception exception) when (AnimationEditError(exception)) { return null; }
     }
 
-    /// <summary>
-    /// 在显式导出或动画采样上下文中应用时间轴指定帧，不由普通渲染预览调用
-    /// </summary>
-    private bool ApplyTimelineFrame(string asset, int frame)
+    private sealed class VideoAnimationSource(SceneDocument scene)
     {
-        var timeline = LoadTimelineRuntimeAsset(asset);
-        return timeline is not null && ApplyTimelineFrame(timeline, frame);
+        internal SceneDocument Source { get; } = scene;
+        internal SceneDocument? Previous { get; set; }
+        internal Dictionary<StableId, VoxelWorld>? Worlds { get; set; }
     }
 
-    private bool ApplyTimelineFrame(TimelineAsset timeline, int frame)
+    private readonly ConditionalWeakTable<VideoExportBatch, VideoAnimationSource> _videoSceneSources = new();
+
+    private bool ApplyTimelineFrame(TimelineAsset timeline, double frame)
     {
         if (_sceneDocument is null) return false;
         frame = Math.Clamp(frame, 0, timeline.LengthFrames);
-        foreach (var range in timeline.ActivationRanges)
-        {
-            if (!Guid.TryParse(range.ObjectId, out var objectId)) continue;
-            var target = _sceneDocument.Objects.FirstOrDefault(item => item.Id.Value == objectId);
-            if (target is not null) target.Visible = range.Enabled && frame >= range.StartFrame && frame <= range.EndFrame;
-        }
-        foreach (var placement in timeline.Clips)
-        {
-            if (!Guid.TryParse(placement.ObjectId, out var objectId)) continue;
-            var target = _sceneDocument.Objects.FirstOrDefault(item => item.Id.Value == objectId);
-            if (target is null) continue;
-            var active = frame >= placement.StartFrame && frame <= placement.EndFrame;
-            var component = target.Components.FirstOrDefault(SceneComponentTypes.IsAnimation);
-            if (!active) continue;
-            var animation = component is null ? new AnimationComponentData() : SceneComponentTypes.ReadAnimation(component);
-            animation.ClipAsset = placement.ClipAsset;
-            var clip = LoadAnimationClip(animation.ClipAsset);
-            if (clip is null) continue;
-            clip.Normalize();
-            animation.Playing = true;
-            animation.Loop = placement.Loop;
-            animation.Speed = placement.Speed;
-            var clipFrame = (frame - placement.StartFrame) * placement.Speed * clip.FrameRate / Math.Max(1F, timeline.FrameRate);
-            if (placement.Speed < 0) clipFrame += clip.LengthFrames;
-            animation.CurrentFrame = placement.Loop
-                ? ((int)MathF.Floor(clipFrame) % Math.Max(1, clip.LengthFrames) + Math.Max(1, clip.LengthFrames)) % Math.Max(1, clip.LengthFrames)
-                : Math.Clamp((int)MathF.Round(clipFrame), 0, clip.LengthFrames);
-            animation.PlaybackTimeSeconds = animation.CurrentFrame / (float)Math.Max(1, clip.FrameRate);
-            if (component is not null) SceneComponentTypes.WriteAnimation(component, animation);
-            EvaluateAnimation(target, animation);
-        }
+        var objects = _sceneDocument.Objects.ToDictionary(item => item.Id);
+        var ranges = timeline.ActivationRanges.Where(item => StableId.TryParse(item.ObjectId, out _))
+            .ToLookup(item => StableId.Parse(item.ObjectId));
+        var visibility = new Dictionary<StableId, bool>();
+        var controls = new Dictionary<StableId, List<(int Frame, bool Play)>>();
+        var children = _sceneDocument.Objects.ToLookup(item => item.ParentId);
+        var loaded = new Dictionary<string, AnimationClip?>(StringComparer.OrdinalIgnoreCase);
+
+        // 条件使用事件发生时的显隐状态，跳转和反向播放也能重建相同结果。
         foreach (var marker in timeline.Events.Where(item => item.Frame <= frame).OrderBy(item => item.Frame))
         {
-            var target = _sceneDocument.Objects.FirstOrDefault(item => item.Id.ToString() == marker.TargetObjectId || item.Name == marker.TargetObjectId);
-            if (target is null || !TimelineConditionMatches(marker.Condition, target)) continue;
-            switch (marker.Action.Trim().ToLowerInvariant())
+            if (string.IsNullOrWhiteSpace(marker.TargetObjectId)) continue;
+            var target = StableId.TryParse(marker.TargetObjectId, out var id) ? objects.GetValueOrDefault(id)
+                : _sceneDocument.Objects.FirstOrDefault(item => item.Name == marker.TargetObjectId);
+            if (target is null) continue;
+            var condition = marker.Condition.Trim().ToLowerInvariant();
+            if (condition is not ("" or "always" or "visible" or "hidden")) continue;
+            if (condition is "visible" or "hidden" && IsVisible(target, marker.Frame) != (condition == "visible")) continue;
+            var action = marker.Action.Trim().ToLowerInvariant();
+            switch (action)
             {
-                case "visible": target.Visible = true; break;
-                case "hidden": target.Visible = false; break;
-                case "animation.play": SetTimelineAnimationPlayback(target, true); break;
-                case "animation.stop": SetTimelineAnimationPlayback(target, false); break;
+                case "visible": visibility[target.Id] = true; break;
+                case "hidden": visibility[target.Id] = false; break;
+                case "animation.play":
+                case "animation.stop":
+                    if (!controls.TryGetValue(target.Id, out var commands)) controls[target.Id] = commands = [];
+                    commands.Add((marker.Frame, action == "animation.play"));
+                    break;
             }
         }
+
+        var scales = new Dictionary<StableId, Vector3>();
+        foreach (var (root, clip, sample) in SamplesAt(frame))
+            EvaluateAnimation(root, clip, sample, children, scales);
+        foreach (var (id, scale) in scales) ApplyAnimationScale(id, scale);
+        foreach (var group in ranges)
+            if (objects.TryGetValue(group.Key, out var target)) target.Visible = IsActive(target.Id, frame);
+        foreach (var (id, visible) in visibility) objects[id].Visible = visible;
         return true;
-    }
 
-    private static bool TimelineConditionMatches(string condition, SceneObject target) => condition.Trim().ToLowerInvariant() switch
-    {
-        "" or "always" => true,
-        "visible" => target.Visible,
-        "hidden" => !target.Visible,
-        _ => false,
-    };
+        bool IsActive(StableId id, double at) => ranges[id].Any(range =>
+            range.Enabled && at >= range.StartFrame && at < range.EndFrame + 1d);
 
-    private static void SetTimelineAnimationPlayback(SceneObject target, bool playing)
-    {
-        var component = target.Components.FirstOrDefault(SceneComponentTypes.IsAnimation);
-        if (component is null) return;
-        var animation = SceneComponentTypes.ReadAnimation(component);
-        animation.Playing = playing;
-        SceneComponentTypes.WriteAnimation(component, animation);
-    }
-
-    private AnimationClip? LoadAnimationClip(string asset)
-    {
-        if (_project is null || string.IsNullOrWhiteSpace(asset)) return null;
-        if (_samplingVideoBatch is { } batch)
-            return batch.Clips.GetValueOrDefault(asset.Replace('\\', '/'))
-                ?? throw new InvalidDataException(UiText.Format($"导出快照缺少动画片段：{asset}"));
-        var path = Path.Combine(_project.RootPath, asset.Replace('/', Path.DirectorySeparatorChar));
-        if (!File.Exists(path)) throw new FileNotFoundException(UiText.Format($"找不到动画片段：{asset}"), path);
-        try { return JsonSerializer.Deserialize<AnimationClip>(File.ReadAllText(path)) ?? throw new InvalidDataException(UiText.Format($"动画片段内容为空：{asset}")); }
-        catch (JsonException exception) { throw new InvalidDataException(UiText.Format($"动画片段格式无效：{asset}"), exception); }
-    }
-
-    private void EvaluateAnimation(SceneObject root, AnimationComponentData animation)
-    {
-        if (!animation.Playing || _project is null || string.IsNullOrWhiteSpace(animation.ClipAsset)) return;
-        var clip = LoadAnimationClip(animation.ClipAsset);
-        if (clip is null || clip.Keyframes.Count == 0) return;
-        clip.Normalize();
-        var frame = Math.Clamp(animation.CurrentFrame, 0, clip.LengthFrames);
-        foreach (var animatedObject in EnumerateAnimationObjects(root))
+        bool IsVisible(SceneObject target, int at)
         {
-            var voxelKey = clip.Keyframes.Where(key => key.ObjectId == animatedObject.Id.ToString() && key.ComponentType == "VoxelModel" && key.Parameter == "VoxelData" && key.Frame <= frame).OrderBy(key => key.Frame).LastOrDefault();
-            if (voxelKey is not null && !string.IsNullOrWhiteSpace(voxelKey.SnapshotAsset))
-                ApplyVoxelAnimationSnapshot(animatedObject, voxelKey.SnapshotAsset);
-            ApplyTransformAnimation(animatedObject, clip, frame);
+            if (visibility.TryGetValue(target.Id, out var visible)) return visible;
+            if (ranges.Contains(target.Id)) return IsActive(target.Id, at);
+            visible = target.Visible;
+            foreach (var (root, clip, sample) in SamplesAt(at))
+            {
+                var tracks = AnimationSampling.Tracks(clip).ForTarget(root.Id, target.Id);
+                var track = Array.Find(tracks, candidate => candidate.Parameter == "Visible");
+                if (track is null) continue;
+                if (root.Id == target.Id || EnumerateAnimationObjects(root, children).Any(item => item.Id == target.Id))
+                    visible = track.Sample(sample)[0] >= .5F;
+            }
+            return visible;
+        }
+
+        IEnumerable<(SceneObject Root, AnimationClip Clip, double Sample)> SamplesAt(double at)
+        {
+            foreach (var placement in timeline.Clips)
+            {
+                // 帧号区间包含两端。输出帧率更高时，末帧持续到下一帧的起点。
+                if (at < placement.StartFrame || at >= placement.EndFrame + 1d ||
+                    !StableId.TryParse(placement.ObjectId, out var id) || !objects.TryGetValue(id, out var target)) continue;
+                if (!loaded.TryGetValue(placement.ClipAsset, out var clip))
+                    loaded[placement.ClipAsset] = clip = LoadAnimationClip(placement.ClipAsset);
+                if (clip is not null) yield return (target, clip, ClipFrame(placement, clip, id, at));
+            }
+        }
+
+        double ClipFrame(TimelineClipPlacement placement, AnimationClip clip, StableId id, double at)
+        {
+            var elapsed = at - placement.StartFrame;
+            if (controls.TryGetValue(id, out var commands))
+            {
+                int? pausedAt = null;
+                foreach (var command in commands)
+                {
+                    if (command.Frame < placement.StartFrame) continue;
+                    if (!command.Play) pausedAt ??= command.Frame;
+                    else if (pausedAt.HasValue)
+                    {
+                        elapsed -= command.Frame - pausedAt.Value;
+                        pausedAt = null;
+                    }
+                }
+                if (pausedAt.HasValue) elapsed -= at - pausedAt.Value;
+            }
+            var distance = elapsed * Math.Abs(placement.Speed) * clip.FrameRate / timeline.FrameRate;
+            if (Math.Abs(distance - Math.Round(distance)) < 1e-8) distance = Math.Round(distance);
+            if (placement.Loop) distance %= clip.LengthFrames;
+            var sample = placement.Speed < 0 ? clip.LengthFrames - distance : distance;
+            return Math.Clamp(sample, 0, clip.LengthFrames);
         }
     }
 
-    private IEnumerable<SceneObject> EnumerateAnimationObjects(SceneObject root)
+    private void EvaluateAnimation(SceneObject root, AnimationClip clip, double frame, ILookup<StableId?, SceneObject>? children = null,
+        Dictionary<StableId, Vector3>? scales = null)
     {
-        yield return root;
-        foreach (var child in _sceneDocument?.Objects.Where(item => item.ParentId == root.Id) ?? [])
-        foreach (var item in EnumerateAnimationObjects(child)) yield return item;
+        if (clip.Keyframes.Count == 0) return;
+        frame = Math.Clamp(frame, 0, clip.LengthFrames);
+        var index = AnimationSampling.Tracks(clip);
+        foreach (var target in EnumerateAnimationObjects(root, children))
+        {
+            var tracks = index.ForTarget(root.Id, target.Id);
+            if (tracks.Length == 0) continue;
+            AnimationKeyframe? voxel = null;
+            Vector3? position = null;
+            VoxelCoord64? gridPosition = null;
+            Vector3? scale = null;
+            Quaternion? quaternion = null;
+            Vector3? euler = null;
+            OrthogonalRotation? gridRotation = null;
+            foreach (var track in tracks)
+            {
+                if (track.Component == "VoxelModel" && track.Parameter == "Scale")
+                {
+                    scale = Vector3.Clamp(AnimationValueCodec.ToVector(track.Sample(frame)),
+                        new Vector3(ModelScaleRule.Minimum), new Vector3(ModelScaleRule.Maximum));
+                    continue;
+                }
+                if (track.Component == "VoxelModel" && track.Parameter == "VoxelData")
+                {
+                    voxel = track.At(frame, out _);
+                    continue;
+                }
+                if (target.Transform.Mode == TransformMode.Grid && track.HasGridPosition)
+                {
+                    gridPosition = track.SampleGridPosition(frame);
+                    continue;
+                }
+                var values = track.Sample(frame);
+                if (track.Component != "Transform")
+                {
+                    ApplyAnimationProperty(target, track.Component, track.Parameter, values);
+                    continue;
+                }
+                switch (track.Parameter)
+                {
+                    case "Position": position = AnimationValueCodec.ToVector(values); break;
+                    case "Rotation": euler = AnimationValueCodec.ToVector(values); break;
+                    case "Quaternion": quaternion = Quaternion.Normalize(AnimationSampling.ReadQuaternion(values)); break;
+                    case "GridRotation": gridRotation = ReadAnimationGridRotation(values); break;
+                }
+            }
+            if (target.Transform.Mode == TransformMode.Grid)
+            {
+                var current = target.Transform.Grid;
+                var destination = new GridTransform(gridPosition ?? (position is { } p
+                    ? new VoxelCoord64(checked((long)MathF.Round(p.X)), checked((long)MathF.Round(p.Y)), checked((long)MathF.Round(p.Z)))
+                    : current.Position), gridRotation ?? current.Rotation);
+                if (voxel is not null)
+                {
+                    // 新快照保存局部坐标，旧快照保存录制时的世界坐标。一次变换直接落在目标姿态。
+                    var source = ReadVoxelAnimationSnapshot(voxel.SnapshotAsset);
+                    var from = voxel.SnapshotLocal ? GridTransform.Identity : current;
+                    _objectVoxels.AssignWorld(target.Id, TransformAnimationWorld(source, from, destination));
+                }
+                else if (current != destination && _objectVoxels.TryGetWorld(target.Id, out var source))
+                    _objectVoxels.AssignWorld(target.Id, TransformAnimationWorld(source, current, destination));
+                target.Transform.SetGrid(destination);
+                if (scale.HasValue)
+                {
+                    if (scales is null) ApplyAnimationScale(target.Id, scale.Value);
+                    else scales[target.Id] = scale.Value;
+                }
+            }
+            else
+            {
+                if (voxel is not null) _objectVoxels.AssignWorld(target.Id, ReadVoxelAnimationSnapshot(voxel.SnapshotAsset));
+                var current = target.Transform.Free;
+                var nextPosition = position is { } p ? new Double3(p.X, p.Y, p.Z) : current.Position;
+                var rotation = quaternion ?? (euler is { } angles
+                    ? Quaternion.CreateFromYawPitchRoll(angles.Y, angles.X, angles.Z) : current.Rotation);
+                target.Transform.SetFree(new FreeTransform(nextPosition, rotation));
+            }
+        }
     }
 
-    private void ApplyTransformAnimation(SceneObject target, AnimationClip clip, int frame)
+    private IEnumerable<SceneObject> EnumerateAnimationObjects(SceneObject root, ILookup<StableId?, SceneObject>? children = null)
     {
-        var position = EvaluateVector(clip, target.Id.ToString(), "Position", frame);
-        var rotation = EvaluateVector(clip, target.Id.ToString(), "Rotation", frame);
-        if (target.Transform.Mode == TransformMode.Grid)
+        children ??= _sceneDocument?.Objects.ToLookup(item => item.ParentId);
+        var pending = new Stack<SceneObject>();
+        var visited = new HashSet<StableId>();
+        pending.Push(root);
+        while (pending.TryPop(out var item))
         {
-            var currentGrid = target.Transform.Grid;
-            var newPosition = position is null ? currentGrid.Position : new VoxelCoord64((long)MathF.Round(position.Value.X), (long)MathF.Round(position.Value.Y), (long)MathF.Round(position.Value.Z));
-            var newRotation = EvaluateGridRotation(clip, target.Id.ToString(), frame) ?? currentGrid.Rotation;
-            if ((newPosition != currentGrid.Position || !newRotation.Equals(currentGrid.Rotation)) && _objectVoxels.TryGetWorld(target.Id, out var source))
-            {
-                var deltaRotation = newRotation.Compose(currentGrid.Rotation.Inverse());
-                var moved = new VoxelWorld();
-                foreach (var (coordinate, value) in source.EnumerateOccupied())
-                    moved.Set(newPosition + deltaRotation.Apply(coordinate - currentGrid.Position), value);
-                _objectVoxels.SetWorld(target.Id, moved);
-            }
-            target.Transform.SetGrid(new GridTransform(newPosition, newRotation));
+            if (!visited.Add(item.Id)) continue;
+            yield return item;
+            if (children is not null)
+                foreach (var child in children[item.Id].Reverse()) pending.Push(child);
+        }
+    }
+
+    private sealed record ScalePose(int Version, Vector3 Scale, WeakReference<VoxelWorld> Result);
+    private readonly ConditionalWeakTable<VoxelWorld, ScalePose> _scalePoses = new();
+
+    // 倍数相对于本帧的模型或快照。先合并所有轨道，再从未缩放的姿态采样一次。
+    private void ApplyAnimationScale(StableId id, Vector3 scale)
+    {
+        if (scale == Vector3.One || !_objectVoxels.TryGetWorld(id, out var world) ||
+            !world.TryGetBounds(out var minimum, out _)) return;
+        if (_scalePoses.TryGetValue(world, out var pose) && pose.Version == world.ContentVersion &&
+            pose.Scale == scale && pose.Result.TryGetTarget(out var previous))
+        {
+            _objectVoxels.AssignWorld(id, previous);
             return;
         }
-        var current = target.Transform.Free;
-        var nextPosition = position is null ? new Vector3((float)current.Position.X, (float)current.Position.Y, (float)current.Position.Z) : position.Value;
-        var nextRotation = EvaluateQuaternion(clip, target.Id.ToString(), frame) ??
-            (rotation is null ? current.Rotation : Quaternion.CreateFromYawPitchRoll(rotation.Value.Y, rotation.Value.X, rotation.Value.Z));
-        target.Transform.SetFree(new FreeTransform(new Double3(nextPosition.X, nextPosition.Y, nextPosition.Z), nextRotation));
+        if (!ModelScaleRule.TryResample(world, scale.X, scale.Y, scale.Z, minimum, out var scaled, out var error))
+            throw new InvalidOperationException(UiText.Format($"体素缩放动画无法采样：{error}"));
+        _scalePoses.AddOrUpdate(world, new ScalePose(world.ContentVersion, scale, new(scaled)));
+        _objectVoxels.AssignWorld(id, scaled);
     }
 
-    private static OrthogonalRotation? EvaluateGridRotation(AnimationClip clip, string objectId, int frame)
+    private sealed record AnimationPose(int Version, GridTransform From, GridTransform To, WeakReference<VoxelWorld> Result);
+    private readonly ConditionalWeakTable<VoxelWorld, AnimationPose> _animationPoses = new();
+
+    private VoxelWorld TransformAnimationWorld(VoxelWorld source, GridTransform from, GridTransform destination)
     {
-        var keys = clip.Keyframes.Where(key => key.ObjectId == objectId && key.ComponentType == "Transform" && key.Parameter == "GridRotation")
-            .OrderBy(key => key.Frame).ToArray();
-        if (keys.Length == 0) return null;
-        var values = (keys.LastOrDefault(key => key.Frame <= frame) ?? keys[0]).Values;
+        // 网格取整或阶梯插值会让连续多帧落在同一姿态。弱引用只复用仍在预览或导出的世界。
+        if (from == destination) return source;
+        if (_animationPoses.TryGetValue(source, out var pose) && pose.Version == source.ContentVersion &&
+            pose.From == from && pose.To == destination && pose.Result.TryGetTarget(out var prior)) return prior;
+        var result = BuildAnimationWorld(source, from, destination);
+        _animationPoses.AddOrUpdate(source, new AnimationPose(source.ContentVersion, from, destination, new(result)));
+        return result;
+    }
+
+    private static VoxelWorld BuildAnimationWorld(VoxelWorld source, GridTransform from, GridTransform destination)
+    {
+        // 采样世界只读。纯平移走批量区块复制，旋转再逐格重排。
+        if (from.Rotation.Equals(destination.Rotation))
+        {
+            var delta = destination.Position - from.Position;
+            return source.CloneShifted(delta.X, delta.Y, delta.Z);
+        }
+        var rotation = destination.Rotation.Compose(from.Rotation.Inverse());
+        var moved = new VoxelWorld();
+        var writer = moved.CreateBulkWriter();
+        foreach (var (coordinate, value) in source.EnumerateOccupied())
+            writer.Set(destination.Position + rotation.Apply(coordinate - from.Position), value);
+        return moved;
+    }
+
+    private static OrthogonalRotation? ReadAnimationGridRotation(float[] values)
+    {
         if (values.Length != 9 || values.Any(value => !float.IsFinite(value) || value != MathF.Round(value) || value < -1 || value > 1)) return null;
         try
         {
@@ -289,64 +510,5 @@ internal sealed partial class ImGuiEditorWindow
                 (sbyte)values[3], (sbyte)values[4], (sbyte)values[5], (sbyte)values[6], (sbyte)values[7], (sbyte)values[8]);
         }
         catch (ArgumentException) { return null; }
-    }
-
-    private static Quaternion? EvaluateQuaternion(AnimationClip clip, string objectId, int frame)
-    {
-        var keys = clip.Keyframes.Where(key => key.ObjectId == objectId && key.ComponentType == "Transform" && key.Parameter == "Quaternion" &&
-            key.Values.Length == 4 && key.Values.All(float.IsFinite)).OrderBy(key => key.Frame).ToArray();
-        if (keys.Length == 0) return null;
-        var previous = keys.LastOrDefault(key => key.Frame <= frame) ?? keys[0];
-        var next = keys.FirstOrDefault(key => key.Frame >= frame) ?? previous;
-        static Quaternion Read(float[] v) => new(v[0], v[1], v[2], v[3]);
-        var a = Read(previous.Values); var b = Read(next.Values);
-        if (a.LengthSquared() < 1e-8F || b.LengthSquared() < 1e-8F) return null;
-        var t = previous.Frame == next.Frame || previous.RightCurve.Mode == AnimationInterpolation.Step
-            ? 0F : (frame - previous.Frame) / (float)(next.Frame - previous.Frame);
-        return Quaternion.Normalize(Quaternion.Slerp(Quaternion.Normalize(a), Quaternion.Normalize(b), Math.Clamp(t, 0F, 1F)));
-    }
-
-    private static Vector3? EvaluateVector(AnimationClip clip, string objectId, string parameter, int frame)
-    {
-        var keys = clip.Keyframes.Where(key => key.ObjectId == objectId && key.ComponentType == "Transform" && key.Parameter == parameter).OrderBy(key => key.Frame).ToArray();
-        if (keys.Length == 0) return null;
-        var previous = keys.LastOrDefault(key => key.Frame <= frame) ?? keys[0];
-        var next = keys.FirstOrDefault(key => key.Frame >= frame) ?? previous;
-        var t = previous.Frame == next.Frame ? 0F : (frame - previous.Frame) / (float)(next.Frame - previous.Frame);
-        if (previous.RightCurve.Mode == AnimationInterpolation.Step) t = 0F;
-        return Vector3.Lerp(AnimationValueCodec.ToVector(previous.Values), AnimationValueCodec.ToVector(next.Values), t);
-    }
-
-
-    private void ApplyVoxelAnimationSnapshot(SceneObject root, string snapshotAsset)
-    {
-        if (_project is null) return;
-        try
-        {
-            string json;
-            if (_samplingVideoBatch is { } batch)
-            {
-                if (!batch.VoxelSnapshots.TryGetValue(snapshotAsset.Replace('\\', '/'), out var snapshot))
-                    throw new InvalidDataException(UiText.Format($"导出快照缺少体素动画数据：{snapshotAsset}"));
-                json = snapshot;
-            }
-            else
-            {
-                var path = Path.Combine(_project.RootPath, snapshotAsset.Replace('/', Path.DirectorySeparatorChar));
-                if (!File.Exists(path)) throw new FileNotFoundException(UiText.Format($"找不到体素动画数据：{snapshotAsset}"), path);
-                json = File.ReadAllText(path);
-            }
-            using var document = JsonDocument.Parse(json);
-            var world = new VoxelWorld();
-            foreach (var item in document.RootElement.EnumerateArray())
-            {
-                var coordinate = new VoxelCoord64(item.GetProperty("x").GetInt64(), item.GetProperty("y").GetInt64(), item.GetProperty("z").GetInt64());
-                var color = item.GetProperty("color");
-                var rgba = new Rgba32(color.GetProperty("r").GetByte(), color.GetProperty("g").GetByte(), color.GetProperty("b").GetByte(), color.GetProperty("a").GetByte());
-                world.Set(coordinate, new VoxelValue(rgba, item.GetProperty("material").GetUInt16(), item.GetProperty("flags").GetByte()));
-            }
-            _objectVoxels.SetWorld(root.Id, world);
-        }
-        catch (JsonException exception) { throw new InvalidDataException(UiText.Format($"体素动画数据格式无效：{snapshotAsset}"), exception); }
     }
 }

@@ -3652,7 +3652,6 @@ internal sealed partial class ImGuiEditorWindow
 
         _pipeline?.ResetAccumulation();
         MarkSceneDocumentDirty();
-        RecordVoxelAnimationFrame(target, command.ChangedCellCount);
     }
 
     private void CreateVoxelModel()
@@ -4078,6 +4077,12 @@ internal sealed partial class ImGuiEditorWindow
         if (io.WantTextInput || !IsFocused || _historyConfirmation is not null || _freeFlyActive ||
             _showSettingsWindow || ImGui.IsAnyItemActive() || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup) ||
             ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseDown(ImGuiMouseButton.Right))
+        {
+            _historyRepeatDirection = 0;
+            _undoHeldSeconds = _undoRepeatAccumulator = 0F;
+            return;
+        }
+        if (TryHandleAnimationShortcut() || TryHandleTimelineShortcut())
         {
             _historyRepeatDirection = 0;
             _undoHeldSeconds = _undoRepeatAccumulator = 0F;

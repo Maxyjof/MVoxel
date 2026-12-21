@@ -13,7 +13,7 @@ public static partial class AssetDependencies
     /// <summary>
     /// 匹配 JSON 字符串里以受管资产扩展名结尾的路径（不含引号本身）
     /// </summary>
-    [GeneratedRegex("\"([^\"]+\\.(?:mvmodel|mvworld|vox|prefab|material|palette))\"",
+    [GeneratedRegex("\"([^\"]+\\.(?:mvmodel|mvworld|vox|prefab|material|palette|mvanim\\.json|voxel\\.json))\"",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ReferencePattern();
 
@@ -35,7 +35,9 @@ public static partial class AssetDependencies
         {
             var extension = Path.GetExtension(file);
             if (!extension.Equals(".mvox", StringComparison.OrdinalIgnoreCase) &&
-                !extension.Equals(".prefab", StringComparison.OrdinalIgnoreCase))
+                !extension.Equals(".prefab", StringComparison.OrdinalIgnoreCase) &&
+                !file.EndsWith(".mvtimeline.json", StringComparison.OrdinalIgnoreCase) &&
+                !file.EndsWith(".mvanim.json", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -83,7 +85,9 @@ public static partial class AssetDependencies
         var references = new SortedSet<string>(StringComparer.Ordinal);
         foreach (Match match in ReferencePattern().Matches(content))
         {
-            references.Add(NormalizeKey(match.Groups[1].Value));
+            // System.Text.Json 默认将中文文件名写成 Unicode 转义。
+            try { references.Add(NormalizeKey(System.Text.Json.JsonSerializer.Deserialize<string>(match.Value)!)); }
+            catch (System.Text.Json.JsonException) { references.Add(NormalizeKey(match.Groups[1].Value)); }
         }
 
         return references.ToList();

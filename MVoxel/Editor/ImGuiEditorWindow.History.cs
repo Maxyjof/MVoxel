@@ -133,6 +133,7 @@ internal sealed partial class ImGuiEditorWindow
         _editingMaterial?.Normalize();
         var sameScene = previous is not null && ReferenceEquals(previous.Scene, _sceneDocument) &&
             previous.Revision == _historySceneRevision && _historyCommands.Count == 0;
+        CaptureRecordingBaseline(sameScene);
         return new EditorHistoryState(_sceneDocument,
             sameScene ? previous!.SceneJson : _sceneDocument is null ? null : SceneSerializer.ToJson(_sceneDocument),
             _sceneDocument?.Objects.ToDictionary(item => item.Id) ?? [], _objectVoxels.CaptureReferences(),
@@ -154,6 +155,11 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle) || _sceneGizmoDragging || _sceneMouseCaptured || _resetDockLayoutRequested ||
             _sceneFocusAnimation is not null || _renderFocusAnimation is not null)) return;
         var before = _historyBefore!;
+        if (!_historyPriming && ReferenceEquals(before.Scene, _sceneDocument) &&
+            (before.Revision != _historySceneRevision || _historyCommands.Count > 0) && before.SceneJson is not null)
+        {
+            using (_historyFiles.Activate()) RecordAnimationChanges();
+        }
         var captureWatch = System.Diagnostics.Stopwatch.StartNew();
         var after = CaptureEditorHistory(before);
         var captureMs = captureWatch.Elapsed.TotalMilliseconds;

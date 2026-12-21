@@ -341,6 +341,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     protected override void OnLoad()
     {
         base.OnLoad();
+        _assetBrowser.OpenAnimationAsset = OpenAnimationAsset;
         using var startupPhase = StartupTimeline.Begin(UiText.Get("编辑器启动"));
         CenterOnCurrentMonitor();
         _vulkan = new VulkanWindowContext(this);
@@ -461,12 +462,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         }
 
         _controlServer?.PumpOnMainThread();
-        AdvanceTimelineWeather(InteractionDelta(args.Time));
-
-        if (_project is not null && _sceneDocument is not null)
-        {
-            // 编辑器预览保持静止；动画只在显式时间轴或视频导出上下文中推进
-        }
+        AdvanceTimelineWeather(args.Time);
+        UpdateAnimationPlayback(args.Time);
 
         while (_historyConfirmation is null && _pendingActions.TryDequeue(out var action))
         {
@@ -4411,7 +4408,24 @@ DockId=0x6A3C3007,0
         ImGui.TextDisabled(text);
     }
 
-    private void ExportRenderPng()
+    private void ExportRenderPng() => ExportPreviewImage(QueueRenderPng);
+    private void ExportRenderHdr() => ExportPreviewImage(QueueRenderHdr);
+    private void ExportAllCamerasPng() => ExportPreviewImage(QueueAllCamerasPng);
+
+    private void ExportPreviewImage(Action enqueue)
+    {
+        if (!HasAnimationPreview) { enqueue(); return; }
+        try
+        {
+            RenderWithTimelinePreview(() => { enqueue(); return true; }, strict: true);
+        }
+        catch (Exception ex) when (AnimationEditError(ex) || ex is FormatException or KeyNotFoundException)
+        {
+            SetStatus(UiText.Format($"无法导出动画画面：{ex.Message}"));
+        }
+    }
+
+    private void QueueRenderPng()
     {
         if (_project is null) { SetStatus(UiText.Get("请先打开项目")); return; }
         var projectPath = _project.RootPath;
@@ -4421,14 +4435,14 @@ DockId=0x6A3C3007,0
             _projectSettings.ExportRenderSettings);
         var gate = EvaluateExportGate(exportSettings, path);
         if (!gate.CanQueue) { SetStatus(gate.Reason); return; }
-        EnqueueExport(new ExportJob(path, exportSettings) { Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
+        EnqueueExport(new ExportJob(path, exportSettings) { CameraId = GetActiveRenderCameraObject()?.Id, Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
         SetStatus(gate.CanRenderNow ? UiText.Format($"已加入导出队列：{fileName}") : UiText.Format($"已加入导出队列：{fileName}；{gate.Reason}"));
     }
 
     /// <summary>
     /// 把当前渲染视图的 HDR 累积结果导出为 Radiance .hdr 文件加入导出队列
     /// </summary>
-    private void ExportRenderHdr()
+    private void QueueRenderHdr()
     {
         if (_project is null) { SetStatus(UiText.Get("请先打开项目")); return; }
         var projectPath = _project.RootPath;
@@ -4439,7 +4453,7 @@ DockId=0x6A3C3007,0
         exportSettings.PathTracingEnabled = true; // HDR 必须有线性累积缓冲。
         var gate = EvaluateExportGate(exportSettings, path);
         if (!gate.CanQueue) { SetStatus(gate.Reason); return; }
-        EnqueueExport(new ExportJob(path, exportSettings, ExportImageFormat.Hdr) { Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
+        EnqueueExport(new ExportJob(path, exportSettings, ExportImageFormat.Hdr) { CameraId = GetActiveRenderCameraObject()?.Id, Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
         SetStatus(gate.CanRenderNow ? UiText.Format($"已加入导出队列：{fileName}") : UiText.Format($"已加入导出队列：{fileName}；{gate.Reason}"));
     }
 
@@ -4447,7 +4461,7 @@ DockId=0x6A3C3007,0
     /// 批量出图：为场景中每个相机对象各排一个导出任务，
     /// 所有相机统一使用项目导出配置，并按各自图层遮罩重组渲染世界
     /// </summary>
-    private void ExportAllCamerasPng()
+    private void QueueAllCamerasPng()
     {
         if (_project is not { } project)
         {
@@ -4460,7 +4474,7 @@ DockId=0x6A3C3007,0
         var cameras = GetRenderCameraObjects();
         if (cameras.Count == 0)
         {
-            ExportRenderPng();
+            QueueRenderPng();
             return;
         }
 
@@ -4474,7 +4488,7 @@ DockId=0x6A3C3007,0
             var fileName = $"渲染-{SanitizeFileName(cameraObject.Name)}-{stamp}-{++_exportSequence:000}.png";
             EnqueueExport(new ExportJob(Path.Combine(project.AssetsPath, "Exports", fileName), settings)
             {
-                Camera = ToSceneCamera(cameraObject),
+                CameraId = cameraObject.Id, Camera = ToSceneCamera(cameraObject),
                 CameraName = cameraObject.Name,
                 CullingMask = cameraData.CullingMask,
             });
@@ -4513,8 +4527,9 @@ DockId=0x6A3C3007,0
         job.SurfaceDeposits = CollectSurfaceDeposits(job.CullingMask ?? uint.MaxValue);
         job.ReceiverLayers = NeedsReceiverLayers(job.SurfaceDeposits) && _sceneDocument is not null
             ? _objectVoxels.CaptureReceiverLayers(_sceneDocument, job.CullingMask ?? uint.MaxValue, false) : null;
-        job.WeatherTime = TimelineWeatherTime;
-        job.WaterTime = TimelineWeatherTime;
+        job.SceneLights = CollectSceneLights(job.CullingMask ?? uint.MaxValue);
+        job.WeatherTime = CurrentSamplingTime;
+        job.WaterTime = CurrentWaterSamplingTime;
         job.DeviceGeneration = _gpuState.DeviceGeneration;
         job.CameraName ??= GetActiveRenderCameraObject()?.Name ?? UiText.Get("场景视角");
         _exportQueue.Enqueue(job);
@@ -4533,6 +4548,7 @@ DockId=0x6A3C3007,0
         internal float Scale { get; set; }
         internal float[]? Materials { get; set; }
         internal string? CameraName { get; set; }
+        internal StableId? CameraId { get; init; }
         internal string? TimelineAsset { get; init; }
         internal VideoExportBatch? Video { get; init; }
         internal int TimelineFrame { get; init; }
@@ -5751,13 +5767,11 @@ DockId=0x6A3C3007,0
                 if (ImGui.Button(UiText.Get("剥离为独立资产"), new Vector2(-1F, 0F)))
                     StripEmbeddedVoxelData(selectedObject, component);
             }
-            if (hasEmbeddedData && string.IsNullOrWhiteSpace(data.Model) && ImGui.BeginPopupContextItem("##VoxelAnimationKeyMenu"))
+            if (ImGui.BeginPopupContextItem("##VoxelAnimationKeyMenu"))
             {
                 if (ImGui.MenuItem(UiText.Get("插入动画关键帧")))
                 {
-                    var animationComponent = selectedObject.Components.FirstOrDefault(SceneComponentTypes.IsAnimation);
-                    if (animationComponent is not null)
-                        InsertAnimationKey(selectedObject, SceneComponentTypes.ReadAnimation(animationComponent), 0, "VoxelModel", "VoxelData");
+                    InsertInspectorVoxelKey(selectedObject);
                 }
                 ImGui.EndPopup();
             }
@@ -5868,26 +5882,7 @@ DockId=0x6A3C3007,0
 
         if (SceneComponentTypes.IsAnimation(component))
         {
-            var animation = SceneComponentTypes.ReadAnimation(component);
-            var clip = animation.ClipAsset;
-            BeginInspectorField(UiText.Get("动画片段"), UiText.Get("动画片段资产路径；可在动画窗口中创建和编辑。"));
-            var changed = ImGui.InputText("##AnimationClip", ref clip, 512, ImGuiInputTextFlags.AutoSelectAll);
-            var playing = animation.Playing;
-            changed |= ImGui.Checkbox(UiText.Get("播放"), ref playing);
-            var loop = animation.Loop;
-            changed |= ImGui.Checkbox(UiText.Get("循环"), ref loop);
-            var speed = animation.Speed;
-            changed |= ImGui.DragFloat(UiText.Get("速度"), ref speed, .05F, -8F, 8F);
-            if (changed)
-            {
-                SceneComponentTypes.WriteAnimation(component, animation with { ClipAsset = clip, Playing = playing, Loop = loop, Speed = speed });
-                MarkSceneDocumentDirty();
-            }
-            if (ImGui.Button(UiText.Get("打开动画窗口")))
-            {
-                _showAnimationWindow = true;
-                _animationLinkedObjectId = GetSelectedSceneObject()?.Id;
-            }
+            DrawAnimationInspector(selectedObject, component);
             return;
         }
 
@@ -6402,6 +6397,7 @@ DockId=0x6A3C3007,0
         if (newPath is not null && !string.Equals(oldPath, newPath, StringComparison.Ordinal))
         {
             UpdateEditingAssetPath(oldPath, newPath);
+            RemapOpenTimelineAssets(oldPath, newPath);
             if (_sceneDocument is not null)
             {
                 var activeReferences = AssetReferences.UpdateReferences(_sceneDocument, oldPath, newPath);
@@ -7229,6 +7225,7 @@ DockId=0x6A3C3007,0
         _pluginCommandResults.Clear();
         _pluginCommandInputs.Clear();
         _pluginRuntime = prepared?.Runtime ?? new PluginScriptRuntime();
+        ResetProjectAnimation();
         ResetTimelineWeather();
         _project = project;
         _activeSceneRelativePath = preloadedModels?.ScenePath ?? FindStartupSceneRelativePath(project);
@@ -7309,6 +7306,8 @@ DockId=0x6A3C3007,0
         _pluginRuntime?.Dispose();
         _pluginRuntime = null;
         SaveProjectSettings();
+        ResetProjectAnimation();
+        ResetTimelineWeather();
         _project = null;
         _lastProjectSettingsSnapshot = string.Empty;
         _sceneDocument = null;

@@ -63,24 +63,54 @@ internal sealed partial class ImGuiEditorWindow
     private static long NowMilliseconds() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     /// <summary>把导出前的轨道完整性检查集中到一处，界面与自动化共用同一套判定</summary>
-    private static List<string> CollectTimelineExportIssues(TimelineAsset timeline)
+    private List<string> CollectTimelineExportIssues(TimelineAsset timeline)
     {
         var issues = new List<string>();
+        var ids = _sceneDocument?.Objects.Select(item => item.Id.Value).ToHashSet();
+        void CheckTarget(string id, bool allowName = false)
+        {
+            if (ids is null || string.IsNullOrWhiteSpace(id)) return;
+            if (Guid.TryParse(id, out var guid) ? ids.Contains(guid) :
+                allowName && _sceneDocument!.Objects.Any(item => item.Name == id)) return;
+            issues.Add(UiText.Format($"时间轴对象不存在：{id}"));
+        }
         for (var index = 0; index < timeline.ActivationRanges.Count; index++)
         {
             var range = timeline.ActivationRanges[index];
+            CheckTarget(range.ObjectId);
             if (string.IsNullOrWhiteSpace(range.ObjectId)) issues.Add(UiText.Format($"对象启用轨道第 {index + 1} 条尚未选择对象"));
             if (range.EndFrame < range.StartFrame) issues.Add(UiText.Format($"对象启用轨道第 {index + 1} 条结束帧早于起始帧"));
         }
         for (var index = 0; index < timeline.Clips.Count; index++)
         {
             var clip = timeline.Clips[index];
+            if (clip.StartFrame >= timeline.LengthFrames) continue;
+            CheckTarget(clip.ObjectId);
+            if (_project is not null && !string.IsNullOrWhiteSpace(clip.ClipAsset))
+            {
+                try
+                {
+                    var file = ResolveAnimationAssetPath(_project.RootPath, clip.ClipAsset);
+                    if (!file.EndsWith(ClipExtension, StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+                        issues.Add(UiText.Format($"找不到动画片段：{clip.ClipAsset}"));
+                }
+                catch (Exception ex) when (AnimationEditError(ex)) { issues.Add(ex.Message); }
+            }
             if (string.IsNullOrWhiteSpace(clip.ObjectId)) issues.Add(UiText.Format($"动画片段轨道第 {index + 1} 条尚未选择对象"));
             else if (string.IsNullOrWhiteSpace(clip.ClipAsset)) issues.Add(UiText.Format($"动画片段轨道第 {index + 1} 条尚未选择片段"));
             if (clip.EndFrame < clip.StartFrame) issues.Add(UiText.Format($"动画片段轨道第 {index + 1} 条结束帧早于起始帧"));
         }
         for (var index = 0; index < timeline.Events.Count; index++)
-            if (string.IsNullOrWhiteSpace(timeline.Events[index].Action)) issues.Add(UiText.Format($"条件事件第 {index + 1} 条尚未填写动作"));
+        {
+            var marker = timeline.Events[index];
+            if (marker.Frame >= timeline.LengthFrames) continue;
+            CheckTarget(marker.TargetObjectId, true);
+            if (string.IsNullOrWhiteSpace(marker.TargetObjectId)) issues.Add(UiText.Format($"条件事件第 {index + 1} 条尚未选择对象"));
+            if (marker.Action.Trim().ToLowerInvariant() is not ("visible" or "hidden" or "animation.play" or "animation.stop"))
+                issues.Add(UiText.Format($"条件事件第 {index + 1} 条动作无效"));
+            if (marker.Condition.Trim().ToLowerInvariant() is not ("" or "always" or "visible" or "hidden"))
+                issues.Add(UiText.Format($"条件事件第 {index + 1} 条条件无效"));
+        }
         return issues;
     }
 
@@ -141,19 +171,20 @@ internal sealed partial class ImGuiEditorWindow
                     foreach (var placement in timeline.Clips)
                     {
                         cancellation.ThrowIfCancellationRequested();
+                        if (placement.StartFrame >= timeline.LengthFrames) continue;
                         var clipPath = placement.ClipAsset.Replace('\\', '/');
                         if (clips.ContainsKey(clipPath)) continue;
-                        var fullPath = Path.Combine(project.RootPath, clipPath.Replace('/', Path.DirectorySeparatorChar));
-                        var clip = JsonSerializer.Deserialize<AnimationClip>(File.ReadAllText(fullPath))
+                        var fullPath = ResolveAnimationAssetPath(project.RootPath, clipPath);
+                        var clip = JsonSerializer.Deserialize<AnimationClip>(File.ReadAllText(fullPath), AnimationJsonOptions)
                             ?? throw new InvalidDataException(UiText.Format($"动画片段无效：{clipPath}"));
                         clip.Normalize();
                         clips.Add(clipPath, clip);
-                        foreach (var key in clip.Keyframes.Where(item => item.ComponentType == "VoxelModel" && item.Parameter == "VoxelData" && !string.IsNullOrWhiteSpace(item.SnapshotAsset)))
+                        foreach (var key in clip.Keyframes.Where(item => item.Frame <= clip.LengthFrames && item.ComponentType == "VoxelModel" && item.Parameter == "VoxelData" && !string.IsNullOrWhiteSpace(item.SnapshotAsset)))
                         {
                             cancellation.ThrowIfCancellationRequested();
                             var snapshotPath = key.SnapshotAsset.Replace('\\', '/');
                             if (!voxelSnapshots.ContainsKey(snapshotPath))
-                                voxelSnapshots.Add(snapshotPath, File.ReadAllText(Path.Combine(project.RootPath, snapshotPath.Replace('/', Path.DirectorySeparatorChar))));
+                                voxelSnapshots.Add(snapshotPath, File.ReadAllText(ResolveAnimationAssetPath(project.RootPath, snapshotPath)));
                         }
                     }
                     var worlds = new Dictionary<StableId, VoxelWorld>();
@@ -299,7 +330,7 @@ internal sealed partial class ImGuiEditorWindow
             }
             var outputIndex = batch.Completed;
             var timelineFrame = (int)((long)outputIndex * batch.Timeline.FrameRate / batch.FrameRate);
-            var next = new ExportJob(Path.Combine(batch.FramesDirectory, $"帧-{outputIndex:000000}.png"), template.Settings)
+            var next = new ExportJob(Path.Combine(batch.FramesDirectory, $"帧-{outputIndex:000000}.png"), template.Settings.CloneForExport())
             {
                 Camera = template.Camera, CameraName = template.CameraName, CullingMask = template.CullingMask,
                 Video = batch, TimelineFrame = timelineFrame, Size = template.Size, Scale = template.Scale,

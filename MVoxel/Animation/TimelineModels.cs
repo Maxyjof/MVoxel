@@ -42,12 +42,35 @@ public sealed class TimelineEventMarker
 /// <summary>跨对象统筹动画片段、对象启用状态与条件事件的时间轴资产</summary>
 public sealed class TimelineAsset
 {
+    public const int MaxFrame = 10_000_000;
     public string Name { get; set; } = UiText.Get("时间轴");
     public int FrameRate { get; set; } = 30;
     public int LengthFrames { get; set; } = 300;
     public List<TimelineActivationRange> ActivationRanges { get; set; } = [];
     public List<TimelineClipPlacement> Clips { get; set; } = [];
     public List<TimelineEventMarker> Events { get; set; } = [];
+
+    // 换帧率时按绝对时间重采样所有端点，包括暂时落在播放范围外的轨道。
+    public int ChangeFrameRate(int rate, int playhead)
+    {
+        var oldRate = Math.Max(1, FrameRate);
+        FrameRate = Math.Clamp(rate, 1, 240);
+        int ConvertFrame(int frame) => (int)Math.Clamp(
+            Math.Round(frame * (double)FrameRate / oldRate, MidpointRounding.AwayFromZero), 0, MaxFrame);
+        LengthFrames = Math.Max(1, ConvertFrame(LengthFrames));
+        foreach (var range in ActivationRanges)
+        {
+            range.StartFrame = ConvertFrame(range.StartFrame);
+            range.EndFrame = ConvertFrame(range.EndFrame);
+        }
+        foreach (var clip in Clips)
+        {
+            clip.StartFrame = ConvertFrame(clip.StartFrame);
+            clip.EndFrame = ConvertFrame(clip.EndFrame);
+        }
+        foreach (var marker in Events) marker.Frame = ConvertFrame(marker.Frame);
+        return Math.Min(ConvertFrame(playhead), LengthFrames);
+    }
 
     public void Normalize()
     {

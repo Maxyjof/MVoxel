@@ -73,7 +73,21 @@ public static partial class SceneComponentTypes
 
     public static bool IsAnimation(ComponentRecord? component) => component is not null && string.Equals(component.TypeId, Animation, StringComparison.Ordinal);
     public static ComponentRecord CreateAnimation(AnimationComponentData data) => new() { TypeId = Animation, SchemaVersion = 1, Data = JsonSerializer.SerializeToElement(data.Normalize(), JsonOptions) };
-    public static AnimationComponentData ReadAnimation(ComponentRecord component) => IsAnimation(component) && component.Data.ValueKind == JsonValueKind.Object ? component.Data.Deserialize<AnimationComponentData>()?.Normalize() ?? new AnimationComponentData() : new AnimationComponentData();
+    public static AnimationComponentData ReadAnimation(ComponentRecord component)
+    {
+        if (!IsAnimation(component) || component.Data.ValueKind != JsonValueKind.Object) return new();
+        try { return component.Data.Deserialize<AnimationComponentData>(JsonOptions)?.Normalize() ?? new(); }
+        catch (JsonException)
+        {
+            // 单个字段损坏也保留片段引用，禁止用默认值自动开启播放或录制。
+            foreach (var property in component.Data.EnumerateObject())
+                if (property.Name.Equals("clipAsset", StringComparison.OrdinalIgnoreCase) &&
+                    property.Value.ValueKind == JsonValueKind.String)
+                    return new AnimationComponentData { ClipAsset = property.Value.GetString() ?? string.Empty }.Normalize();
+            return new();
+        }
+    }
+
     public static void WriteAnimation(ComponentRecord component, AnimationComponentData data)
     {
         if (!IsAnimation(component)) throw new ArgumentException(UiText.Get("组件记录不是动画组件"), nameof(component));

@@ -50,14 +50,23 @@ internal sealed partial class ImGuiEditorWindow
     }
 
     /// <summary>把时间轴应用回窗口；saved 为真时同步已保存快照</summary>
-    private void ApplyTimelineToWindow(TimelineAsset timeline, string? relativePath, bool saved)
+    private void ApplyTimelineToWindow(TimelineAsset timeline, string? relativePath, bool saved, int? frame = null)
     {
+        var switched = !string.IsNullOrWhiteSpace(relativePath) &&
+            !string.Equals(_timelineAssetPath, relativePath, StringComparison.OrdinalIgnoreCase);
+        if (switched)
+        {
+            ResetTimelineEditing();
+            _timelineAssetPath = relativePath!;
+            _timelineSavedState = string.Empty;
+        }
+        else BeginTimelineEdit();
         _timelineAsset = timeline;
-        if (!string.IsNullOrWhiteSpace(relativePath)) _timelineAssetPath = relativePath;
-        _timelineFrame = Math.Clamp(_timelineFrame, 0, Math.Max(1, timeline.LengthFrames));
-        _timelineWeatherFrame = _timelineFrame;
+        _timelineSelection = -1;
+        _timelineState = null;
+        SeekTimelineFrame(frame ?? _timelineFrame);
         _showTimelineWindow = true;
-        if (saved) _timelineSavedState = JsonSerializer.Serialize(timeline);
+        if (saved) _timelineSavedState = TimelineState;
     }
 
     /// <summary>时间轴窗口状态与轨道的只读摘要</summary>
@@ -73,13 +82,17 @@ internal sealed partial class ImGuiEditorWindow
         currentFrame = _timelineFrame,
         currentSeconds = Math.Round(_timelineFrame / (double)Math.Max(1, _timelineAsset.FrameRate), 3),
         playing = _timelineWeatherPlaying,
+        reverse = _timelineReverse,
+        loop = _timelineRepeat,
+        previewSpeed = _timelinePlaybackSpeed,
+        previewTracks = _timelineScenePreview,
         activationCount = _timelineAsset.ActivationRanges.Count,
         clipCount = _timelineAsset.Clips.Count,
         eventCount = _timelineAsset.Events.Count,
     };
 
     /// <summary>时间轴是否可用作视频导出，与界面导出前的判定一致</summary>
-    private static object DescribeTimelineValidation(TimelineAsset timeline)
+    private object DescribeTimelineValidation(TimelineAsset timeline)
     {
         var issues = CollectTimelineExportIssues(timeline);
         return new
@@ -117,14 +130,17 @@ internal sealed partial class ImGuiEditorWindow
         var targetRelative = targetFull is null
             ? null : Path.GetRelativePath(project.AssetsPath, targetFull).Replace('\\', '/');
         var saved = false;
-        if (save && targetFull is not null)
+        if (targetFull is not null)
         {
             var current = string.IsNullOrWhiteSpace(_timelineAssetPath) ? null : ResolveTimelinePath(_timelineAssetPath);
             var sameAsCurrent = current is not null && string.Equals(current, targetFull, StringComparison.OrdinalIgnoreCase);
             if (File.Exists(targetFull) && !sameAsCurrent && !overwrite)
                 throw new InvalidOperationException(UiText.Get("目标时间轴已存在，如需覆盖请传 overwrite=true"));
-            targetRelative = WriteTimelineAsset(timeline, targetFull);
-            saved = true;
+            if (save)
+            {
+                targetRelative = WriteTimelineAsset(timeline, targetFull);
+                saved = true;
+            }
         }
         ApplyTimelineToWindow(timeline, targetRelative, saved);
         var state = DescribeTimelineState();
@@ -145,12 +161,14 @@ internal sealed partial class ImGuiEditorWindow
             "activationRanges", "clips", "events", "addActivation", "addClip", "addEvent",
             "removeActivation", "removeClip", "removeEvent", "save", "path", "overwrite");
         var timeline = CloneTimeline(_timelineAsset);
-        if (ReadNumber(arguments, "frameRate") is { } frameRate) timeline.FrameRate = (int)Math.Round(frameRate);
-        timeline.FrameRate = Math.Clamp(timeline.FrameRate, 1, 240);
-        //改帧率后按秒数换算，保持原有时间跨度
+        var frame = _timelineFrame;
+        // 仅换算已有轨道，新传入的轨道使用目标帧率。
+        if (ReadNumber(arguments, "frameRate") is { } frameRate)
+            frame = timeline.ChangeFrameRate((int)Math.Clamp(Math.Round(frameRate), 1, 240), frame);
         if (ReadNumber(arguments, "durationSeconds") is { } seconds)
-            timeline.LengthFrames = (int)Math.Round(seconds * timeline.FrameRate);
-        if (ReadNumber(arguments, "lengthFrames") is { } lengthFrames) timeline.LengthFrames = (int)Math.Round(lengthFrames);
+            timeline.LengthFrames = (int)Math.Clamp(Math.Round(seconds * timeline.FrameRate), 1, TimelineAsset.MaxFrame);
+        if (ReadNumber(arguments, "lengthFrames") is { } lengthFrames)
+            timeline.LengthFrames = (int)Math.Clamp(Math.Round(lengthFrames), 1, TimelineAsset.MaxFrame);
         if (ReadString(arguments, "name") is { } name) timeline.Name = name;
         if (TryReadActivationArray(arguments, "activationRanges") is { } ranges) timeline.ActivationRanges = ranges;
         if (TryReadClipArray(arguments, "clips") is { } clips) timeline.Clips = clips;
@@ -186,7 +204,7 @@ internal sealed partial class ImGuiEditorWindow
             targetRelative = WriteTimelineAsset(timeline, targetFull);
             saved = true;
         }
-        ApplyTimelineToWindow(timeline, targetRelative, saved);
+        ApplyTimelineToWindow(timeline, targetRelative, saved, frame);
         var state = DescribeTimelineState();
         return new
         {
@@ -228,9 +246,8 @@ internal sealed partial class ImGuiEditorWindow
         var frame = ReadInteger(arguments, "frame") ??
             (ReadNumber(arguments, "seconds") is { } seconds ? (int)Math.Round(seconds * _timelineAsset.FrameRate) : (int?)null);
         if (frame is null) throw new ArgumentException(UiText.Get("需要 frame 或 seconds"));
-        _timelineWeatherPlaying = false;
-        _timelineFrame = Math.Clamp(frame.Value, 0, _timelineAsset.LengthFrames);
-        _timelineWeatherFrame = _timelineFrame;
+        _timelineScenePreview = true;
+        SeekTimelineFrame(frame.Value);
         return DescribeTimelineState();
     });
 
@@ -238,9 +255,14 @@ internal sealed partial class ImGuiEditorWindow
     private object SetTimelinePlaying(bool playing) => RunOnUi(() =>
     {
         _showTimelineWindow = true;
-        if (playing && _timelineFrame >= _timelineAsset.LengthFrames) _timelineFrame = 0;
-        _timelineWeatherFrame = _timelineFrame;
-        _timelineWeatherPlaying = playing;
+        _timelineWeatherPlaying = false;
+        if (playing)
+        {
+            _timelineRepeat = false;
+            _timelinePlaybackSpeed = 1;
+            _timelineScenePreview = true;
+            ToggleTimelinePlayback(false);
+        }
         return DescribeTimelineState();
     });
 

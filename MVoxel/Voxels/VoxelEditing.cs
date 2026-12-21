@@ -303,6 +303,8 @@ public sealed class VoxelStrokeCommand : IEditorCommand
     /// </summary>
     public int ChangedCellCount => _edits.Length;
 
+    internal VoxelWorld EditedWorld => _world;
+
     /// <summary>
     /// 逐格前后差异，供事务日志记录
     /// </summary>

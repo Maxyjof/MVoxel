@@ -580,7 +580,6 @@ internal sealed partial class ImGuiEditorWindow
         _voxelHistory.Execute(command);
         _pipeline?.ResetAccumulation();
         MarkSceneDocumentDirty();
-        RecordVoxelAnimationFrame(target, command.ChangedCellCount);
         SetStatus(UiText.Format($"{name} · {target.Name} · {command.ChangedCellCount:N0} 格（可撤销）"));
         return true;
     }

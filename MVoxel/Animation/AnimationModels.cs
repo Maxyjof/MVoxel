@@ -23,6 +23,13 @@ public sealed class AnimationCurve
     public AnimationInterpolation Mode { get; set; } = AnimationInterpolation.Linear;
     public float LeftTangent { get; set; } = 1F;
     public float RightTangent { get; set; } = 1F;
+
+    internal void Normalize()
+    {
+        if (!Enum.IsDefined(Mode)) Mode = AnimationInterpolation.Linear;
+        LeftTangent = float.IsFinite(LeftTangent) ? Math.Clamp(LeftTangent, -4F, 4F) : 1F;
+        RightTangent = float.IsFinite(RightTangent) ? Math.Clamp(RightTangent, -4F, 4F) : 1F;
+    }
 }
 
 public sealed class AnimationKeyframe
@@ -32,7 +39,11 @@ public sealed class AnimationKeyframe
     public string ComponentType { get; set; } = string.Empty;
     public string Parameter { get; set; } = string.Empty;
     public float[] Values { get; set; } = [];
+    // 保留整数格的精确坐标，避免大场景远离原点后相邻帧落到同一格。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long[]? GridPosition { get; set; }
     public string SnapshotAsset { get; set; } = string.Empty;
+    public bool SnapshotLocal { get; set; }
     public AnimationCurve LeftCurve { get; set; } = new();
     public AnimationCurve RightCurve { get; set; } = new();
     public AnimationTransitionSide TransitionSide { get; set; } = AnimationTransitionSide.Both;
@@ -41,6 +52,7 @@ public sealed class AnimationKeyframe
 public sealed class AnimationClip
 {
     public string Name { get; set; } = UiText.Get("动画片段");
+    public string RootObjectId { get; set; } = string.Empty;
     public int FrameRate { get; set; } = 30;
     public int LengthFrames { get; set; } = 60;
     public List<AnimationKeyframe> Keyframes { get; set; } = [];
@@ -49,19 +61,25 @@ public sealed class AnimationClip
     public void Normalize()
     {
         Name ??= UiText.Get("动画片段");
+        RootObjectId ??= string.Empty;
         Keyframes ??= [];
         VisibleParameters ??= new HashSet<string>(StringComparer.Ordinal);
         FrameRate = Math.Clamp(FrameRate, 1, 240);
         LengthFrames = Math.Clamp(LengthFrames, 1, 1_000_000);
-        Keyframes.RemoveAll(key => key is null || key.Frame < 0 || key.Frame > LengthFrames || key.Values is null);
+        // 缩短片段只改变播放区间。长度以外的关键帧保留在资产中，再次延长即可恢复。
+        Keyframes.RemoveAll(key => key is null || key.Frame is < 0 or > 1_000_000);
         foreach (var key in Keyframes)
         {
             key.ObjectId ??= string.Empty;
             key.ComponentType ??= string.Empty;
             key.Parameter ??= string.Empty;
-            key.SnapshotAsset ??= string.Empty;
+            key.Values ??= [];
+            key.SnapshotAsset = key.SnapshotAsset?.Replace('\\', '/') ?? string.Empty;
             key.LeftCurve ??= new AnimationCurve();
             key.RightCurve ??= new AnimationCurve();
+            key.LeftCurve.Normalize();
+            key.RightCurve.Normalize();
+            if (!Enum.IsDefined(key.TransitionSide)) key.TransitionSide = AnimationTransitionSide.Both;
         }
         VisibleParameters.RemoveWhere(string.IsNullOrWhiteSpace);
     }
@@ -81,7 +99,8 @@ public sealed record AnimationComponentData
     {
         ClipAsset = ClipAsset?.Replace('\\', '/') ?? string.Empty;
         Speed = float.IsFinite(Speed) ? Math.Clamp(Speed, -8F, 8F) : 1F;
-        CurrentFrame = Math.Max(0, CurrentFrame);
+        CurrentFrame = Math.Clamp(CurrentFrame, 0, 1_000_000);
+        if (!double.IsFinite(PlaybackTimeSeconds) || PlaybackTimeSeconds < 0) PlaybackTimeSeconds = 0;
         return this;
     }
 }

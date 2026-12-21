@@ -46,6 +46,17 @@ public static class AssetReferences
         {
             foreach (var component in sceneObject.Components)
             {
+                if (SceneComponentTypes.IsAnimation(component) && component.Data.ValueKind == JsonValueKind.Object)
+                {
+                    var record = JsonNode.Parse(component.Data.GetRawText())!.AsObject();
+                    var count = UpdatePath(record, "clipAsset", oldPath, newPath) + UpdatePath(record, "ClipAsset", oldPath, newPath);
+                    if (count > 0)
+                    {
+                        component.Data = JsonSerializer.SerializeToElement(record);
+                        updated += count;
+                    }
+                    continue;
+                }
                 if (!SceneComponentTypes.IsVoxelModel(component) ||
                     component.Data.ValueKind != JsonValueKind.Object) continue;
 
@@ -89,7 +100,9 @@ public static class AssetReferences
         {
             var extension = Path.GetExtension(file);
             if (!extension.Equals(".mvox", StringComparison.OrdinalIgnoreCase) &&
-                !extension.Equals(".prefab", StringComparison.OrdinalIgnoreCase)) continue;
+                !extension.Equals(".prefab", StringComparison.OrdinalIgnoreCase) &&
+                !(file.EndsWith(".mvtimeline.json", StringComparison.OrdinalIgnoreCase) && oldPath.EndsWith(".mvanim.json", StringComparison.OrdinalIgnoreCase)) &&
+                !(file.EndsWith(".mvanim.json", StringComparison.OrdinalIgnoreCase) && oldPath.EndsWith(".voxel.json", StringComparison.OrdinalIgnoreCase))) continue;
             var content = File.ReadAllText(file);
             var updated = ReplaceQuotedPath(content, oldPath, newPath);
             if (updated == content) continue;
@@ -134,6 +147,8 @@ public static class AssetReferences
     {
         foreach (var component in sceneObject.Components)
         {
+            if (SceneComponentTypes.IsAnimation(component) && PathEquals(SceneComponentTypes.ReadAnimation(component).ClipAsset, assetRelativePath))
+                return true;
             if (!SceneComponentTypes.IsVoxelModel(component) ||
                 component.Data.ValueKind != JsonValueKind.Object) continue;
             var data = component.Data;
