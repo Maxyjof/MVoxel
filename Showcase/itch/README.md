@@ -1,5 +1,7 @@
 # MVoxel 的 itch 主题素材
 
+正文配图 [CoastalDrift.png](CoastalDrift.png) 取自绿色版的英文动画布局。用 MCP 在 TidalPoint3 的副本中选中帆船，记录五个位置关键帧和四个缩放关键帧，框选其中三个。截图停在第 60 帧，展示灯塔全景和下方的轨道。
+
 在 Edit theme 的 Images 面板预览。两套方案的 Background 均使用 Center、Fixed 和 Repeat None，按 1920 像素宽的桌面浏览器构图。
 
 - A 保留蓝色标志横幅，背景选择 NightValley.png。

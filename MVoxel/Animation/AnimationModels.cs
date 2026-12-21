@@ -53,8 +53,9 @@ public sealed class AnimationClip
 {
     public string Name { get; set; } = UiText.Get("动画片段");
     public string RootObjectId { get; set; } = string.Empty;
-    public int FrameRate { get; set; } = 30;
-    public int LengthFrames { get; set; } = 60;
+    public const int DefaultFrameRate = 30;
+    public int FrameRate { get; set; } = DefaultFrameRate;
+    public int LengthFrames { get; set; } = DefaultFrameRate * 2;
     public List<AnimationKeyframe> Keyframes { get; set; } = [];
     public HashSet<string> VisibleParameters { get; set; } = new(StringComparer.Ordinal);
 

@@ -44,8 +44,8 @@ public sealed class TimelineAsset
 {
     public const int MaxFrame = 10_000_000;
     public string Name { get; set; } = UiText.Get("时间轴");
-    public int FrameRate { get; set; } = 30;
-    public int LengthFrames { get; set; } = 300;
+    public int FrameRate { get; set; } = AnimationClip.DefaultFrameRate;
+    public int LengthFrames { get; set; } = AnimationClip.DefaultFrameRate * 10;
     public List<TimelineActivationRange> ActivationRanges { get; set; } = [];
     public List<TimelineClipPlacement> Clips { get; set; } = [];
     public List<TimelineEventMarker> Events { get; set; } = [];

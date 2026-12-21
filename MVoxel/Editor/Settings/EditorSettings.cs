@@ -267,7 +267,7 @@ public sealed class ProjectSettingsDocument
     public string ExportDialogTimelineAsset = string.Empty;
 
     /// <summary>视频导出帧率</summary>
-    public int ExportDialogVideoFrameRate = 30;
+    public int ExportDialogVideoFrameRate = MVoxel.Animation.AnimationClip.DefaultFrameRate;
 
     /// <summary>视频导出起始帧</summary>
     public int ExportDialogVideoStartFrame;

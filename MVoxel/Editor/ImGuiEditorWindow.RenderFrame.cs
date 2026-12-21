@@ -15,6 +15,7 @@ internal sealed partial class ImGuiEditorWindow
     private bool _showFramePresetManager;
     private bool _showExportDialog;
     private TimelineAsset? _clipExport;
+    private int _clipOutputRate = AnimationClip.DefaultFrameRate;
     private SceneDocument? _clipExportScene;
 
     private void OpenClipVideoExport(SceneObject root, AnimationComponentData animation, AnimationClip clip)
@@ -30,7 +31,7 @@ internal sealed partial class ImGuiEditorWindow
             }]
         };
         _projectSettings.ExportDialogFormat = "video";
-        _projectSettings.ExportDialogVideoFrameRate = clip.FrameRate;
+        _clipOutputRate = clip.FrameRate;
         _showExportDialog = true;
     }
 
@@ -151,16 +152,21 @@ internal sealed partial class ImGuiEditorWindow
                 catch (Exception ex) when (AnimationEditError(ex)) { ImGui.TextWrapped(ex.Message); }
                 finally { ImGui.EndCombo(); }
             }
-            var frameRate = settings.ExportDialogVideoFrameRate;
-            if (ImGui.InputInt(UiText.Get("视频帧率"), ref frameRate)) settings.ExportDialogVideoFrameRate = Math.Clamp(frameRate, 1, 240);
+            var frameRate = direct is not null ? _clipOutputRate : settings.ExportDialogVideoFrameRate;
+            if (ImGui.InputInt(UiText.Get("视频帧率"), ref frameRate))
+            {
+                frameRate = Math.Clamp(frameRate, 1, 240);
+                if (direct is not null) _clipOutputRate = frameRate;
+                else settings.ExportDialogVideoFrameRate = frameRate;
+            }
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("视频帧率，时长由所选时间轴决定"));
             if (direct is not null || string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset))
             {
                 var source = direct ?? _timelineAsset;
                 if (direct is not null) ImGui.TextDisabled(UiText.Get("按片段原速正向导出一次"));
-                var frames = (long)Math.Ceiling(source.LengthFrames * (double)settings.ExportDialogVideoFrameRate /
+                var frames = (long)Math.Ceiling(source.LengthFrames * (double)frameRate /
                     Math.Max(1, source.FrameRate));
-                ImGui.TextDisabled(UiText.Format($"当前时间轴将渲染 {frames} 帧，约 {frames / (double)Math.Max(1, settings.ExportDialogVideoFrameRate):0.00} 秒"));
+                ImGui.TextDisabled(UiText.Format($"当前时间轴将渲染 {frames} 帧，约 {frames / (double)Math.Max(1, frameRate):0.00} 秒"));
             }
             if (direct is null && string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset) && TimelineIsDirty)
                 ImGui.TextDisabled(UiText.Get("当前时间轴有未保存修改，导出使用窗口中的最新内容"));
@@ -272,7 +278,7 @@ internal sealed partial class ImGuiEditorWindow
                 }
                 var outputPath = NativeDialogs.SaveFile(UiText.Get("保存视频"), UiText.Get("MP4 视频\0*.mp4\0\0"), "mp4", UiText.Format($"视频-{DateTime.Now:yyyyMMdd-HHmmss}.mp4"));
                 if (string.IsNullOrWhiteSpace(outputPath)) { ImGui.EndDisabled(); ImGui.End(); return; }
-                var export = StartVideoExport(outputPath, timeline, settings.ExportDialogVideoFrameRate,
+                var export = StartVideoExport(outputPath, timeline, _clipExport is not null ? _clipOutputRate : settings.ExportDialogVideoFrameRate,
                     _clipExport is not null || string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset) ? null : settings.ExportDialogTimelineAsset);
                 if (!export.Started) { ImGui.EndDisabled(); ImGui.End(); return; }
             }

@@ -47,64 +47,96 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (!visible || !_showAnimationWindow) return;
             _clipFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
-            ImGui.Checkbox(UiText.Get("锁定动画对象"), ref _animationWindowLocked);
             if (!_animationWindowLocked && _selectedSceneObjectId is not null) _animationLinkedObjectId = _selectedSceneObjectId;
             var root = _sceneDocument?.Objects.FirstOrDefault(o => o.Id == _animationLinkedObjectId);
             if (_project is null || root is null)
             {
                 StopAnimationPreview();
-                ImGui.TextDisabled(UiText.Get("请选择带动画组件的对象"));
+                _animationWindowLocked = false;
+                ImGui.SeparatorText(UiText.Get("开始制作动画"));
+                ImGui.TextWrapped(UiText.Get("先在层级中选一个对象，例如要移动的帆船。"));
                 return;
             }
-            ImGui.SameLine();
-            ImGui.TextUnformatted(UiText.Format($"根节点：{root.Name}"));
             var component = root.Components.FirstOrDefault(SceneComponentTypes.IsAnimation);
             if (component is null)
             {
                 StopAnimationPreview();
+                if (_animationWindowLocked) ImGui.Checkbox(UiText.Get("固定对象"), ref _animationWindowLocked);
                 if (root.Locked)
                 {
                     ImGui.TextDisabled(UiText.Get("请先解锁对象再添加动画组件。"));
                     return;
                 }
-                if (ImGui.Button(UiText.Get("添加动画组件")))
+                ImGui.SeparatorText(root.Name);
+                ImGui.TextWrapped(UiText.Get("新建片段后，先记录起点，再把播放头移到下一帧并移动对象。"));
+                if (ImGui.Button(UiText.Get("新建动画片段")))
                 {
-                    root.Components.Add(SceneComponentTypes.CreateAnimation(new AnimationComponentData()));
-                    MarkSceneDocumentDirty();
+                    var data = new AnimationComponentData();
+                    var path = NewClipPath(root);
+                    SaveAnimationAsset(path, new AnimationClip { Name = Path.GetFileName(path)[..^ClipExtension.Length], RootObjectId = root.Id.ToString() });
+                    root.Components.Add(SceneComponentTypes.CreateAnimation(data));
+                    BindClip(root, data, path);
+                }
+                if (ClipButton(UiText.Get("使用已有片段"))) ImGui.OpenPopup("##existingClip");
+                if (ImGui.BeginPopup("##existingClip"))
+                {
+                    try
+                    {
+                        if (ImGui.IsWindowAppearing()) _timelineClipPaths = FindTimelineAssets(true);
+                        if (_timelineClipPaths.Length == 0) ImGui.TextDisabled(UiText.Get("没有动画片段"));
+                        foreach (var asset in _timelineClipPaths)
+                        {
+                            if (!ImGui.Selectable(asset) || LoadAnimationClip(asset) is null) continue;
+                            var path = ResolveAnimationAssetPath(_project.RootPath, asset);
+                            var data = new AnimationComponentData();
+                            root.Components.Add(SceneComponentTypes.CreateAnimation(data));
+                            BindClip(root, data, path);
+                            break;
+                        }
+                    }
+                    finally { ImGui.EndPopup(); }
                 }
                 return;
             }
             var animation = SceneComponentTypes.ReadAnimation(component);
             SelectClipContext(root, animation);
-            DrawClipChooser(root, animation);
-            if (LoadAnimationClip(animation.ClipAsset) is not { } clip)
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(font * .57F, font * .42F));
+            ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0);
+            ImGui.PushStyleColor(ImGuiCol.FrameBg, ImGui.GetStyle().Colors[(int)ImGuiCol.TableHeaderBg]);
+            SceneObject[] nodes;
+            try
             {
-                ImGui.TextDisabled(UiText.Get("新建或选择片段后即可插入关键帧。"));
-                return;
+                nodes = EnumerateAnimationObjects(root).ToArray();
+                DrawClipHeader(root, animation, nodes);
             }
-            if (ClipButton(UiText.Get("另存为动画片段"))) { SaveAnimationClipAs(root, animation, clip); return; }
-            if (ClipButton(UiText.Get("导出片段视频"))) OpenClipVideoExport(root, animation, clip);
-
-            PrepareClipTracks(clip);
-            DrawClipTransport(root, animation, clip);
-            var objects = EnumerateAnimationObjects(root).ToArray();
-            var target = objects.FirstOrDefault(o => o.Id == _clipTargetId) ?? root;
-            ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, font * 15F));
-            if (ImGui.BeginCombo("##clipNode", target.Name))
+            finally
             {
-                foreach (var item in objects)
-                {
-                    if (ImGui.Selectable($"{item.Name}##{item.Id}", target == item))
-                    {
-                        target = item;
-                        _clipTargetId = item.Id;
-                    }
-                }
-                ImGui.EndCombo();
+                ImGui.PopStyleColor();
+                ImGui.PopStyleVar(2);
             }
-            DrawKeyInsertion(root, target, animation);
-            DrawClipTracks(root, objects, animation, clip);
-            DrawKeyInspector(root, animation, clip);
+            if (LoadAnimationClip(animation.ClipAsset) is not { } current) return;
+            PrepareClipTracks(current);
+            if (_clipSelection.Count == 0) _showClipKeyDetails = false;
+            var details = _showClipKeyDetails;
+            var width = ImGui.GetContentRegionAvail().X;
+            var wide = details && width >= font * 62 && ImGui.GetContentRegionAvail().Y >= ImGui.GetFrameHeight() * 5;
+            var height = Math.Max(ImGui.GetFrameHeight() * 5, ImGui.GetContentRegionAvail().Y);
+            if (wide) ImGui.BeginChild("##keyArea", new Vector2(width - font * 26 - ImGui.GetStyle().ItemSpacing.X, height));
+            try { DrawClipTracks(root, nodes, animation, current); }
+            finally { if (wide) ImGui.EndChild(); }
+            if (!details || _clipSelection.Count == 0) return;
+            if (wide)
+            {
+                ImGui.SameLine();
+                ImGui.BeginChild("##clipDetails", new Vector2(0, height), ImGuiChildFlags.Borders);
+            }
+            ImGui.PushItemWidth(Math.Max(font * 4, ImGui.GetContentRegionAvail().X - font * 10));
+            try { DrawKeyInspector(root, animation, current); }
+            finally
+            {
+                ImGui.PopItemWidth();
+                if (wide) ImGui.EndChild();
+            }
         }
         catch (Exception ex) when (AnimationEditError(ex))
         {
@@ -116,6 +148,41 @@ internal sealed partial class ImGuiEditorWindow
             _clipCommand = ImGuiKey.None;
             ImGui.End();
         }
+    }
+
+    private bool _showClipKeyDetails;
+
+    private void DrawClipHeader(SceneObject root, AnimationComponentData animation, SceneObject[] objects)
+    {
+        var width = ImGui.GetContentRegionAvail().X;
+        DrawClipChooser(root, animation);
+        if (LoadAnimationClip(animation.ClipAsset) is not { } clip)
+        {
+            if (!string.IsNullOrWhiteSpace(_clipAsset) && ClipButton(UiText.Get("新建片段"))) CreateBoundClip(root, animation);
+            ImGui.TextDisabled(UiText.Get("新建或选择片段后即可插入关键帧。"));
+            return;
+        }
+        if (ClipButton(UiText.Get("片段选项"))) ImGui.OpenPopup("##clipOptions");
+        if (ImGui.BeginPopup("##clipOptions"))
+        {
+            try
+            {
+                if (ImGui.MenuItem(UiText.Get("新建片段"))) { CreateBoundClip(root, animation); return; }
+                if (ImGui.MenuItem(UiText.Get("另存为动画片段"))) { SaveAnimationClipAs(root, animation, clip); return; }
+                ImGui.Separator();
+                DrawClipSettings(root, animation, clip);
+            }
+            finally { ImGui.EndPopup(); }
+        }
+        if (ClipButton(UiText.Get("导出视频"))) OpenClipVideoExport(root, animation, clip);
+        PrepareClipTracks(clip);
+        var target = objects.FirstOrDefault(o => o.Id == _clipTargetId) ?? root;
+        var font = ImGui.GetFontSize();
+        var offset = (width - ImGui.GetFrameHeight() * 5 - ImGui.GetStyle().ItemSpacing.X * 4) * .5F;
+        if (width > font * 92 && ImGui.GetItemRectMax().X + font < ImGui.GetCursorScreenPos().X + offset)
+            ImGui.SameLine(ImGui.GetCursorPosX() + offset);
+        DrawClipTransport(root, animation, clip);
+        DrawKeyInsertion(root, target, animation, objects);
     }
 
     private static void ClipSameLine(float width)
@@ -132,8 +199,16 @@ internal sealed partial class ImGuiEditorWindow
 
     private void DrawClipChooser(SceneObject root, AnimationComponentData animation)
     {
-        ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X, ImGui.GetFontSize() * 18F));
-        if (ImGui.BeginCombo("##clipAsset", string.IsNullOrWhiteSpace(_clipAsset) ? UiText.Get("请选择动画片段") : _clipAsset))
+        var font = ImGui.GetFontSize();
+        var name = Path.GetFileName(_clipAsset);
+        if (name.EndsWith(ClipExtension, StringComparison.OrdinalIgnoreCase)) name = name[..^ClipExtension.Length];
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(ToColor(EditorPalette.Accent), root.Name);
+        if (ClipIconButton(ClipIcon.Pin, UiText.Get("固定对象"), _animationWindowLocked))
+            _animationWindowLocked = !_animationWindowLocked;
+        ClipSameLine(font * 15);
+        ImGui.SetNextItemWidth(Math.Max(font * 5, Math.Min(ImGui.GetContentRegionAvail().X, font * 16)));
+        if (ImGui.BeginCombo("##clipAsset", string.IsNullOrWhiteSpace(name) ? UiText.Get("请选择动画片段") : name))
         {
             try
             {
@@ -148,17 +223,151 @@ internal sealed partial class ImGuiEditorWindow
             }
             finally { ImGui.EndCombo(); }
         }
-        if (ClipButton(UiText.Get("新建片段")))
+        if (string.IsNullOrWhiteSpace(_clipAsset) && ClipButton(UiText.Get("新建片段"))) CreateBoundClip(root, animation);
+    }
+
+    private void CreateBoundClip(SceneObject root, AnimationComponentData animation)
+    {
+        var path = NewClipPath(root);
+        SaveAnimationAsset(path, new AnimationClip { Name = Path.GetFileName(path)[..^ClipExtension.Length], RootObjectId = root.Id.ToString() });
+        BindClip(root, animation, path);
+    }
+
+    private enum ClipIcon { Pin, Loop, ZoomIn, ZoomOut, Fit }
+
+    private static bool ClipIconButton(ClipIcon icon, string label, bool active = false, bool first = false)
+    {
+        var size = ImGui.GetFrameHeight();
+        if (!first) ClipSameLine(size);
+        if (active) ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.Accent));
+        var clicked = ImGui.Button($"##clip{icon}", new Vector2(size));
+        if (active) ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayNormal)) ImGui.SetTooltip(label);
+        var draw = ImGui.GetWindowDrawList();
+        var ink = ImGui.GetColorU32(active ? ImGuiCol.WindowBg : ImGuiCol.Text);
+        var unit = size / 24;
+        var origin = ImGui.GetItemRectMin();
+        Vector2 P(float x, float y) => origin + new Vector2(x, y) * unit;
+        void Line(float x, float y, float u, float v) => draw.AddLine(P(x, y), P(u, v), ink, 1.65F * unit);
+        switch (icon)
         {
-            var path = NewClipPath(root);
-            SaveAnimationAsset(path, new AnimationClip { Name = Path.GetFileName(path)[..^ClipExtension.Length], RootObjectId = root.Id.ToString() });
-            BindClip(root, animation, path);
+            case ClipIcon.Pin:
+                Line(8, 5, 16, 5);
+                Line(9, 5, 9, 10);
+                Line(15, 5, 15, 10);
+                Line(9, 10, 6, 14);
+                Line(15, 10, 18, 14);
+                Line(6, 14, 18, 14);
+                Line(12, 14, 12, 20);
+                break;
+            case ClipIcon.Loop:
+                Line(5, 12, 5, 7);
+                Line(5, 7, 16, 7);
+                Line(13, 4, 16, 7);
+                Line(13, 10, 16, 7);
+                Line(19, 12, 19, 17);
+                Line(19, 17, 8, 17);
+                Line(11, 14, 8, 17);
+                Line(11, 20, 8, 17);
+                break;
+            case ClipIcon.Fit:
+                Line(4, 5, 4, 19);
+                Line(20, 5, 20, 19);
+                Line(7, 12, 17, 12);
+                Line(7, 12, 10, 9);
+                Line(7, 12, 10, 15);
+                Line(17, 12, 14, 9);
+                Line(17, 12, 14, 15);
+                break;
+            default:
+                draw.AddCircle(P(10, 10), 6 * unit, ink, 24, 1.65F * unit);
+                Line(14, 14, 20, 20);
+                Line(7, 10, 13, 10);
+                if (icon == ClipIcon.ZoomIn) Line(10, 7, 10, 13);
+                break;
         }
+        return clicked;
+    }
+
+    private static bool ClipStepButton(string label, bool forward, bool endpoint, bool first = false)
+    {
+        var size = ImGui.GetFrameHeight();
+        if (!first) ClipSameLine(size);
+        var pressed = ImGui.Button("##step" + label, new Vector2(size));
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayNormal)) ImGui.SetTooltip(label);
+        var center = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2;
+        var draw = ImGui.GetWindowDrawList();
+        var color = ImGui.GetColorU32(ImGuiCol.Text);
+        var r = size * .21F;
+        var d = forward ? r : -r;
+        draw.AddTriangleFilled(center + new Vector2(-d, -r), center + new Vector2(d, 0), center + new Vector2(-d, r), color);
+        if (endpoint) draw.AddLine(center + new Vector2(d, -r), center + new Vector2(d, r), color, Math.Max(1, size * .09F));
+        return pressed;
     }
 
     private void DrawClipTransport(SceneObject root, AnimationComponentData animation, AnimationClip clip)
     {
         _clipFrame = Math.Clamp(_clipFrame, 0, clip.LengthFrames);
+        var font = ImGui.GetFontSize();
+        var frame = (int)_clipFrame;
+        if (ClipStepButton(UiText.Get("首帧"), false, true, true) || _clipCommand == ImGuiKey.Home) SeekAnimation(0, clip);
+        if (ClipStepButton(UiText.Get("上一关键帧"), false, false)) SeekAnimation(_clipFrames.LastOrDefault(f => f < frame), clip);
+        var size = ImGui.GetFrameHeight();
+        ClipSameLine(size);
+        ImGui.PushStyleColor(ImGuiCol.Button, ToColor(EditorPalette.Accent));
+        var play = ImGui.Button("##clipPlay", new Vector2(size));
+        ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayNormal)) ImGui.SetTooltip(UiText.Get(_clipPlaying ? "暂停" : "播放"));
+        var c = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) * .5F;
+        var r = size * .24F;
+        var draw = ImGui.GetWindowDrawList();
+        var ink = ImGui.GetColorU32(ImGuiCol.WindowBg);
+        if (_clipPlaying)
+        {
+            draw.AddRectFilled(c - new Vector2(r, r), c + new Vector2(-r * .25F, r), ink);
+            draw.AddRectFilled(c + new Vector2(r * .25F, -r), c + new Vector2(r, r), ink);
+        }
+        else draw.AddTriangleFilled(c + new Vector2(-r * .7F, -r), c + new Vector2(r, 0), c + new Vector2(-r * .7F, r), ink);
+        if (play || _clipCommand == ImGuiKey.Space) ToggleAnimationPlayback(root, animation);
+        if (ClipStepButton(UiText.Get("下一关键帧"), true, false)) SeekAnimation(_clipFrames.FirstOrDefault(f => f > frame, clip.LengthFrames), clip);
+        if (ClipStepButton(UiText.Get("末帧"), true, true) || _clipCommand == ImGuiKey.End) SeekAnimation(clip.LengthFrames, clip);
+        if (_clipCommand is ImGuiKey.LeftArrow or ImGuiKey.RightArrow)
+            SeekAnimation(frame + (_clipCommand == ImGuiKey.LeftArrow ? -1 : 1), clip);
+        frame = (int)_clipFrame;
+        var width = Math.Max(font * 5, ImGui.CalcTextSize(clip.LengthFrames.ToString()).X + 2 * font);
+        ClipSameLine(width);
+        ImGui.SetNextItemWidth(width);
+        if (ImGui.DragInt("##clipSeek", ref frame, 1, 0, clip.LengthFrames)) SeekAnimation(frame, clip);
+        var time = $"/ {clip.LengthFrames}    {_clipFrame / clip.FrameRate:0.00} s";
+        ClipSameLine(ImGui.CalcTextSize(time).X);
+        ImGui.TextUnformatted(time);
+        if (ClipIconButton(ClipIcon.Loop, UiText.Get("循环"), animation.Loop))
+        {
+            animation.Loop = !animation.Loop;
+            SceneComponentTypes.WriteAnimation(root.Components.First(SceneComponentTypes.IsAnimation), animation);
+            MarkSceneDocumentDirty();
+        }
+        if (animation.Recording) ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(.72F, .16F, .22F, 1));
+        var record = ClipButton("    " + UiText.Get(animation.Recording ? "停止录制" : "录制"));
+        draw.AddCircleFilled(ImGui.GetItemRectMin() + new Vector2(font * .95F, size * .5F),
+            font * .34F, animation.Recording ? ImGui.GetColorU32(ImGuiCol.Text) : ImGui.GetColorU32(ToColor(EditorPalette.Error)));
+        if (animation.Recording) ImGui.PopStyleColor();
+        if (record)
+        {
+            animation.Recording = !animation.Recording;
+            if (animation.Recording)
+            {
+                _timelineScenePreview = _timelineWeatherPlaying = false;
+                StopAnimationPreview();
+            }
+            SceneComponentTypes.WriteAnimation(root.Components.First(SceneComponentTypes.IsAnimation), animation);
+            MarkSceneDocumentDirty();
+        }
+        if (_animationPreviewRootId is not null && ClipButton(UiText.Get("退出预览"))) StopAnimationPreview();
+    }
+
+    private void DrawClipSettings(SceneObject root, AnimationComponentData animation, AnimationClip clip)
+    {
         if (!ReferenceEquals(clip, _clipSettingsSource))
         {
             _clipSettingsSource = clip;
@@ -166,43 +375,11 @@ internal sealed partial class ImGuiEditorWindow
             _clipRate = clip.FrameRate;
         }
         var font = ImGui.GetFontSize();
-        var frame = (int)_clipFrame;
-        if (ClipButton(_clipPlaying ? UiText.Get("暂停") : UiText.Get("播放"), true) || _clipCommand == ImGuiKey.Space)
-            ToggleAnimationPlayback(root, animation);
-        if (ClipButton(UiText.Get("退出预览"))) StopAnimationPreview();
-        if (ClipButton(UiText.Get("首帧")) || _clipCommand == ImGuiKey.Home) SeekAnimation(0, clip);
-        if (ClipButton(UiText.Get("上一键"))) SeekAnimation(_clipFrames.LastOrDefault(f => f < frame), clip);
-        if (ClipButton(UiText.Get("下一键"))) SeekAnimation(_clipFrames.FirstOrDefault(f => f > frame, clip.LengthFrames), clip);
-        if (ClipButton(UiText.Get("末帧")) || _clipCommand == ImGuiKey.End) SeekAnimation(clip.LengthFrames, clip);
-        if (_clipCommand is ImGuiKey.LeftArrow or ImGuiKey.RightArrow)
-            SeekAnimation(frame + (_clipCommand == ImGuiKey.LeftArrow ? -1 : 1), clip);
-
-        frame = (int)_clipFrame;
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.SliderInt("##clipSeek", ref frame, 0, clip.LengthFrames, $"{UiText.Get("当前帧")} %d / {clip.LengthFrames}    {(_clipFrame / clip.FrameRate):0.000} s"))
-            SeekAnimation(frame, clip);
-        var loop = animation.Loop;
         var speed = animation.Speed;
-        var recording = animation.Recording;
-        var changed = ImGui.Checkbox(UiText.Get("循环"), ref loop);
-        ClipSameLine(font * 9);
-        if (ImGui.Checkbox(UiText.Get("录制模式"), ref recording))
-        {
-            if (recording)
-            {
-                _timelineScenePreview = _timelineWeatherPlaying = false;
-                StopAnimationPreview();
-            }
-            changed = true;
-        }
-        ClipSameLine(font * 14);
         ImGui.SetNextItemWidth(font * 7);
-        changed |= ImGui.DragFloat(UiText.Get("播放速度"), ref speed, .05F, -8, 8, "%.2fx");
-        if (changed)
+        if (ImGui.DragFloat(UiText.Get("播放速度"), ref speed, .05F, -8, 8, "%.2fx"))
         {
-            animation.Loop = loop;
-            animation.Speed = speed;
-            animation.Recording = recording;
+            animation.Speed = Math.Clamp(speed, -8, 8);
             SceneComponentTypes.WriteAnimation(root.Components.First(SceneComponentTypes.IsAnimation), animation);
             MarkSceneDocumentDirty();
         }
@@ -231,19 +408,37 @@ internal sealed partial class ImGuiEditorWindow
         }
     }
 
-    private void DrawKeyInsertion(SceneObject root, SceneObject target, AnimationComponentData animation)
+    private void DrawKeyInsertion(SceneObject root, SceneObject target, AnimationComponentData animation, SceneObject[] objects)
     {
-        var position = ClipButton(UiText.Get("插入位置"));
-        var rotation = ClipButton(UiText.Get("插入旋转"));
-        var both = ClipButton(UiText.Get("插入变换"));
-        if (position || rotation || both) InsertTransformKeys(root, target, animation, position || both, rotation || both);
-        if (target.Components.Any(SceneComponentTypes.IsVoxelModel) && ClipButton(UiText.Get("插入体素")))
-            CaptureVoxelAnimationKey(root, target, animation);
-
-        if (ClipButton(UiText.Get("插入属性"))) ImGui.OpenPopup("##clipProperties");
+        if (objects.Length > 1)
+        {
+            var width = ImGui.GetFontSize() * 12;
+            ClipSameLine(width);
+            ImGui.SetNextItemWidth(Math.Min(width, ImGui.GetContentRegionAvail().X));
+            if (ImGui.BeginCombo("##clipNode", target.Name))
+            {
+                foreach (var item in objects)
+                    if (ImGui.Selectable($"{item.Name}##{item.Id}", target == item))
+                    {
+                        target = item;
+                        _clipTargetId = item.Id;
+                    }
+                ImGui.EndCombo();
+            }
+        }
+        if (ClipButton("+ " + UiText.Get("添加关键帧"))) ImGui.OpenPopup("##clipProperties");
         if (!ImGui.BeginPopup("##clipProperties")) return;
         try
         {
+            ImGui.TextDisabled(target.Name);
+            ImGui.Separator();
+            var position = ImGui.MenuItem(UiText.Get("位置"));
+            var rotation = ImGui.MenuItem(UiText.Get("旋转"));
+            var both = ImGui.MenuItem(UiText.Get("位置和旋转"));
+            if (position || rotation || both) InsertTransformKeys(root, target, animation, position || both, rotation || both);
+            if (target.Components.Any(SceneComponentTypes.IsVoxelModel) && ImGui.MenuItem(UiText.Get("体素快照")))
+                CaptureVoxelAnimationKey(root, target, animation);
+            ImGui.Separator();
             void InsertProperty(string component, string parameter)
             {
                 var values = ReadAnimationProperty(target, component, parameter);

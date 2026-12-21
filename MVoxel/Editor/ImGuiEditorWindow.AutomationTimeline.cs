@@ -301,7 +301,7 @@ internal sealed partial class ImGuiEditorWindow
                 ?? throw new FileNotFoundException(UiText.Get("时间轴资产无法读取"), timelinePath);
             timelinePath = timelinePath.Replace('\\', '/');
         }
-        var frameRate = ReadInteger(arguments, "frameRate") ?? _projectSettings?.ExportDialogVideoFrameRate ?? 30;
+        var frameRate = ReadInteger(arguments, "frameRate") ?? _projectSettings?.ExportDialogVideoFrameRate ?? AnimationClip.DefaultFrameRate;
         var result = StartVideoExport(outputPath, timeline, frameRate, timelinePath);
         if (!result.Started) throw new InvalidOperationException(result.Message);
         return new
