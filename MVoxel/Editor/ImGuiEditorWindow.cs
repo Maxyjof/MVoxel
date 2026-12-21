@@ -126,7 +126,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private float _sceneFieldOfView = 50F;
     private bool _sceneOrthographic;
     private bool _showGrid = true;
-    private bool _showVoxelOutlines = true;
     private bool _showSceneStatistics;
     private bool _sceneMouseCaptured;
     private ViewportCaptureTarget _capturedViewport;
@@ -2422,7 +2421,7 @@ DockId=0x6A3C3007,0
                 var gridBehindModel = camera.Position.Y >= 0F;
                 if (gridBehindModel && _showGrid) SceneGrid.Draw(drawList, origin, size, camera, _sceneCameraDistance);
                 if (showVoxelWorld && _project is not null && showCpuVoxelPreview)
-                    DrawVoxelWorldPreview(drawList, origin, size, camera, _showVoxelOutlines && IsVoxelEditingMode,
+                    DrawVoxelWorldPreview(drawList, origin, size, camera, ShowVoxelSurfaceGrid,
                         GetSceneInspectionWorld(GetRenderWorld(uint.MaxValue, sceneVisibility: true)));
                 if (!gridBehindModel && _showGrid) SceneGrid.Draw(drawList, origin, size, camera, _sceneCameraDistance);
                 if (!showCpuVoxelPreview)
@@ -6300,9 +6299,8 @@ DockId=0x6A3C3007,0
             OpenEnvironmentWindow();
 
         DrawSettingsSectionHeader(UiText.Get("场景视图辅助显示"));
-        ImGui.Checkbox(UiText.Get("显示网格##scene"), ref _showGrid);
-        ImGui.Checkbox(UiText.Get("体素棱线描边##scene"), ref _showVoxelOutlines);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("只在绘制模式下描边当前编辑的模型，远处棱线随体素尺寸淡出"));
+        ImGui.Checkbox(UiText.Get("显示地面网格##scene"), ref _showGrid);
+        DrawVoxelSurfaceGridPreference();
         DrawSettingsSectionHeader(UiText.Get("渲染参数"));
         DrawRenderSettingsPanel();
     }
@@ -6918,7 +6916,6 @@ DockId=0x6A3C3007,0
     {
         var projectSettings = SettingsStore.LoadProject(project);
         projectSettings.ShowGrid = _editorSettings.ShowSceneGrid;
-        projectSettings.ShowVoxelOutlines = _editorSettings.ShowVoxelOutlines;
         projectSettings.SceneMoveSpeed = _editorSettings.SceneMoveSpeed;
         projectSettings.SceneNearClip = _editorSettings.SceneNearClip;
         projectSettings.SceneFarClip = _editorSettings.SceneFarClip;

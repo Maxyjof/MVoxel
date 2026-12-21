@@ -45,6 +45,7 @@ internal sealed partial class ImGuiEditorWindow
 {
     // 场景与渲染窗口可以同时可见，不能共享会被另一窗口重建的输出纹理。
     private VulkanVoxelRenderPipeline? _scenePipeline;
+    private bool ShowVoxelSurfaceGrid => _editorSettings.ShowVoxelSurfaceGrid && IsVoxelEditingMode;
     /// <summary>上一帧是否处于相机拖动，用于只在开始时记录一次采样降级日志</summary>
     private bool _navigationWasActive;
     private bool _worldLoadFailed;
@@ -2326,14 +2327,14 @@ internal sealed partial class ImGuiEditorWindow
                 : null);
             // 描边只在体素编辑模式下出现，并且只描边当前编辑模型；退出编辑一律不描边。
             // 选中标记与描边蒙版只标记状态，最后由管线合并成一次逐格标记上传
-            pipeline.SetOutlineMask(showGeometry && IsVoxelEditingMode && !settleApplied ? GetVoxelEditOutlineWorld() : null);
+            pipeline.SetOutlineMask(showGeometry && ShowVoxelSurfaceGrid && !settleApplied ? GetVoxelEditOutlineWorld() : null);
             pipeline.FlushCellMarks();
 
             var scale = MathF.Max(0.5F, ImGui.GetIO().DisplayFramebufferScale.X);
             var width = Math.Max(16, (int)(size.X * scale));
             var height = Math.Max(16, (int)(size.Y * scale));
             var frame = BuildFrameState(camera, size, scale, width, height,
-                pathMode: false, outlines: _showVoxelOutlines && IsVoxelEditingMode, scenePreview: true,
+                pathMode: false, outlines: ShowVoxelSurfaceGrid, scenePreview: true,
                 showGrid: _showGrid, gridStep: 1F, sourcePipeline: pipeline);
             var submitsBefore = pipeline.SubmitCount;
             var fenceBefore = pipeline.FenceWaitTotalMs;

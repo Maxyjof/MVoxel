@@ -81,7 +81,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         nameof(_activeTool), nameof(_voxelEditTargetId), nameof(_inspectorLockedObjectId), nameof(_selectedSceneObjectId), nameof(_pinnedVoxelModelId),
         nameof(_sceneGizmoMode), nameof(_brushShape), nameof(_brushRadius), nameof(_paletteIndex), nameof(_brushEmissive), nameof(_brushMaterialSlot),
-        nameof(_showGrid), nameof(_showVoxelOutlines),
+        nameof(_showGrid),
         nameof(_generatorSource), nameof(_generatorRelativePath), nameof(_generatorDirty), nameof(_paletteIsProjectLevel), nameof(_selectedProjectPalettePath),
         nameof(_sampledBrushColor), nameof(_hollowBox), nameof(_sceneSliceEnabled), nameof(_sceneSliceAxis), nameof(_sceneSliceCoordinate),
         nameof(_sceneSliceKeepGreater), nameof(_worldLoadFailed),

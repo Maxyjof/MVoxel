@@ -61,7 +61,7 @@ public sealed class EditorSettingsDocument
     public bool EnableGpuDiagnostics;
     public bool UseHardwareRayTracing;
     public bool ShowSceneGrid = true;
-    public bool ShowVoxelOutlines = true;
+    public bool ShowVoxelSurfaceGrid;
     public float SceneMoveSpeed = 12F;
     public float SceneNearClip = 0.05F;
     public float SceneFarClip = 100000F;
@@ -232,7 +232,6 @@ public sealed class ProjectSettingsDocument
     public int FormatVersion = CurrentFormatVersion;
     public string TemplateId = "未指定";
     public bool ShowGrid = true;
-    public bool ShowVoxelOutlines = true;
     public string VoxelUnit = "1 格 = 1 体素单位";
     /// <summary>
     /// 当前项目使用的调色板资产路径，相对于 Assets；Palettes 下可以存在多个调色板。

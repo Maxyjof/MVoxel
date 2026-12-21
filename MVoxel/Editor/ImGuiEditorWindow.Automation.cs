@@ -1971,7 +1971,7 @@ internal sealed partial class ImGuiEditorWindow
     [
         ("hierarchy", UiText.Get("层级")), ("assets", UiText.Get("项目资产")), ("inspector", UiText.Get("检查器")),
         ("renderConfig", UiText.Get("渲染配置")), ("settings", UiText.Get("设置")), ("modelingTools", UiText.Get("建模工具")),
-        ("grid", UiText.Get("网格")), ("outlines", UiText.Get("体素描边")), ("statistics", UiText.Get("场景统计")),
+        ("grid", UiText.Get("网格")), ("outlines", UiText.Get("体素表面格线")), ("statistics", UiText.Get("场景统计")),
         ("renderStatistics", UiText.Get("渲染统计")), ("generator", UiText.Get("生成器")), ("framePreset", UiText.Get("画面预设")),
         ("exportDialog", UiText.Get("导出对话框")), ("performance", UiText.Get("性能分析")), ("guide", UiText.Get("入门指引")),
         ("pluginManager", UiText.Get("插件管理")), ("scriptRunner", UiText.Get("脚本运行器")),
@@ -1987,7 +1987,7 @@ internal sealed partial class ImGuiEditorWindow
         "settings" => _showSettingsWindow,
         "modelingTools" => _showModelingTools,
         "grid" => _showGrid,
-        "outlines" => _showVoxelOutlines,
+        "outlines" => _editorSettings.ShowVoxelSurfaceGrid,
         "statistics" => _showSceneStatistics,
         "renderStatistics" => _showRenderStatistics,
         "generator" => _showGeneratorPanel,
@@ -2012,7 +2012,7 @@ internal sealed partial class ImGuiEditorWindow
             case "settings": _showSettingsWindow = visible; break;
             case "modelingTools": _showModelingTools = visible; break;
             case "grid": _showGrid = visible; break;
-            case "outlines": _showVoxelOutlines = visible; break;
+            case "outlines": _editorSettings.ShowVoxelSurfaceGrid = visible; break;
             case "statistics": _showSceneStatistics = visible; break;
             case "renderStatistics": _showRenderStatistics = visible; break;
             case "generator": _showGeneratorPanel = visible; break;

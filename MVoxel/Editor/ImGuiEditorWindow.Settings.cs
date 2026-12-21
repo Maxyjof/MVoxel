@@ -78,7 +78,6 @@ internal sealed partial class ImGuiEditorWindow
     private void ApplyProjectSettingsToUi()
     {
         _showGrid = _projectSettings.ShowGrid;
-        _showVoxelOutlines = _projectSettings.ShowVoxelOutlines;
         _renderSettings = _projectSettings.RenderSettings;
         _sceneMoveSpeed = _projectSettings.SceneMoveSpeed;
         _sceneNearClip = _projectSettings.SceneNearClip;
@@ -93,7 +92,6 @@ internal sealed partial class ImGuiEditorWindow
     private void ApplyEditorSettingsToUi()
     {
         _showGrid = _editorSettings.ShowSceneGrid;
-        _showVoxelOutlines = _editorSettings.ShowVoxelOutlines;
         _sceneMoveSpeed = _editorSettings.SceneMoveSpeed;
         _sceneNearClip = _editorSettings.SceneNearClip;
         _sceneFarClip = _editorSettings.SceneFarClip;
@@ -104,7 +102,6 @@ internal sealed partial class ImGuiEditorWindow
     private void CaptureProjectSettingsFromUi()
     {
         _projectSettings.ShowGrid = _showGrid;
-        _projectSettings.ShowVoxelOutlines = _showVoxelOutlines;
         _projectSettings.SceneMoveSpeed = _sceneMoveSpeed;
         _projectSettings.SceneNearClip = _sceneNearClip;
         _projectSettings.SceneFarClip = _sceneFarClip;
@@ -138,7 +135,6 @@ internal sealed partial class ImGuiEditorWindow
         if (_project is null)
         {
             _editorSettings.ShowSceneGrid = _showGrid;
-            _editorSettings.ShowVoxelOutlines = _showVoxelOutlines;
             _editorSettings.SceneMoveSpeed = _sceneMoveSpeed;
             _editorSettings.SceneNearClip = _sceneNearClip;
             _editorSettings.SceneFarClip = _sceneFarClip;
@@ -446,7 +442,6 @@ internal sealed partial class ImGuiEditorWindow
             }
         });
         _projectSettings.ShowGrid = _showGrid;
-        _projectSettings.ShowVoxelOutlines = _showVoxelOutlines;
         _projectSettings.SceneMoveSpeed = _sceneMoveSpeed;
         _projectSettings.SceneNearClip = _sceneNearClip;
         _projectSettings.SceneFarClip = _sceneFarClip;
@@ -614,16 +609,24 @@ internal sealed partial class ImGuiEditorWindow
         }
     }
 
+    private void DrawVoxelSurfaceGridPreference()
+    {
+        ImGui.Checkbox(UiText.Get("显示体素表面格线"), ref _editorSettings.ShowVoxelSurfaceGrid);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(UiText.Get("绘制模式下显示体素之间的边界。此偏好对所有项目生效，不影响地面网格和渲染导出。"));
+    }
+
     private void DrawEditorVisualSettings()
     {
-        DrawSettingsPageHeader(UiText.Get("画面默认值"), UiText.Get("未打开项目时使用；新项目会继承其中的场景与渲染初始值"));
+        DrawSettingsPageHeader(UiText.Get("画面"), UiText.Get("显示偏好对所有项目生效，画面默认值由新项目继承"));
         if (ImGui.BeginTabBar("##EditorVisualTabs"))
         {
             if (BeginSettingsSubTab(UiText.Get("场景画面"), "editor.visual.scene"))
             {
-                DrawSettingsSectionHeader(UiText.Get("场景辅助显示"), UiText.Get("网格与体素轮廓"));
-                ImGui.Checkbox(UiText.Get("显示场景网格"), ref _editorSettings.ShowSceneGrid);
-                ImGui.Checkbox(UiText.Get("显示体素轮廓"), ref _editorSettings.ShowVoxelOutlines);
+                DrawSettingsSectionHeader(UiText.Get("显示偏好"), UiText.Get("对所有项目生效"));
+                DrawVoxelSurfaceGridPreference();
+                DrawSettingsSectionHeader(UiText.Get("场景辅助显示"), UiText.Get("新项目默认值"));
+                ImGui.Checkbox(UiText.Get("显示地面网格"), ref _editorSettings.ShowSceneGrid);
                 ImGui.Checkbox(UiText.Get("变换数值立即应用"), ref _editorSettings.ApplyTransformImmediately);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(UiText.Get("开启后拖动即重建场景，关闭时松开或输入结束才应用"));
@@ -1157,11 +1160,8 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (BeginSettingsSubTab(UiText.Get("场景画面"), "project.visual.scene"))
             {
-                DrawSettingsSectionHeader(UiText.Get("场景辅助显示"), UiText.Get("网格与体素轮廓"));
-                ImGui.Checkbox(UiText.Get("显示场景网格"), ref _showGrid);
-                ImGui.Checkbox(UiText.Get("显示体素轮廓"), ref _showVoxelOutlines);
-                if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip(UiText.Get("只在绘制模式下描边正在编辑的模型，远处棱线按屏幕尺寸淡出"));
+                DrawSettingsSectionHeader(UiText.Get("场景辅助显示"));
+                ImGui.Checkbox(UiText.Get("显示地面网格"), ref _showGrid);
                 DrawSettingsSectionHeader(UiText.Get("场景相机"), UiText.Get("视口导航和裁剪范围"));
                 SliderFloat(UiText.Get("移动速度"), ref _sceneMoveSpeed, 0.1F, 256F, UiText.Get("%.1f 格/秒"));
                 SliderFloat(UiText.Get("近处裁剪"), ref _sceneNearClip, 0.001F, 1000F, UiText.Get("%.3f 格"));
