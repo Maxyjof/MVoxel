@@ -40,9 +40,17 @@ internal sealed partial class ImGuiEditorWindow
                 d.AddQuad(P(-7,0),P(-1,-6),P(5,0),P(-1,6),ink,t);
                 Line(-4,-7,0,-2); Line(-6,1,4,1); Dot(6,5); break;
             case EditorTool.Geometry:
-                d.AddQuad(P(0,-8),P(7,-4),P(0,0),P(-7,-4),ink,t);
-                Line(-7,-4,-7,4); Line(7,-4,7,4); Line(0,0,0,8);
-                Line(-7,4,0,8); Line(7,4,0,8); break;
+                // Match AddLine's half-pixel offset and join only the outer edges.
+                var offset = new Vector2(0.5F);
+                d.PathLineTo(P(0,-8) + offset);
+                d.PathLineTo(P(7,-4) + offset);
+                d.PathLineTo(P(7,4) + offset);
+                d.PathLineTo(P(0,8) + offset);
+                d.PathLineTo(P(-7,4) + offset);
+                d.PathLineTo(P(-7,-4) + offset);
+                d.PathStroke(ink, ImDrawFlags.Closed, t);
+                Line(-7,-4,0,0); Line(7,-4,0,0); Line(0,0,0,8);
+                break;
             case EditorTool.Curve:
                 d.AddBezierCubic(P(-7,5),P(2,5),P(-2,-5),P(7,-5),ink,t);
                 Dot(-7,5); Dot(7,-5); break;
