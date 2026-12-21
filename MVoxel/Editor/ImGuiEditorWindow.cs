@@ -5516,8 +5516,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         SetStatus(UiText.Format($"已恢复“{sceneObject.Name}”的{SceneComponentTypes.GetDisplayName(component)}组件默认值"));
     }
 
-    /// <summary>标签拖动到编辑器边缘后需要补回的位移，避免下一帧把跳变算进拖动</summary>
-    private static float _inspectorLabelWrap;
+    // 同一时刻只有一个活动的标签，保留整数调节未满一步的位移。
+    private static float _labelRemainder;
 
     private static float BeginInspectorField(string label, string? tooltip = null, bool draggable = false)
     {
@@ -5525,58 +5525,29 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var available = ImGui.GetContentRegionAvail().X;
         var gap = ImGui.GetStyle().ItemSpacing.X;
         var font = ImGui.GetFontSize();
-        var column = Math.Clamp(available * .31F, font * 6.5F, font * 12F);
+        var column = Math.Clamp(available * .40F, font * 6.5F, font * 12F);
         var stacked = available - column < font * 8F || ImGui.CalcTextSize(label).X + gap > column;
-        var labelWidth = MathF.Max(1, (stacked ? available : column) - gap);
+        var labelWidth = MathF.Max(1, stacked ? available : column);
         ImGui.AlignTextToFramePadding();
         var dragPixels = 0F;
         if (draggable)
         {
-            // 标签本身当拖动条：按住左侧文字左右拖就能改值，和拖动输入框是同一套手感
             var origin = ImGui.GetCursorScreenPos();
             ImGui.PushID(label);
             ImGui.InvisibleButton("##FieldLabelDrag", new Vector2(labelWidth, ImGui.GetFrameHeight()));
             var active = ImGui.IsItemActive();
-            if (active)
+            var hovered = ImGui.IsItemHovered();
+            if (hovered || active) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW);
+            if (ImGui.IsItemActivated()) _labelRemainder = 0;
+            else if (active && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
             {
-                // 任意方向都能拖：右/上增大，左/下减小；到编辑器边缘时环绕到另一侧继续拖
                 var io = ImGui.GetIO();
-                dragPixels = io.MouseDelta.X - io.MouseDelta.Y + _inspectorLabelWrap;
-                _inspectorLabelWrap = 0F;
-                var viewport = ImGui.GetMainViewport();
-                var minimum = viewport.Pos + new Vector2(1F, 1F);
-                var maximum = viewport.Pos + viewport.Size - new Vector2(2F, 2F);
-                if (io.MousePos.X <= minimum.X)
-                {
-                    dragPixels += maximum.X - minimum.X;
-                    io.MousePos = new Vector2(maximum.X, io.MousePos.Y);
-                    _inspectorLabelWrap = maximum.X - minimum.X;
-                }
-                else if (io.MousePos.X >= maximum.X)
-                {
-                    dragPixels -= maximum.X - minimum.X;
-                    io.MousePos = new Vector2(minimum.X, io.MousePos.Y);
-                    _inspectorLabelWrap = -(maximum.X - minimum.X);
-                }
-                else if (io.MousePos.Y <= minimum.Y)
-                {
-                    dragPixels -= maximum.Y - minimum.Y;
-                    io.MousePos = new Vector2(io.MousePos.X, maximum.Y);
-                    _inspectorLabelWrap = -(maximum.Y - minimum.Y);
-                }
-                else if (io.MousePos.Y >= maximum.Y)
-                {
-                    dragPixels += maximum.Y - minimum.Y;
-                    io.MousePos = new Vector2(io.MousePos.X, minimum.Y);
-                    _inspectorLabelWrap = maximum.Y - minimum.Y;
-                }
-
-                ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW);
+                dragPixels = io.MouseDelta.X * (io.KeyShift ? .1F : 1F);
             }
             var draw = ImGui.GetWindowDrawList();
             draw.AddText(new Vector2(origin.X,
                     origin.Y + (ImGui.GetFrameHeight() - ImGui.GetTextLineHeight()) * .5F),
-                ToPackedColor(active ? EditorPalette.Accent : EditorPalette.MutedText), label);
+                ToPackedColor(active || hovered ? EditorPalette.Accent : EditorPalette.MutedText), label);
             ImGui.PopID();
         }
         else
@@ -5595,7 +5566,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     }
 
     /// <summary>
-    /// 检查器里的浮点字段：输入框可拖，左侧标签也可按住拖动改值
+    /// 检查器数字框仅编辑文本，拖动左侧标签与空白区域调值
     /// </summary>
     private static bool InspectorDragFloatField(string label, ref float value, float speed, float minimum,
         float maximum, string format = "%.2f", string? tooltip = null) =>
@@ -5606,52 +5577,84 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         float minimum, float maximum, string format = "%.2f")
     {
         var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var changed = ImGui.DragFloat("##" + label, ref value, speed, minimum, maximum, format);
-        if (MathF.Abs(dragPixels) > 0F)
-        {
-            value = Math.Clamp(value + dragPixels * speed, minimum, maximum);
-            changed = true;
-        }
-
-        return changed;
+        var before = value;
+        if (dragPixels != 0) value = Math.Clamp(value + dragPixels * speed, minimum, maximum);
+        if (ImGui.InputFloat("##" + label, ref value, 0, 0, format))
+            value = float.IsFinite(value) ? Math.Clamp(value, minimum, maximum) : before;
+        return value != before;
     }
 
     /// <summary>不带范围限制的浮点字段，只需要灵敏度的调用形式</summary>
     private static bool InspectorDragFloatField(string label, string? tooltip, ref float value, float speed) =>
         InspectorDragFloatField(label, tooltip, ref value, speed, -float.MaxValue, float.MaxValue);
 
-    /// <summary>浮点滑块：标签可拖动，拖动灵敏度按量程换算</summary>
+    private static int LabelSteps(float pixels, float speed)
+    {
+        if (pixels == 0) return 0;
+        _labelRemainder += pixels * speed;
+        int steps = (int)_labelRemainder;
+        _labelRemainder -= steps;
+        return steps;
+    }
+
+    // 滑条只调整范围，右端保留独立的文本编辑区。过窄时保留输入和标签拖动。
+    private static void DrawInspectorTrack(string label, ref float value, float minimum, float maximum, bool integer = false)
+    {
+        var style = ImGui.GetStyle();
+        var font = ImGui.GetFontSize();
+        var number = MathF.Max(font * 4.8F, ImGui.CalcTextSize("100000.0").X + 2 * style.FramePadding.X);
+        var width = ImGui.GetContentRegionAvail().X - number - style.ItemSpacing.X;
+        if (width < ImGui.GetFrameHeight() * 2 || maximum <= minimum) return;
+
+        // 使用原生滑条的指针捕获、键盘导航与整行命中区，独立绘制细轨和圆柄。
+        float radius = font * .42F;
+        ImGui.SetNextItemWidth(width);
+        ImGui.PushStyleVar(ImGuiStyleVar.GrabMinSize, radius * 2);
+        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0F);
+        ImGui.SliderFloat("##track" + label, ref value, minimum, maximum, integer ? "%.0f" : "%.6f",
+            ImGuiSliderFlags.NoInput | (integer ? ImGuiSliderFlags.None : ImGuiSliderFlags.NoRoundToFormat));
+        ImGui.PopStyleVar(2);
+        if (ImGui.IsItemVisible())
+        {
+            var min = ImGui.GetItemRectMin();
+            var max = ImGui.GetItemRectMax();
+            var y = MathF.Floor((min.Y + max.Y) * .5F) + .5F;
+            // SliderBehavior 在滑道两端各保留 2 个逻辑像素。
+            var start = new Vector2(min.X + radius + 2F, y);
+            var end = new Vector2(max.X - radius - 2F, y);
+            var knob = Vector2.Lerp(start, end, Math.Clamp((value - minimum) / (maximum - minimum), 0F, 1F));
+            bool highlight = ImGui.IsItemHovered() || ImGui.IsItemActive() || ImGui.IsItemFocused();
+            var draw = ImGui.GetWindowDrawList();
+            draw.AddLine(start, end, ImGui.GetColorU32(ImGuiCol.TextDisabled, .72F), MathF.Max(1F, font * .13F));
+            draw.AddCircleFilled(knob, radius, ImGui.GetColorU32(highlight ? ImGuiCol.SliderGrabActive : ImGuiCol.TextDisabled));
+        }
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-1);
+    }
+
     private static bool InspectorSliderFloatField(string label, string? tooltip, ref float value, float minimum,
         float maximum, string format = "%.2f")
     {
-        var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var changed = ImGui.SliderFloat("##" + label, ref value, minimum, maximum, format);
-        if (MathF.Abs(dragPixels) > 0F)
-        {
-            var speed = MathF.Max(0.0001F, (maximum - minimum) / 200F);
-            value = Math.Clamp(value + dragPixels * speed, minimum, maximum);
-            changed = true;
-        }
-
-        return changed;
+        var before = value;
+        float pixels = BeginInspectorField(label, tooltip, draggable: true);
+        if (pixels != 0) value = Math.Clamp(value + pixels * (maximum-minimum) / 240F, minimum, maximum);
+        DrawInspectorTrack(label, ref value, minimum, maximum);
+        if (ImGui.InputFloat("##" + label, ref value, 0, 0, format))
+            value = float.IsFinite(value) ? Math.Clamp(value, minimum, maximum) : before;
+        return value != before;
     }
 
-    /// <summary>整数滑块：标签可拖动，拖动按整格步进</summary>
-    private static bool InspectorSliderIntField(string label, string? tooltip, ref int value, int minimum, int maximum)
+    private static bool InspectorSliderIntField(string label, string? tooltip, ref int value, int minimum, int maximum,
+        string format = "%d")
     {
-        var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var changed = ImGui.SliderInt("##" + label, ref value, minimum, maximum);
-        if (MathF.Abs(dragPixels) > 0F)
-        {
-            var steps = (int)MathF.Round(dragPixels);
-            if (steps != 0)
-            {
-                value = Math.Clamp(value + steps, minimum, maximum);
-                changed = true;
-            }
-        }
-
-        return changed;
+        var before = value;
+        float pixels = BeginInspectorField((label + format.Replace("%d", "")).TrimEnd(), tooltip, draggable: true);
+        value = Math.Clamp(value + LabelSteps(pixels, MathF.Max(.1F, (maximum-minimum)/240F)), minimum, maximum);
+        float slider = value;
+        DrawInspectorTrack(label, ref slider, minimum, maximum, integer: true);
+        value = (int)MathF.Round(slider);
+        if (ImGui.InputInt("##" + label, ref value, 0, 0)) value = Math.Clamp(value, minimum, maximum);
+        return value != before;
     }
 
     /// <summary>
@@ -5664,7 +5667,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         float speed, float minimum, float maximum)
     {
         var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var changed = ImGui.DragFloat3("##" + label, ref value, speed, minimum, maximum);
+        var changed = ImGui.InputFloat3("##" + label, ref value);
+        if (changed) value = System.Numerics.Vector3.Clamp(value, new(minimum), new(maximum));
         if (MathF.Abs(dragPixels) > 0F)
         {
             var delta = dragPixels * speed;
@@ -5683,37 +5687,14 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         int maximum)
     {
         var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var changed = ImGui.DragInt("##" + label, ref value, speed, minimum, maximum);
-        if (MathF.Abs(dragPixels) > 0F)
-        {
-            var steps = (int)MathF.Round(dragPixels);
-            if (steps != 0)
-            {
-                value = Math.Clamp(value + steps, minimum, maximum);
-                changed = true;
-            }
-        }
-
-        return changed;
+        var before = value;
+        if (dragPixels != 0) value = (int)Math.Clamp((long)value + LabelSteps(dragPixels, speed), minimum, maximum);
+        if (ImGui.InputInt("##" + label, ref value, 0, 0)) value = Math.Clamp(value, minimum, maximum);
+        return value != before;
     }
 
-    /// <summary>整数字段：标签与拖动框都能改值，拖动按整格步进</summary>
-    private static bool InspectorDragIntField(string label, string? tooltip, ref int value, int minimum, int maximum)
-    {
-        var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var changed = ImGui.DragInt("##" + label, ref value, 1F, minimum, maximum);
-        if (MathF.Abs(dragPixels) > 0F)
-        {
-            var steps = (int)MathF.Round(dragPixels);
-            if (steps != 0)
-            {
-                value = Math.Clamp(value + steps, minimum, maximum);
-                changed = true;
-            }
-        }
-
-        return changed;
-    }
+    private static bool InspectorDragIntField(string label, string? tooltip, ref int value, int minimum, int maximum) =>
+        InspectorDragIntField(label, tooltip, ref value, 1F, minimum, maximum);
 
     /// <summary>
     /// 绘制 Unity 风格的体素资产引用字段。字段本身不是文本框，资产路径只能通过项目中的可用资产选择。
