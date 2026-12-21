@@ -6811,6 +6811,16 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     material.scalars.x = mix(material.scalars.x,0.86,foam);
                     material.optics.y *= 1.0-0.86*foam;
                 }
+                if (!waterHit && hitNormal.y > 0.0 && values[P_SCENE_PREVIEW] < .5 &&
+                    (values[P_RAIN_FILM] + values[P_SNOW_COVER]) > 0.0 && InsideArea(P_PRECIPITATION_AREA,hitPoint.xz))
+                {
+                    float patchNoise = EnvironmentNoise(hitPoint.xz*.23);
+                    float wet = values[P_RAIN_FILM]*hitNormal.y*(.6+.4*patchNoise);
+                    float snow = smoothstep(.0,.45,values[P_SNOW_COVER]*1.4 - patchNoise)*hitNormal.y;
+                    hitLinearColor = mix(hitLinearColor*(1.0-.42*wet),vec3(.81,.89,.98),snow);
+                    float rough = material.scalars.x >= 0.0 ? material.scalars.x : values[P_ROUGHNESS];
+                    material.scalars.x = mix(mix(rough,.035,wet),.87,snow);
+                }
                 if (!waterHit && values[P_SURFACE_DEPOSIT_COUNT] > 0.0)
                     ApplySurfaceDeposits(hitPoint, hitNormal, hitLinearColor, material, groundHit);
                 // 仅光追导引图使用：每个 FP32 通道精确保存 11 位法线和 8 位感知底色。

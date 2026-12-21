@@ -24,6 +24,12 @@ public sealed class SceneEnvironmentSettings
     public Vector3 GroundColor = Vector3.One;
     public BackdropSettings Backdrop = new();
     public GroundDetailSettings GroundDetail = new();
+    public DayNightSettings DayNight = new();
+    public VolumetricCloudSettings VolumetricClouds = new();
+    public ProceduralTerrainSettings ProceduralTerrain = new();
+    public OceanSimulationSettings OceanSimulation = new();
+    public WeatherInteractionSettings WeatherInteraction = new();
+    public List<EnvironmentRegionSettings> Regions = [];
     public float GroundFade;
     public Vector3 SkyTop = new(.08F, .18F, .35F);
     public Vector3 SkyHorizon = new(.55F, .72F, .95F);
@@ -100,6 +106,11 @@ public sealed class SceneEnvironmentSettings
     {
         Backdrop.Normalize();
         GroundDetail.Normalize();
+        DayNight.Normalize(); VolumetricClouds.Normalize(); ProceduralTerrain.Normalize();
+        OceanSimulation.Normalize(); WeatherInteraction.Normalize();
+        Regions ??= [];
+        Regions.RemoveAll(region => region is null);
+        foreach (var region in Regions) region.Normalize();
         GroundFade = Clamp(GroundFade, 0F, 4096F);
         SkyAmbient = Clamp(SkyAmbient, 0F, 2F);
         AmbientTint = Clamp(AmbientTint, 0F, 1F);
@@ -214,6 +225,9 @@ public sealed class SceneEnvironmentSettings
         settings.GroundColor = GroundColor;
         settings.Backdrop = Backdrop;
         settings.GroundDetail = GroundDetail;
+        settings.DayNight = DayNight; settings.VolumetricClouds = VolumetricClouds;
+        settings.ProceduralTerrain = ProceduralTerrain; settings.OceanSimulation = OceanSimulation;
+        settings.WeatherInteraction = WeatherInteraction; settings.Regions = Regions;
         settings.GroundFade = GroundFade;
         settings.SkyTop = SkyTop;
         settings.SkyHorizon = SkyHorizon;
@@ -261,6 +275,9 @@ public sealed class SceneEnvironmentSettings
         GroundColor = settings.GroundColor;
         Backdrop = settings.Backdrop;
         GroundDetail = settings.GroundDetail;
+        DayNight = settings.DayNight; VolumetricClouds = settings.VolumetricClouds;
+        ProceduralTerrain = settings.ProceduralTerrain; OceanSimulation = settings.OceanSimulation;
+        WeatherInteraction = settings.WeatherInteraction; Regions = settings.Regions;
         GroundFade = settings.GroundFade;
         SkyTop = settings.SkyTop;
         SkyHorizon = settings.SkyHorizon;

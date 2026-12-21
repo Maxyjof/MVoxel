@@ -88,6 +88,14 @@ clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编�
 
 `ui.windowState` 不传参读取窗口状态、焦点和累积样本数，传 `{"action":"minimize"}` 或 `{"action":"restore"}` 最小化或恢复主窗口。
 
+环境预设命令 `environment.preset` 的 `action` 支持 export、import 和 apply。path 指定 .mvenv 文件。export 将当前环境写入新文件，可传 name 和本地 PNG 路径 cover。import 将文件加入库，apply 直接替换当前场景环境。导出不覆盖已有文件。
+
+世界生成使用 `render.settings.set` 的 `dayNight`、`volumetricClouds`、`proceduralTerrain`、`oceanSimulation`、`weatherInteraction` 对象，支持局部修改。`regions` 按整个列表替换，biome 0～3 依次为森林、海岸、洞穴、雪原。通过 `render.settings.get` 查看当前基础值，昼夜与局部光照只在采样时计算。以下示例可用于空项目，在渲染视图中将相机对准原点。
+
+```json
+{"showGround":false,"showWater":true,"voxelWater":true,"waterSplashHeight":3,"dayNight":{"enabled":true,"timeOfDay":16},"proceduralTerrain":{"enabled":true,"size":96},"volumetricClouds":{"enabled":true,"altitude":48,"layers":1},"oceanSimulation":{"enabled":true},"weatherInteraction":{"enabled":true,"haze":0.2},"regions":[{"name":"Snow","center":{"x":12,"y":6,"z":8},"radius":18,"blend":5,"biome":3}]}
+```
+
 用 `render.settings.get` 查看天幕 `backdrop` 和地表 `groundDetail`。通过 `render.settings.set` 局部修改，未指定的字段保持原值。例如 `{"backdrop":{"enabled":true,"discX":0.35,"discY":0.74,"phase":0.4,"layers":2,"cloudSeed":42,"starDensity":0.5},"showGround":true,"groundDetail":{"height":2,"variation":0.8,"cellSize":1,"patchSize":24,"seed":68}}`。颜色按线性 RGB 的 x、y、z 分量传入，范围 0～1。天幕仅用于渲染背景。
 
 `render.settings.set` 的 `waterShoreFoam` 控制贴岸白沫强度（0～1，默认 0 关闭），`waterShoreWidth` 控制最大范围（0.5～24 格，默认 5）。例如 `{"waterShoreFoam":0.95,"waterShoreWidth":6}`。另用 `waterSplashHeight` 控制渲染和导出时的立体浪头（0～24 格，默认 0）。两种水面都支持，独立于浪尖白沫 `waterBlockFoam`。

@@ -88,6 +88,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             float warp = values[P_WATER_WARP];
             float swell = sin(dot(uv,vec2(0.43,-0.16*spread)) + 2.7*bank*warp - phase);
             float ridge = uv.x + warp*(3.9*bank + 1.8*bend + 0.48*swell) - phase;
+            if (values[P_OCEAN_SWELL] > 0.0)
+            {
+                float swellPhase = dot(cell+.5,flow)*values[P_WATER_BLOCK_SIZE]*6.2831853/values[P_OCEAN_LENGTH];
+                swell += .57*values[P_OCEAN_SWELL]*sin(swellPhase-phase+bank);
+            }
+            ridge += .75*values[P_OCEAN_CURL]*sin(ridge);
             float crest = cos(ridge);
             float ripples = sin(dot(uv,vec2(1.83,0.71*spread)) + 3.1*bend*warp - 2.0*phase);
             float chop = sin(dot(uv,vec2(3.29,-1.54*spread)) + 2.2*bank*warp + ripples - 3.0*phase);
@@ -98,6 +104,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             // 白沫仅沿迎浪面断续出现，不给整块最高台阶铺白。
             float lip = cos(ridge-0.36+0.20*breakup);
             float foam = smoothstep(0.87,0.99,lip)*smoothstep(0.40,0.79,wave+breakup+0.16*bend);
+            if (values[P_OCEAN_RETURN] > 0.0)
+                foam = max(foam,values[P_OCEAN_RETURN]*smoothstep(.86,1.0,cos(uv.x*1.7+phase+3.0*bend))*max(0.0,-wave));
             return vec2(level, foam);
         }
 

@@ -8,7 +8,7 @@ namespace MVoxel.Rendering;
 internal sealed class ShoreBreakers
 {
     private readonly record struct Key(int Version, float Height, float Width, float Water, int Layers,
-        float Phase, int Seed, Vector2 Flow, float Length, float Warp, EnvironmentArea Area);
+        float Phase, int Seed, Vector2 Flow, float Length, float Warp, EnvironmentArea Area, OceanSimulationSettings Ocean);
 
     private VoxelWorld? _source, _result;
     private Key _key;
@@ -28,7 +28,7 @@ internal sealed class ShoreBreakers
         var key = new Key(source.ContentVersion, settings.WaterSplashHeight, settings.WaterShoreWidth,
             settings.WaterHeight, settings.VoxelWater ? settings.WaterBlockLayers * settings.WaterBlockSize : 0,
             VoxelRenderParameters.WavePhase(settings, time, duration), settings.WaterSeed,
-            settings.WaterFlowDirection, settings.WaterWaveLength, settings.WaterWarp, settings.WaterArea);
+            settings.WaterFlowDirection, settings.WaterWaveLength, settings.WaterWarp, settings.WaterArea, settings.OceanSimulation);
         if (_source == source && _key == key && _result is not null) return _result;
         var result = Build(source, key);
         _key = key;
@@ -84,10 +84,24 @@ internal sealed class ShoreBreakers
                     var cross = (z+.5)*k.Flow.X - (x+.5)*k.Flow.Y;
                     var phase = along*Math.Tau/Math.Max(k.Length,2) - k.Phase +
                         k.Warp*Math.Sin(.24*cross+k.Seed) + .53*Math.Sin(.43*cross-k.Phase);
+                    if (k.Ocean.Enabled)
+                        phase += k.Ocean.Swell*Math.Sin(along*Math.Tau/k.Ocean.SwellLength-k.Phase);
                     var pulse = Math.Max(0, .34 + .66*Math.Cos(phase));
                     var r = Random(x,z,k.Seed);
                     var impact = .76 - .24*(dx*k.Flow.X + dz*k.Flow.Y);
                     var height = k.Height * impact * pulse * (.63 + .37*r);
+                    if (k.Ocean.Enabled && k.Ocean.Backwash > 0)
+                    {
+                        double retreat = (1-Math.Cos(phase))*.5*k.Ocean.Backwash;
+                        int distance = (int)Math.Round(retreat*k.Width);
+                        for (int a=1; a<=distance; a++)
+                        {
+                            var tail = new VoxelCoord64(x+a*dx,level,z+a*dz);
+                            if (Inside(tail.X,tail.Z) && !source.TryGet(tail,out _) &&
+                                Random(tail.X,tail.Z,k.Seed+17)<retreat*(.3+.6*a/distance))
+                                spray[tail] = a==distance ? white : mist;
+                        }
+                    }
                     if (height < .65) continue;
                     // 浪脚向外铺开，上部回卷，浪头外沿甩出沿抛物线下落的水珠。
                     var reach = Math.Min(k.Width, 1 + .66*height);
@@ -104,7 +118,19 @@ internal sealed class ShoreBreakers
                             spray[p] = y == peak || (t > .6 && a == lip) ? white : t > .35 ? mist : surge;
                         }
                     }
-                    if (peak < 2 || r < .48f) continue;
+                    if (k.Ocean.Enabled)
+                    {
+                        int length = (int)Math.Round(reach*k.Ocean.Curl);
+                        for (int a=0;a<length;a++)
+                        {
+                            double u = (a+1.0)/length;
+                            int offset = (int)Math.Round(1+.66*(reach-1)+length*Math.Sin(u*2.4));
+                            var lip = new VoxelCoord64(x+offset*dx,level+peak-(int)Math.Round(u*u*peak*.43),z+offset*dz);
+                            if (Inside(lip.X,lip.Z) && !source.TryGet(lip,out _)) spray[lip] = u>.45 ? white : mist;
+                        }
+                        if (peak < 2 || r >= k.Ocean.Spray) continue;
+                    }
+                    else if (peak < 2 || r < .48f) continue;
                     var age = .5 + .5*Math.Sin(phase+r*4);
                     var step = 1 + (int)Math.Round(reach*(.65+.75*age));
                     var drop = new VoxelCoord64(x+step*dx,level+peak+1+(int)Math.Round(4*age*(1-age)*height*.44),z+step*dz);

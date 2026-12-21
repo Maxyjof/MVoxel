@@ -76,6 +76,7 @@ internal sealed partial class ImGuiEditorWindow
                         ImGui.EndChild();
                         ImGui.EndTabItem();
                     }
+                    Page("世界生成", "##worldgen", DrawWorldGeneration);
                     Page("水面", "##water", DrawEnvironmentWater);
                     Page("天幕", "##backdrop", DrawBackdrop);
                     Page("天空与地面", "##sky", DrawSkyAndGround);
@@ -83,6 +84,7 @@ internal sealed partial class ImGuiEditorWindow
                     Page("天气", "##weather", DrawEnvironmentWeather);
                     ImGui.EndTabBar();
                 }
+                environment = _sceneDocument.Environment;
                 environment.Normalize();
                 environment.ApplyTo(_renderSettings);
                 var after = JsonSerializer.Serialize(environment, EnvironmentJsonOptions);
@@ -462,6 +464,151 @@ internal sealed partial class ImGuiEditorWindow
             }
             if (!environment.VoxelWater || !environment.WaterBlockSync)
                 InspectorSliderFloatField(UiText.Get("动画速度"), null, ref environment.WaterAnimationSpeed, -8F, 8F, "%.2f");
+        }
+    }
+
+    private int _worldPage;
+    private void DrawWorldGeneration(SceneEnvironmentSettings environment)
+    {
+        string[] pages = ["环境预设库", "昼夜与大气", "三维体素云", "程序化地形", "海洋与天气", "局部环境区域"];
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##worldSection", UiText.Get(pages[_worldPage])))
+        {
+            for (int i = 0; i < pages.Length; i++)
+                if (ImGui.Selectable(UiText.Get(pages[i]), i == _worldPage)) _worldPage = i;
+            ImGui.EndCombo();
+        }
+        ImGui.Separator();
+        ImGui.PushID(_worldPage);
+        switch (_worldPage)
+        {
+            case 0: DrawEnvironmentLibrary(environment); break;
+            case 1: DrawDayNight(environment); break;
+            case 2: DrawCloudVolume(environment); break;
+            case 3: DrawTerrain(environment); break;
+            case 4: DrawOceanWeather(environment); break;
+            case 5: DrawRegions(environment); break;
+        }
+        ImGui.PopID();
+    }
+
+    private static void DrawDayNight(SceneEnvironmentSettings environment)
+    {
+        ref var day = ref environment.DayNight;
+        ref var weather = ref environment.WeatherInteraction;
+        if (EnvironmentSection("昼夜系统"))
+        {
+            InspectorToggle(UiText.Get("启用昼夜系统"), ref day.Enabled);
+            InspectorToggle(UiText.Get("跟随时间轴"), ref day.AutoAdvance);
+            InspectorSliderFloatField(UiText.Get("起始时刻"), UiText.Get("小时，0 为午夜，12 为正午。开启昼夜后接管天幕与主光。"), ref day.TimeOfDay, 0, 24);
+            if (day.AutoAdvance) InspectorSliderFloatField(UiText.Get("一天长度（分钟）"), null, ref day.DayLengthMinutes, .1F, 240);
+            InspectorSliderFloatField(UiText.Get("纬度"), null, ref day.Latitude, -89, 89, "%.1f");
+            InspectorSliderFloatField(UiText.Get("月光强度"), null, ref day.MoonIntensity, 0, 2);
+            InspectorSliderFloatField(UiText.Get("星空可见度"), null, ref day.StarVisibility, 0, 1);
+            InspectorSliderFloatField(UiText.Get("夜间环境光"), null, ref day.AmbientNight, 0, 1);
+        }
+        if (EnvironmentSection("大气散射"))
+        {
+            InspectorSliderFloatField(UiText.Get("空气透视"), null, ref weather.Haze, 0, 1);
+            InspectorSliderFloatField(UiText.Get("光束强度"), null, ref weather.Shafts, 0, 1);
+        }
+    }
+
+    private static void DrawCloudVolume(SceneEnvironmentSettings environment)
+    {
+        ref var c = ref environment.VolumetricClouds;
+        InspectorToggle(UiText.Get("启用三维云"), ref c.Enabled);
+        if (EnvironmentSection("云体范围"))
+        {
+            InspectorDragIntField(UiText.Get("中心 X"), null, ref c.CenterX, -100000, 100000);
+            InspectorDragIntField(UiText.Get("中心 Z"), null, ref c.CenterZ, -100000, 100000);
+            InspectorDragIntField(UiText.Get("云底高度"), null, ref c.Altitude, -10000, 10000);
+            InspectorSliderIntField(UiText.Get("云区边长"), null, ref c.Size, 16, 192);
+            InspectorSliderIntField(UiText.Get("云层厚度"), null, ref c.Thickness, 2, 24);
+            InspectorSliderIntField(UiText.Get("云层数量"), null, ref c.Layers, 1, 3);
+        }
+        if (EnvironmentSection("云体形态"))
+        {
+            DrawEnvironmentSeed("云种子", ref c.Seed);
+            InspectorSliderFloatField(UiText.Get("云覆盖率"), null, ref c.Coverage, 0, 1);
+            InspectorSliderFloatField(UiText.Get("云密度"), null, ref c.Density, 0, 1);
+            InspectorSliderFloatField(UiText.Get("云尺度"), null, ref c.Scale, 2, 128);
+            InspectorSliderFloatField(UiText.Get("云底明暗"), null, ref c.ShadowStrength, 0, 1);
+            InspectorSliderFloatField(UiText.Get("云速"), UiText.Get("单位为格每秒，方向取自天气页，随时间轴移动。"), ref c.WindSpeed, -12, 12);
+        }
+    }
+
+    private static void DrawTerrain(SceneEnvironmentSettings environment)
+    {
+        ref var t = ref environment.ProceduralTerrain;
+        InspectorToggle(UiText.Get("启用程序化地形"), ref t.Enabled);
+        if (EnvironmentSection("地形范围"))
+        {
+            InspectorDragIntField(UiText.Get("中心 X"), null, ref t.CenterX, -100000, 100000);
+            InspectorDragIntField(UiText.Get("中心 Z"), null, ref t.CenterZ, -100000, 100000);
+            InspectorDragIntField(UiText.Get("底部高度"), null, ref t.Base, -10000, 10000);
+            InspectorSliderIntField(UiText.Get("地形边长"), null, ref t.Size, 16, 256);
+            InspectorSliderIntField(UiText.Get("地形高度"), null, ref t.Height, 1, 96);
+        }
+        if (EnvironmentSection("山地与海岸"))
+        {
+            DrawEnvironmentSeed("地形种子", ref t.Seed);
+            InspectorSliderFloatField(UiText.Get("噪声频率"), null, ref t.Frequency, .001F, .3F, "%.4f");
+            InspectorSliderIntField(UiText.Get("噪声层数"), null, ref t.Octaves, 1, 8);
+            InspectorSliderFloatField(UiText.Get("岛屿衰减"), null, ref t.IslandFalloff, 0, 2);
+            InspectorSliderFloatField(UiText.Get("峡谷深度"), null, ref t.Canyon, 0, 1);
+            InspectorSliderFloatField(UiText.Get("沙滩高度比"), null, ref t.BeachLevel, 0, 1);
+            InspectorSliderFloatField(UiText.Get("雪线高度比"), null, ref t.Snowline, 0, 1);
+        }
+    }
+
+    private static void DrawOceanWeather(SceneEnvironmentSettings environment)
+    {
+        ref var ocean = ref environment.OceanSimulation;
+        ref var weather = ref environment.WeatherInteraction;
+        if (EnvironmentSection("海洋模拟"))
+        {
+            InspectorToggle(UiText.Get("强化海浪"), ref ocean.Enabled);
+            if (!environment.ShowWater || !environment.VoxelWater || environment.WaterSplashHeight <= 0)
+                ImGui.TextWrapped(UiText.Get("在水面页开启体素水面，将拍岸浪高设为正值以显示岸边碎浪。"));
+            InspectorSliderFloatField(UiText.Get("涌浪强度"), null, ref ocean.Swell, 0, 4);
+            InspectorSliderFloatField(UiText.Get("涌浪长度"), null, ref ocean.SwellLength, 2, 512);
+            InspectorSliderFloatField(UiText.Get("浪头卷曲"), null, ref ocean.Curl, 0, 1);
+            InspectorSliderFloatField(UiText.Get("飞溅强度"), null, ref ocean.Spray, 0, 1);
+            InspectorSliderFloatField(UiText.Get("岸边回流"), null, ref ocean.Backwash, 0, 1);
+        }
+        if (EnvironmentSection("天气响应"))
+        {
+            InspectorToggle(UiText.Get("联动天气"), ref weather.Enabled);
+            InspectorSliderFloatField(UiText.Get("雨水湿润"), null, ref weather.Wetness, 0, 1);
+            InspectorSliderFloatField(UiText.Get("积雪覆盖"), null, ref weather.SnowAccumulation, 0, 1);
+            InspectorSliderFloatField(UiText.Get("阵风强度"), null, ref weather.WindGust, 0, 2);
+            InspectorSliderFloatField(UiText.Get("雷暴频率倍率"), null, ref weather.LightningFlash, 0, 4);
+        }
+    }
+
+    private static void DrawRegions(SceneEnvironmentSettings environment)
+    {
+        if (ImGui.Button(UiText.Get("添加环境区域")))
+            environment.Regions.Add(new EnvironmentRegionSettings { Name = $"Zone {environment.Regions.Count + 1}" });
+        for (var i = 0; i < environment.Regions.Count; i++)
+        {
+            ImGui.PushID(i);
+            var region = environment.Regions[i];
+            if (EnvironmentSection(region.Name + "###zone"))
+            {
+                InspectorToggle(UiText.Get("启用区域"), ref region.Enabled);
+                BeginInspectorField(UiText.Get("区域名称"));
+                ImGui.InputText("##name", ref region.Name, 96);
+                BeginInspectorField(UiText.Get("区域类型"));
+                string[] types = [UiText.Get("森林"),UiText.Get("海岸"),UiText.Get("洞穴"),UiText.Get("雪原")];
+                ImGui.Combo("##biome",ref region.Biome,types,types.Length);
+                InspectorDragVector3Field(UiText.Get("区域中心"), null, ref region.Center, .5F);
+                InspectorDragFloatField(UiText.Get("区域半径"), null, ref region.Radius, .5F, 1, 10000);
+                InspectorSliderFloatField(UiText.Get("混合宽度"), null, ref region.Blend, 0, region.Radius);
+                if (ImGui.SmallButton(UiText.Get("删除区域"))) environment.Regions.RemoveAt(i--);
+            }
+            ImGui.PopID();
         }
     }
 }

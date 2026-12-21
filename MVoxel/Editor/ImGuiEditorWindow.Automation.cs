@@ -125,10 +125,19 @@ internal sealed partial class ImGuiEditorWindow
         new("model.materials.bind", UiText.Get("材质"), UiText.Get("绑定组件材质"), UiText.Get("绑定或替换本地槽位的资产引用，影响该组件使用此槽的全部体素，不修改体素编号"),
             [Param("objectId", "string", true, UiText.Get("场景对象标识")), Param("localSlot", "integer", true, UiText.Get("本地槽位1至65535，槽0不可绑定")),
              Param("path", "string", true, UiText.Get("相对Assets目录的.material路径"))]),
+        new("environment.preset", UiText.Get("渲染"), UiText.Get("环境预设库"), UiText.Get("导入预设"),
+            [Param("action", "string", true, "export / import / apply"), Param("path", "string", true, "*.mvenv"),
+             Param("name", "string", false, UiText.Get("预设名称")), Param("cover", "string", false, "PNG")]),
         new("render.settings.get", UiText.Get("渲染"), UiText.Get("读取渲染设置"), UiText.Get("读取当前场景的渲染设置"), []),
         new("render.settings.set", UiText.Get("渲染"), UiText.Get("写入渲染设置"), UiText.Get("逐字段修改渲染设置，未给出的字段保持原值"),
             [Param("pathTracing", "boolean", false, UiText.Get("是否开启路径追踪")),
              Param("backdrop", "object", false, UiText.Get("天幕参数")),
+             Param("dayNight", "object", false, UiText.Get("昼夜系统")),
+             Param("volumetricClouds", "object", false, UiText.Get("三维体素云")),
+             Param("proceduralTerrain", "object", false, UiText.Get("程序化地形")),
+             Param("oceanSimulation", "object", false, UiText.Get("海洋模拟")),
+             Param("weatherInteraction", "object", false, UiText.Get("天气响应")),
+             Param("regions", "object[]", false, UiText.Get("局部环境区域")),
              Param("groundDetail", "object", false, UiText.Get("地表细节参数")),
              Param("maxSamples", "integer", false, UiText.Get("最大累积样本数")), Param("maxBounces", "integer", false, UiText.Get("最大反弹次数")),
              Param("exposure", "number", false, UiText.Get("曝光")), Param("gamma", "number", false, UiText.Get("伽马")),
@@ -662,6 +671,7 @@ internal sealed partial class ImGuiEditorWindow
             "material.references" => GetMaterialReferences(payload),
             "model.materials.get" => GetModelMaterials(payload),
             "model.materials.bind" => BindModelMaterial(payload),
+            "environment.preset" => ManageEnvironmentPreset(payload),
             "render.settings.get" => DescribeRenderSettings(),
             "render.effectiveSettings" => DescribeEffectiveRenderSettings(),
             "render.settings.set" => ApplyRenderSettings(payload),
@@ -1828,6 +1838,12 @@ internal sealed partial class ImGuiEditorWindow
             orthoHalfHeight = settings.CameraOrthoHalfHeight,
             backdrop = JsonSerializer.SerializeToElement(settings.Backdrop, EnvironmentJsonOptions),
             groundDetail = JsonSerializer.SerializeToElement(settings.GroundDetail, EnvironmentJsonOptions),
+            dayNight = JsonSerializer.SerializeToElement(settings.DayNight, EnvironmentJsonOptions),
+            volumetricClouds = JsonSerializer.SerializeToElement(settings.VolumetricClouds, EnvironmentJsonOptions),
+            proceduralTerrain = JsonSerializer.SerializeToElement(settings.ProceduralTerrain, EnvironmentJsonOptions),
+            oceanSimulation = JsonSerializer.SerializeToElement(settings.OceanSimulation, EnvironmentJsonOptions),
+            weatherInteraction = JsonSerializer.SerializeToElement(settings.WeatherInteraction, EnvironmentJsonOptions),
+            regions = JsonSerializer.SerializeToElement(settings.Regions, EnvironmentJsonOptions),
             skyAmbient = settings.SkyAmbient,
             skyTop = settings.SkyTop,
             skyHorizon = settings.SkyHorizon,
@@ -1942,10 +1958,21 @@ internal sealed partial class ImGuiEditorWindow
         }
         var backdrop = PatchEnvironment("backdrop", settings.Backdrop);
         var groundDetail = PatchEnvironment("groundDetail", settings.GroundDetail);
+        var dayNight = PatchEnvironment("dayNight", settings.DayNight);
+        var volumetricClouds = PatchEnvironment("volumetricClouds", settings.VolumetricClouds);
+        var proceduralTerrain = PatchEnvironment("proceduralTerrain", settings.ProceduralTerrain);
+        var oceanSimulation = PatchEnvironment("oceanSimulation", settings.OceanSimulation);
+        var weatherInteraction = PatchEnvironment("weatherInteraction", settings.WeatherInteraction);
+        if (arguments.TryGetProperty("regions",out var zones))
+            settings.Regions = zones.Deserialize<List<EnvironmentRegionSettings>>(EnvironmentJsonOptions)
+                ?? throw new ArgumentException("regions");
         backdrop.Normalize();
-        groundDetail.Normalize();
+        groundDetail.Normalize(); dayNight.Normalize(); volumetricClouds.Normalize();
+        proceduralTerrain.Normalize(); oceanSimulation.Normalize(); weatherInteraction.Normalize();
         settings.Backdrop = backdrop;
-        settings.GroundDetail = groundDetail;
+        settings.GroundDetail = groundDetail; settings.DayNight = dayNight;
+        settings.VolumetricClouds = volumetricClouds; settings.ProceduralTerrain = proceduralTerrain;
+        settings.OceanSimulation = oceanSimulation; settings.WeatherInteraction = weatherInteraction;
         if (ReadBoolean(arguments, "pathTracing") is { } pathTracing) settings.PathTracingEnabled = pathTracing;
         if (ReadNumber(arguments, "maxSamples") is { } samples)
             settings.PathMaxAccumulatedSamples = (int)Math.Clamp((int)samples, 1, 16384);

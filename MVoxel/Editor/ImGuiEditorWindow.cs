@@ -4059,6 +4059,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private void ReleaseRenderSnapshot()
     {
         _renderViewportProject = null;
+        _viewNature.Clear();
+        _exportNature.Clear();
         _viewBreakers.Clear();
         _exportBreakers.Clear();
     }
@@ -4068,11 +4070,15 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     {
         if (_renderViewportDrawn || !_showRenderWindow || _project is null ||
             !ReferenceEquals(_project, _renderViewportProject) || _pipeline is null ||
-            _capturePath is not null || !IsVoxelWorldVisible()) return;
+            _capturePath is not null || !HasRenderContent()) return;
         var settings = ResolveRenderSettings(GetActiveRenderCameraObject());
         if (!settings.PathTracingEnabled || _pipeline.AccumulatedSamples >= settings.PathMaxAccumulatedSamples) return;
         TryRenderGpuPathView(default, Vector2.Zero, _lastRenderViewportSize, GetRenderViewCamera());
     }
+
+    private bool HasRenderContent() =>
+        _sceneDocument?.Environment is { } e && (e.ProceduralTerrain.Enabled || e.VolumetricClouds.Enabled ||
+            e.DayNight.Enabled || e.Backdrop.Enabled || e.ShowWater) || IsVoxelWorldVisible();
 
     private void DrawRenderView()
     {
@@ -4132,7 +4138,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var camera = HandleRenderCameraNavigation(origin, size);
         var drawList = ImGui.GetWindowDrawList();
         drawList.AddRectFilled(origin, origin + size, ToPackedColor(Color.FromArgb(255, 14, 18, 24)));
-        var showVoxelWorld = IsVoxelWorldVisible();
+        var showVoxelWorld = HasRenderContent();
         var gpuRendered = false;
         if (!gpuRendered)
             gpuRendered = showVoxelWorld && _project is not null && TryRenderGpuPathView(drawList, origin, size, camera);
@@ -4339,7 +4345,10 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             viewCamera = viewCamera with { FieldOfViewDegrees = settings.CameraFovDegrees };
             var mask = job.CullingMask ?? uint.MaxValue;
             pipeline.SetSceneLights(job.SceneLights ?? CollectSceneLights(mask));
-            var exportWorld = _exportBreakers.Apply(job.World ?? GetRenderWorld(mask), settings, job.WaterTime, job.WaterDuration);
+            settings = settings.CloneForExport();
+            EnvironmentFrame.Resolve(settings, new(viewCamera.Position.X,viewCamera.Position.Y,viewCamera.Position.Z), job.WeatherTime);
+            var naturalWorld = _exportNature.Apply(job.World ?? GetRenderWorld(mask), settings, job.WeatherTime);
+            var exportWorld = _exportBreakers.Apply(naturalWorld, settings, job.WaterTime, job.WaterDuration);
             var exportModelLod = BuildModelLodView(settings.RenderLod, viewCamera, exportWorld);
             VulkanVoxelRenderPipeline.PreparedWorkset? prepared = null;
             // 普通图片任务持有独立世界快照；先在后台构建和打包，避免导出首帧占住界面。
@@ -4462,7 +4471,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (!gpuRendered)
         {
             // 隐藏体素世界或没有项目时显示的不是CPU预览，不能给出误导性来源标签
-            if (_project is null || !IsVoxelWorldVisible()) return;
+            if (_project is null || !HasRenderContent()) return;
             var source = settings.Backend == RenderBackend.Cpu
                 ? UiText.Get("CPU预览 · 手动选择")
                 : _gpuState.DeviceRecovering

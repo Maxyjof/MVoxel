@@ -322,6 +322,7 @@ internal sealed partial class ImGuiEditorWindow
             thumbnails = new ThumbnailCache(renderer);
             // 新建资源全部就绪后一次发布，再把视口与导出状态重置到新设备代次
             _vulkan = context;
+            _environmentTextures.Clear();
             _imguiRenderer = renderer;
             _thumbnailCache = thumbnails;
             _assetBrowser.Thumbnails = thumbnails;
@@ -1162,6 +1163,7 @@ internal sealed partial class ImGuiEditorWindow
         return composed;
     }
 
+    private readonly EnvironmentGeometry _viewNature = new(), _exportNature = new();
     private readonly ShoreBreakers _viewBreakers = new();
     private readonly ShoreBreakers _exportBreakers = new();
 
@@ -1171,7 +1173,7 @@ internal sealed partial class ImGuiEditorWindow
     /// <param name="world">组合世界</param>
     private IReadOnlyDictionary<ChunkCoord64, StableId>? GetChunkOwners(VoxelWorld world)
     {
-        world = _viewBreakers.SourceOf(_exportBreakers.SourceOf(world));
+        world = _viewNature.SourceOf(_exportNature.SourceOf(_viewBreakers.SourceOf(_exportBreakers.SourceOf(world))));
         foreach (var entry in _composedWorlds)
             if (ReferenceEquals(entry.World, world)) return entry.ChunkOwners;
         return null;
@@ -1969,6 +1971,7 @@ internal sealed partial class ImGuiEditorWindow
             .Append(',').Append(settings.WaterFootprintFiltering)
             .Append(',').Append(settings.SunColor.X).Append(',').Append(settings.SunColor.Y).Append(',').Append(settings.SunColor.Z)
             .Append(',').Append(settings.SunEnabled).Append(',').Append(settings.ShowGround).Append(',').Append(settings.GroundFade)
+            .Append(',').Append(EnvironmentFrame.Signature(settings))
             .Append(',').Append(settings.Backdrop.GetHashCode()).Append(',').Append(settings.GroundDetail.GetHashCode())
             .Append(',').Append(settings.GroundColor.X).Append(',').Append(settings.GroundColor.Y).Append(',').Append(settings.GroundColor.Z)
             .Append(',').Append(settings.NearFade).Append(',').Append(settings.SkyTop.X).Append(',').Append(settings.SkyTop.Y)
@@ -2545,7 +2548,9 @@ internal sealed partial class ImGuiEditorWindow
             }
             // 导出/截图按完整世界渲染：输出分辨率与视口比例可能不同，
             // 不能沿用交互视口基于窗口尺寸的保守裁剪
-            var renderWorld = _viewBreakers.Apply(GetRenderWorld(GetActiveRenderCullingMask()), effective,
+            EnvironmentFrame.Resolve(effective, new(camera.Position.X,camera.Position.Y,camera.Position.Z), CurrentSamplingTime);
+            var naturalWorld = _viewNature.Apply(GetRenderWorld(GetActiveRenderCullingMask()), effective, CurrentSamplingTime);
+            var renderWorld = _viewBreakers.Apply(naturalWorld, effective,
                 CurrentWaterSamplingTime, _capturePath is not null ? _captureWaterDuration : PreviewWaterDuration);
             var renderChunkFilter = effective.PathTracingEnabled || renderCullCamera is null ||
                 KeepFullWorldResident(renderWorld) ||

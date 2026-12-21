@@ -109,6 +109,12 @@ public sealed class RenderSettings
 
     public BackdropSettings Backdrop = new();
     public GroundDetailSettings GroundDetail = new();
+    public DayNightSettings DayNight = new();
+    public VolumetricCloudSettings VolumetricClouds = new();
+    public ProceduralTerrainSettings ProceduralTerrain = new();
+    public OceanSimulationSettings OceanSimulation = new();
+    public WeatherInteractionSettings WeatherInteraction = new();
+    public List<EnvironmentRegionSettings> Regions = [];
 
     /// <summary>
     /// 太阳平行光开关
@@ -803,6 +809,7 @@ public sealed class RenderSettings
     internal RenderSettings CloneForExport()
     {
         var clone = (RenderSettings)MemberwiseClone();
+        clone.Regions = Regions.Select(region => region with { }).ToList();
         clone.SceneLod = SceneLod.Clone();
         clone.RenderLod = RenderLod.Clone();
         return clone;
@@ -940,6 +947,11 @@ public sealed class RenderSettings
         NearFade = Math.Clamp(NearFade, 0F, 512F);
         Backdrop.Normalize();
         GroundDetail.Normalize();
+        DayNight.Normalize(); VolumetricClouds.Normalize(); ProceduralTerrain.Normalize();
+        OceanSimulation.Normalize(); WeatherInteraction.Normalize();
+        Regions ??= [];
+        Regions.RemoveAll(region => region is null);
+        foreach (var region in Regions) region.Normalize();
         GroundFade = Math.Clamp(GroundFade, 0F, 4096F);
         Exposure = Math.Clamp(Exposure, -6F, 6F);
         Gamma = Math.Clamp(Gamma, 1F, 3.5F);

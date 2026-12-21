@@ -257,7 +257,9 @@ public sealed class VoxelRenderParameters
     public const int TerrainCellSize = 331;
     public const int TerrainSeed = 332;
     public const int TerrainTint = 333;
-    public const int SlotCount = 336;
+    public const int OceanSwell = 336, OceanLength = 337, OceanCurl = 338, OceanReturn = 339;
+    public const int RainFilm = 340, SnowCover = 341;
+    public const int SlotCount = 344;
 
     /// <summary>
     /// 生成 GLSL 的 #define 常量表，保证着色器与 C# 槽位、光源容量常量同源
@@ -267,6 +269,9 @@ public sealed class VoxelRenderParameters
     {
         var names = new (string, int)[]
         {
+            ("P_OCEAN_SWELL", OceanSwell), ("P_OCEAN_LENGTH", OceanLength),
+            ("P_OCEAN_CURL", OceanCurl), ("P_OCEAN_RETURN", OceanReturn),
+            ("P_RAIN_FILM", RainFilm), ("P_SNOW_COVER", SnowCover),
             ("P_SKY_ART_ENABLED", SkyArtEnabled),
             ("P_SKY_ART_ZENITH", SkyArtZenith),
             ("P_SKY_ART_HORIZON", SkyArtHorizon),
@@ -517,6 +522,14 @@ public sealed class VoxelRenderParameters
         parameters[Frame] = frame.FrameIndex;
         parameters[WaterTime] = frame.WaterTime;
         parameters[WeatherTime] = frame.WeatherTime;
+        var ocean = settings.OceanSimulation;
+        parameters[OceanSwell] = ocean.Enabled ? ocean.Swell : 0;
+        parameters[OceanLength] = Math.Max(2,ocean.SwellLength);
+        parameters[OceanCurl] = ocean.Enabled ? ocean.Curl : 0;
+        parameters[OceanReturn] = ocean.Enabled ? ocean.Backwash : 0;
+        var response = settings.WeatherInteraction;
+        parameters[RainFilm] = response.Enabled ? settings.WeatherRainIntensity * response.Wetness : 0;
+        parameters[SnowCover] = response.Enabled ? settings.WeatherSnowIntensity * response.SnowAccumulation : 0;
         parameters[ViewWidth] = frame.ViewWidthPixels;
         parameters[ViewHeight] = frame.ViewHeightPixels;
         parameters[Pixel] = pixelSeedSalt;
