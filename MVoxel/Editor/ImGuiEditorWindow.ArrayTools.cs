@@ -72,7 +72,7 @@ internal sealed partial class ImGuiEditorWindow
             (float)((minimum.Y + maximum.Y + 1) * 0.5D),
             (float)((minimum.Z + maximum.Z + 1) * 0.5D));
         var modeIndex = (int)settings.Mode;
-        if (ImGui.Combo(UiText.Get("方式##ArrayMode"), ref modeIndex, UiText.Get("矩形\0环形\0镜像\0")))
+        if (InspectorCombo(UiText.Get("方式##ArrayMode"), ref modeIndex, UiText.Get("矩形\0环形\0镜像\0")))
             settings = settings with { Mode = (SceneArrayMode)modeIndex };
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("矩形按三轴复制；环形绕轴转一圈；镜像越过中心平面翻一份"));
 
@@ -90,7 +90,7 @@ internal sealed partial class ImGuiEditorWindow
             if (InspectorDragIntField(UiText.Get("Z 份数"), null, ref countZ, 1, 256))
                 settings = settings with { Counts = settings.Counts with { Z = countZ } };
             var spacingIndex = (int)settings.Spacing;
-                if (ImGui.Combo(UiText.Get("间距口径##ArraySpacing"), ref spacingIndex, UiText.Get("按格数\0按包围盒\0")))
+                if (InspectorCombo(UiText.Get("间距口径##ArraySpacing"), ref spacingIndex, UiText.Get("按格数\0按包围盒\0")))
                 settings = settings with { Spacing = (SceneArraySpacing)spacingIndex };
             if (settings.Spacing == SceneArraySpacing.Cells)
             {
@@ -115,7 +115,7 @@ internal sealed partial class ImGuiEditorWindow
         else if (settings.Mode == SceneArrayMode.Ring)
         {
             var axis = settings.Axis;
-                if (ImGui.Combo(UiText.Get("旋转轴##ArrayRingAxis"), ref axis, UiText.Get("X 轴\0Y 轴\0Z 轴\0"))) settings = settings with { Axis = axis };
+                if (InspectorCombo(UiText.Get("旋转轴##ArrayRingAxis"), ref axis, UiText.Get("X 轴\0Y 轴\0Z 轴\0"))) settings = settings with { Axis = axis };
             var ringCount = settings.RingCount;
             if (InspectorDragIntField(UiText.Get("份数"), UiText.Get("绕轴一圈的份数，包含原件；非 90 度倍数的份数会对体素重采样。"), ref ringCount, 4, 64))
                 settings = settings with { RingCount = ringCount };
@@ -125,14 +125,14 @@ internal sealed partial class ImGuiEditorWindow
         else
         {
             var axis = settings.Axis;
-                if (ImGui.Combo(UiText.Get("镜像轴##ArrayMirrorAxis"), ref axis, UiText.Get("X 轴\0Y 轴\0Z 轴\0"))) settings = settings with { Axis = axis };
+                if (InspectorCombo(UiText.Get("镜像轴##ArrayMirrorAxis"), ref axis, UiText.Get("X 轴\0Y 轴\0Z 轴\0"))) settings = settings with { Axis = axis };
             ImGui.TextDisabled(UiText.Get("镜像中心为对象原点，多选时为包围盒中心。"));
         }
 
         if (settings.Mode != SceneArrayMode.Rectangular)
         {
             var custom = settings.Center.HasValue;
-            if (ImGui.Checkbox(UiText.Get("自定义中心##ArrayCustomCenter"), ref custom))
+            if (InspectorToggle(UiText.Get("自定义中心##ArrayCustomCenter"), ref custom))
                 settings = settings with { Center = custom ? autoCenter : null };
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(UiText.Get("环形与镜像都绕这个点计算。单个对象默认绕自身中心，副本会叠回原位，所以要复制成一圈时应指向外部中心"));
@@ -151,7 +151,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var group = settings.Group;
-        if (ImGui.Checkbox(UiText.Get("打组到新建父对象##ArrayGroup"), ref group)) settings = settings with { Group = group };
+        if (InspectorToggle(UiText.Get("打组到新建父对象##ArrayGroup"), ref group)) settings = settings with { Group = group };
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("把副本收进一个新建父对象，避免平铺的几十个对象撑乱层级"));
 
         _arraySettings = settings;

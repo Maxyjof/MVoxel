@@ -376,7 +376,9 @@ internal sealed partial class ImGuiEditorWindow
             case GeneratorParameterType.Int:
             {
                 var value = (int)ParameterAsLong(parameter.Id);
-                if (ExpressionInput.Int(label, ref value))
+                int steps = LabelSteps(BeginInspectorField(label, draggable: true), .25F);
+                value = (int)Math.Clamp((long)value + steps, int.MinValue, int.MaxValue);
+                if (ExpressionInput.Int("##" + label, ref value) || steps != 0)
                 {
                     if (parameter.Min is { } minimum) value = (int)Math.Max(value, Math.Ceiling(minimum));
                     if (parameter.Max is { } maximum) value = (int)Math.Min(value, Math.Floor(maximum));
@@ -388,7 +390,9 @@ internal sealed partial class ImGuiEditorWindow
             case GeneratorParameterType.Float:
             {
                 var single = (float)ParameterAsDouble(parameter.Id);
-                if (ExpressionInput.Float(label, ref single))
+                var delta = BeginInspectorField(label, draggable: true) * .05F;
+                single += delta;
+                if (ExpressionInput.Float("##" + label, ref single) || delta != 0)
                 {
                     var updated = (double)single;
                     if (parameter.Min is { } minimum) updated = Math.Max(updated, minimum);
@@ -401,14 +405,15 @@ internal sealed partial class ImGuiEditorWindow
             case GeneratorParameterType.Bool:
             {
                 var value = _generatorParameters.TryGetValue(parameter.Id, out var raw) && raw is bool flag && flag;
-                if (ImGui.Checkbox(label, ref value)) _generatorParameters[parameter.Id] = value;
+                if (InspectorToggle(label, ref value)) _generatorParameters[parameter.Id] = value;
                 break;
             }
 
             case GeneratorParameterType.String:
             {
                 var value = _generatorParameters.TryGetValue(parameter.Id, out var raw) ? raw?.ToString() ?? string.Empty : string.Empty;
-                if (ImGui.InputText(label, ref value, 256, ImGuiInputTextFlags.AutoSelectAll)) _generatorParameters[parameter.Id] = value;
+                BeginInspectorField(label);
+                if (ImGui.InputText("##" + label, ref value, 256, ImGuiInputTextFlags.AutoSelectAll)) _generatorParameters[parameter.Id] = value;
                 break;
             }
 

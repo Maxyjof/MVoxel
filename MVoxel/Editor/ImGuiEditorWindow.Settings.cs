@@ -287,16 +287,15 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_project is null) return;
         ImGui.SeparatorText(UiText.Get("项目画面方案"));
-        ImGui.SetNextItemWidth(Math.Max(80F, Math.Min(300F, ImGui.GetContentRegionAvail().X * .6F)));
-        if (ImGui.BeginCombo(UiText.Get("当前方案"), _projectSettings.DefaultRenderPreset))
+        if (BeginInspectorCombo(UiText.Get("当前方案"), _projectSettings.DefaultRenderPreset))
         {
             foreach (var name in GetProjectRenderPresetNames())
                 if (ImGui.Selectable(name, name == _projectSettings.DefaultRenderPreset)) ApplyProjectRenderPreset(name);
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("应用方案会替换渲染窗口配置，手动修改不回写方案"));
-        ImGui.SetNextItemWidth(Math.Max(80F, Math.Min(300F, ImGui.GetContentRegionAvail().X * .6F)));
-        ImGui.InputText(UiText.Get("新方案名称"), ref _newRenderPresetName, 96, ImGuiInputTextFlags.AutoSelectAll);
+        BeginInspectorField(UiText.Get("新方案名称"));
+        ImGui.InputText("##新方案名称", ref _newRenderPresetName, 96, ImGuiInputTextFlags.AutoSelectAll);
         if (ImGui.Button(UiText.Get("保存当前画面为新方案"))) SaveNewProjectRenderPreset();
     }
 
@@ -512,8 +511,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (BeginSettingsSubTab(UiText.Get("基本"), "editor.general.basic"))
             {
-                ImGui.TextUnformatted("Language / 语言");
-                ImGui.SetNextItemWidth(-1F);
+                BeginInspectorField("Language / 语言");
                 if (ImGui.BeginCombo("##EditorLanguage", UiText.NextEnglish ? "English" : "简体中文"))
                 {
                     if (ImGui.Selectable("简体中文", !UiText.NextEnglish)) UiText.Select(false);
@@ -523,8 +521,8 @@ internal sealed partial class ImGuiEditorWindow
                 if (UiText.SaveError is not null || UiText.English != UiText.NextEnglish)
                     ImGui.TextWrapped(UiText.SaveError ?? (UiText.NextEnglish ? "Restart to apply" : "重启后生效"));
                 ImGui.Spacing();
-                ImGui.SetNextItemWidth(-1F);
-                ImGui.InputText(UiText.Get("项目根目录"), ref _editorSettings.ProjectRootPath, 2048, ImGuiInputTextFlags.AutoSelectAll);
+                BeginInspectorField(UiText.Get("项目根目录"));
+                ImGui.InputText("##项目根目录", ref _editorSettings.ProjectRootPath, 2048, ImGuiInputTextFlags.AutoSelectAll);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(UiText.Get("新建项目的默认保存位置，打开或创建项目后自动更新"));
 
@@ -534,19 +532,18 @@ internal sealed partial class ImGuiEditorWindow
                 }
                 ImGui.SameLine();
                 ImGui.TextDisabled(EditorSettingsDocument.DefaultProjectRootPath);
-                ImGui.Checkbox(UiText.Get("启用显卡诊断输出"), ref _editorSettings.EnableGpuDiagnostics);
+                InspectorToggle(UiText.Get("启用显卡诊断输出"), ref _editorSettings.EnableGpuDiagnostics);
                 ImGui.TextWrapped(UiText.Get("硬件光追加速属于项目级设置：新项目默认跟随设备能力自动开启，用户关闭后记在当前项目里，不影响其他项目。"));
                 ImGui.EndTabItem();
             }
 
             if (BeginSettingsSubTab(UiText.Get("自动保存"), "editor.general.autosave"))
             {
-                var changed = ImGui.Checkbox(UiText.Get("启用自动保存"), ref _editorSettings.AutoSave);
+                var changed = InspectorToggle(UiText.Get("启用自动保存"), ref _editorSettings.AutoSave);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("场景有未保存修改时按设定周期自动保存"));
                 ImGui.BeginDisabled(!_editorSettings.AutoSave);
                 ImGui.Text(UiText.Get("保存方式：正式项目（与手动保存相同）"));
-                SetSettingsSliderWidth(UiText.Get("间隔（秒）"));
-                changed |= ImGui.SliderInt(UiText.Get("间隔（秒）"), ref _editorSettings.AutoSaveSeconds, 10, 3600);
+                changed |= SliderInt(UiText.Get("间隔（秒）"), ref _editorSettings.AutoSaveSeconds, 10, 3600);
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                     ImGui.SetTooltip(UiText.Get("默认 600 秒，修改后从当前时间重新计时"));
                 ImGui.EndDisabled();
@@ -561,10 +558,8 @@ internal sealed partial class ImGuiEditorWindow
             if (BeginSettingsSubTab(UiText.Get("撤回"), "editor.general.undo"))
             {
                 var changed = false;
-                SetSettingsSliderWidth(UiText.Get("持续撤回间隔（毫秒）"));
-                changed |= ImGui.SliderInt(UiText.Get("开始持续撤回延迟（毫秒）"), ref _editorSettings.UndoRepeatDelayMs, 100, 2000);
-                SetSettingsSliderWidth(UiText.Get("开始持续撤回延迟（毫秒）"));
-                changed |= ImGui.SliderInt(UiText.Get("持续撤回间隔（毫秒）"), ref _editorSettings.UndoRepeatIntervalMs, 20, 500);
+                changed |= SliderInt(UiText.Get("开始持续撤回延迟（毫秒）"), ref _editorSettings.UndoRepeatDelayMs, 100, 2000);
+                changed |= SliderInt(UiText.Get("持续撤回间隔（毫秒）"), ref _editorSettings.UndoRepeatIntervalMs, 20, 500);
                 _editorSettings.Normalize();
                 ImGui.TextDisabled(UiText.Format($"当前速度：{1000F / _editorSettings.UndoRepeatIntervalMs:0.0} 次/秒"));
                 if (changed) SaveEditorSettings();
@@ -603,7 +598,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private void DrawVoxelSurfaceGridPreference()
     {
-        ImGui.Checkbox(UiText.Get("显示体素表面格线"), ref _editorSettings.ShowVoxelSurfaceGrid);
+        InspectorToggle(UiText.Get("显示体素表面格线"), ref _editorSettings.ShowVoxelSurfaceGrid);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("绘制模式下显示体素之间的边界。此偏好对所有项目生效，不影响地面网格和渲染导出。"));
     }
@@ -618,8 +613,8 @@ internal sealed partial class ImGuiEditorWindow
                 DrawSettingsSectionHeader(UiText.Get("显示偏好"), UiText.Get("对所有项目生效"));
                 DrawVoxelSurfaceGridPreference();
                 DrawSettingsSectionHeader(UiText.Get("场景辅助显示"), UiText.Get("新项目默认值"));
-                ImGui.Checkbox(UiText.Get("显示地面网格"), ref _editorSettings.ShowSceneGrid);
-                ImGui.Checkbox(UiText.Get("变换数值立即应用"), ref _editorSettings.ApplyTransformImmediately);
+                InspectorToggle(UiText.Get("显示地面网格"), ref _editorSettings.ShowSceneGrid);
+                InspectorToggle(UiText.Get("变换数值立即应用"), ref _editorSettings.ApplyTransformImmediately);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(UiText.Get("开启后拖动即重建场景，关闭时松开或输入结束才应用"));
                 DrawSettingsSectionHeader(UiText.Get("场景 LOD"), UiText.Get("远距离显示策略"));
@@ -668,8 +663,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             var selected = RenderQualityPresets.Identify(settings);
             var selectedLabel = selected switch { RenderQualityPreset.Low => UiText.Get("低"), RenderQualityPreset.Medium => UiText.Get("中"), RenderQualityPreset.High => UiText.Get("高"), RenderQualityPreset.Ultra => UiText.Get("超高"), _ => UiText.Get("自定义") };
-            ImGui.SetNextItemWidth(Math.Min(240F, Math.Max(80F, ImGui.GetContentRegionAvail().X * .55F)));
-            if (ImGui.BeginCombo(UiText.Get("画质方案"), selectedLabel))
+            if (BeginInspectorCombo(UiText.Get("画质方案"), selectedLabel))
             {
                 var options = new[] { (UiText.Get("低"), RenderQualityPreset.Low), (UiText.Get("中"), RenderQualityPreset.Medium),
                     (UiText.Get("高"), RenderQualityPreset.High), (UiText.Get("超高"), RenderQualityPreset.Ultra) };
@@ -693,7 +687,7 @@ internal sealed partial class ImGuiEditorWindow
         {
                 DrawSettingsSectionHeader(UiText.Get("计算后端"), UiText.Get("决定实时预览使用的计算路径"));
                 var backend = (int)settings.Backend;
-                if (ImGui.Combo(UiText.Get("计算后端"), ref backend, UiText.Get("显卡计算\0CPU\0"), 2))
+                if (InspectorCombo(UiText.Get("计算后端"), ref backend, UiText.Get("显卡计算\0CPU\0"), 2))
                     settings.Backend = (RenderBackend)Math.Clamp(backend, 0, 1);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(settings.Backend == RenderBackend.Gpu
                     ? UiText.Get("优先使用显卡计算")
@@ -705,7 +699,7 @@ internal sealed partial class ImGuiEditorWindow
                     ? hardwareAvailable : settings.UseHardwareRayTracing;
                 var hardwareDisabled = settings.Backend == RenderBackend.Cpu || !hardwareAvailable;
                 ImGui.BeginDisabled(hardwareDisabled);
-                if (ImGui.Checkbox(UiText.Get("启用硬件光追加速"), ref hardwareRayTracing))
+                if (InspectorToggle(UiText.Get("启用硬件光追加速"), ref hardwareRayTracing))
                 {
                     // 只要用户动过开关，就退出自动模式并把这个项目里的选择记下来
                     settings.HardwareRayTracingAuto = false;
@@ -727,23 +721,23 @@ internal sealed partial class ImGuiEditorWindow
         DrawRenderSettingsAccordion("color", UiText.Get("色彩输出"), () =>
         {
                 DrawSettingsSectionHeader(UiText.Get("颜色与输出"), UiText.Get("调色盘、色调映射和输出观感"));
-                ImGui.Checkbox(UiText.Get("调色盘着色"), ref settings.PaletteShading);
+                InspectorToggle(UiText.Get("调色盘着色"), ref settings.PaletteShading);
                 SliderFloat(UiText.Get("饱和度"), ref settings.Saturation, 0F, 2.5F, "%.2f");
                 SliderFloat(UiText.Get("色相偏移"), ref settings.HueShiftDegrees, 0F, 360F, "%.0f°");
                 SliderFloat(UiText.Get("颜色对比度"), ref settings.ColorContrast, 0.2F, 2.5F, "%.2f");
                 SliderFloat(UiText.Get("颜色明度"), ref settings.Brightness, 0.1F, 3F, "%.2f");
-                ImGui.Checkbox(UiText.Get("色相环动画"), ref settings.HueCycle);
+                InspectorToggle(UiText.Get("色相环动画"), ref settings.HueCycle);
                 SliderFloat(UiText.Get("色相环速度"), ref settings.HueCycleSpeed, 0F, 90F, UiText.Get("%.0f°/秒"));
                 var tone = (int)settings.Tone;
-                if (ImGui.Combo(UiText.Get("色调曲线"), ref tone, UiText.Get("线性截断\0Reinhard\0ACES（Narkowicz）\0Filmic（HV）\0"), 4))
+                if (InspectorCombo(UiText.Get("色调曲线"), ref tone, UiText.Get("线性截断\0Reinhard\0ACES（Narkowicz）\0Filmic（HV）\0"), 4))
                     settings.Tone = (ToneCurve)Math.Clamp(tone, 0, 3);
                 SliderFloat(UiText.Get("曝光"), ref settings.Exposure, -6F, 6F, "%.2f EV");
                 SliderFloat("Gamma", ref settings.Gamma, 1F, 3.5F, "%.2f");
                 SliderFloat(UiText.Get("白平衡色温"), ref settings.WhiteBalance, 2000F, 12000F, "%.0f K");
                 SliderFloat(UiText.Get("暗角"), ref settings.Vignette, 0F, 1F, "%.2f");
-                ImGui.Checkbox(UiText.Get("输出抖动"), ref settings.Dither);
+                InspectorToggle(UiText.Get("输出抖动"), ref settings.Dither);
                 DrawSettingsSectionHeader(UiText.Get("辉光 Bloom"), UiText.Get("高亮体素的后期扩散"));
-                ImGui.Checkbox(UiText.Get("Bloom 辉光"), ref settings.BloomEnabled);
+                InspectorToggle(UiText.Get("Bloom 辉光"), ref settings.BloomEnabled);
                 SliderFloat(UiText.Get("辉光强度"), ref settings.BloomIntensity, 0F, 2F, "%.2f");
                 SliderFloat(UiText.Get("辉光阈值"), ref settings.BloomThreshold, 0F, 8F, "%.2f");
                 SliderFloat(UiText.Get("辉光半径"), ref settings.BloomRadius, 1F, 64F, "%.0f px");
@@ -752,7 +746,7 @@ internal sealed partial class ImGuiEditorWindow
         DrawRenderSettingsAccordion("path", UiText.Get("路径追踪"), () =>
         {
                 DrawSettingsSectionHeader(UiText.Get("路径追踪质量"), UiText.Get("只在启用路径追踪时产生明显影响"));
-                ImGui.Checkbox(UiText.Get("启用路径追踪"), ref settings.PathTracingEnabled);
+                InspectorToggle(UiText.Get("启用路径追踪"), ref settings.PathTracingEnabled);
                 SliderInt(UiText.Get("每帧样本数"), ref settings.PathSamplesPerFrame, 1, 8);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(UiText.Get("导出时每帧写入的路径样本数，渲染窗口交互预览固定每帧 1 个"));
@@ -761,7 +755,7 @@ internal sealed partial class ImGuiEditorWindow
                 SliderInt(UiText.Get("最大弹射次数"), ref settings.MaxBounces, 1, 12);
                 SliderFloat(UiText.Get("俄罗斯轮盘阈值"), ref settings.RussianRouletteThreshold, 0.0005F, 0.05F, "%.4f");
                 SliderFloat(UiText.Get("辐射度截断"), ref settings.RadianceClamp, 1F, 200F, "%.1f");
-                ImGui.Checkbox(UiText.Get("快速降噪"), ref settings.PathDenoising);
+                InspectorToggle(UiText.Get("快速降噪"), ref settings.PathDenoising);
                 SliderFloat(UiText.Get("降噪强度"), ref settings.PathDenoiseStrength, 0F, 1F, "%.2f");
         });
 
@@ -771,41 +765,41 @@ internal sealed partial class ImGuiEditorWindow
                 SliderFloat(UiText.Get("材质金属度"), ref settings.PathMetalness, 0F, 1F, "%.2f");
                 SliderFloat(UiText.Get("介电反射率 F0"), ref settings.PathSpecularF0, 0F, 0.2F, "%.3f");
                 SliderFloat(UiText.Get("半透明吸收浓度"), ref settings.TransmissiveAbsorption, 0F, 6F, "%.2f");
-                ImGui.Checkbox(UiText.Get("薄板玻璃近似"), ref settings.ThinGlassApproximation);
+                InspectorToggle(UiText.Get("薄板玻璃近似"), ref settings.ThinGlassApproximation);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("薄壁透明壳只做透射与吸收，不按界面法线折射"));
                 SliderFloat(UiText.Get("薄板厚度上限##thin"), ref settings.ThinGlassMaxThickness, 0F, 8F, UiText.Get("%.1f 格"));
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("介质长度不超过该值按薄板处理，0 表示关闭判定"));
-                ImGui.Checkbox(UiText.Get("玻璃反射追踪场景"), ref settings.GlassSceneReflection);
+                InspectorToggle(UiText.Get("玻璃反射追踪场景"), ref settings.GlassSceneReflection);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("玻璃反射真实场景，关闭后只反射天空"));
                 SliderFloat(UiText.Get("玻璃太阳高光强度"), ref settings.GlassGlintIntensity, 0F, 24F, "%.1f");
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("玻璃界面太阳高光倍率，默认 6"));
-                ImGui.Checkbox(UiText.Get("透射阴影染色"), ref settings.GlassTransmissionShadow);
+                InspectorToggle(UiText.Get("透射阴影染色"), ref settings.GlassTransmissionShadow);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("太阳穿过半透明体素时按 Beer 吸收累积颜色"));
                 SliderFloat(UiText.Get("透射阴影强度"), ref settings.GlassTransmissionShadowStrength, 0F, 1F, "%.2f");
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("0 为不挡光，1 按实际透射率衰减"));
                 SliderInt(UiText.Get("玻璃反射分段数"), ref settings.GlassReflectionBounces, 1, 3, UiText.Get("%d 段"));
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("2 段以上允许反射到金属表面后继续反射"));
-                ImGui.Checkbox(UiText.Get("反射包含发光体"), ref settings.GlassReflectionEmissive);
+                InspectorToggle(UiText.Get("反射包含发光体"), ref settings.GlassReflectionEmissive);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("反射到灯面时带上灯光颜色，关闭按天空近似"));
                 SliderFloat(UiText.Get("反射环境光权重"), ref settings.GlassReflectionAmbient, 0F, 2F, "%.2f");
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("反射点环境光强度，默认 0.5"));
                 SliderFloat(UiText.Get("反射遮挡权重"), ref settings.GlassReflectionOcclusion, 0F, 1F, "%.2f");
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("按反射点半球遮挡比例压暗环境光"));
-                ImGui.Checkbox(UiText.Get("拖动视角时降低采样"), ref settings.NavigationSamplingRelief);
+                InspectorToggle(UiText.Get("拖动视角时降低采样"), ref settings.NavigationSamplingRelief);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("转视角时临时降低阴影、反射射线与抗锯齿采样，光照和分辨率不变，松手恢复完整质量"));
-                ImGui.Checkbox(UiText.Get("自发光体素参与照明"), ref settings.EmissiveVoxels);
-                ImGui.Checkbox(UiText.Get("发光面直接采样"), ref settings.EmissiveDirectSampling);
+                InspectorToggle(UiText.Get("自发光体素参与照明"), ref settings.EmissiveVoxels);
+                InspectorToggle(UiText.Get("发光面直接采样"), ref settings.EmissiveDirectSampling);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("主动采样不透明发光面并与反弹命中做 MIS 合并，关闭后仅靠反弹命中"));
-                ImGui.Checkbox(UiText.Get("光源树重要性采样"), ref settings.EmissiveLightTree);
+                InspectorToggle(UiText.Get("光源树重要性采样"), ref settings.EmissiveLightTree);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("超过 32 个发光面时按功率与距离选灯，关闭后均匀采样"));
                 SliderFloat(UiText.Get("自发光强度"), ref settings.EmissiveIntensity, 0F, 40F, "%.1f");
-                ImGui.Checkbox(UiText.Get("太阳直接光采样"), ref settings.SunDirectLighting);
+                InspectorToggle(UiText.Get("太阳直接光采样"), ref settings.SunDirectLighting);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("路径追踪中对太阳直接采样，不影响本地光源与自发光体素"));
         });
 
         DrawRenderSettingsAccordion("performance", UiText.Get("大型场景性能"), () =>
         {
-            ImGui.Checkbox(UiText.Get("自动限制视口采样"), ref settings.AutoPerformanceScaling);
+            InspectorToggle(UiText.Get("自动限制视口采样"), ref settings.AutoPerformanceScaling);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("大型工作集限制实时 AO 与阴影采样，不改分辨率或导出设置"));
         });
 
@@ -818,7 +812,7 @@ internal sealed partial class ImGuiEditorWindow
         {
                 DrawSettingsSectionHeader(UiText.Get("渲染相机"), UiText.Get("仅影响渲染画面，不改变场景相机"));
                 int projection = settings.CameraProjection == CameraProjectionMode.Orthographic ? 1 : 0;
-                if (ImGui.Combo(UiText.Get("投影方式"), ref projection, UiText.Get("透视 Perspective\0正交 Orthographic\0"), 2))
+                if (InspectorCombo(UiText.Get("投影方式"), ref projection, UiText.Get("透视 Perspective\0正交 Orthographic\0"), 2))
                 {
                     settings.CameraProjection = projection == 1
                         ? CameraProjectionMode.Orthographic : CameraProjectionMode.Perspective;
@@ -830,7 +824,7 @@ internal sealed partial class ImGuiEditorWindow
                     SliderFloat(UiText.Get("正交半高"), ref settings.CameraOrthoHalfHeight, 0.5F, 4096F, UiText.Get("%.1f 格"));
                 else
                     SliderFloat(UiText.Get("视场角 FOV"), ref settings.CameraFovDegrees, 20F, 120F, "%.0f°");
-                ImGui.Checkbox(UiText.Get("景深"), ref settings.DepthOfField);
+                InspectorToggle(UiText.Get("景深"), ref settings.DepthOfField);
                 SliderFloat(UiText.Get("光圈半径"), ref settings.ApertureRadius, 0F, 1F, "%.3f");
                 SliderFloat(UiText.Get("对焦距离"), ref settings.FocusDistance, 1F, 512F, UiText.Get("%.1f 格"));
         });
@@ -852,7 +846,7 @@ internal sealed partial class ImGuiEditorWindow
 
             if (BeginSettingsSubTab(UiText.Get("鼠标与视角"), "editor.input.mouse"))
             {
-                ImGui.Checkbox(UiText.Get("MC 模式（交换左右键）"), ref _editorSettings.McMode);
+                InspectorToggle(UiText.Get("MC 模式（交换左右键）"), ref _editorSettings.McMode);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(_editorSettings.McMode
                     ? UiText.Get("Caps Lock 下左键破坏，右键放置；Shift 加速，中键平移，鼠标转向")
                     : UiText.Get("Caps Lock 下左键放置，右键破坏；Shift 加速，中键平移，鼠标转向"));
@@ -979,7 +973,8 @@ internal sealed partial class ImGuiEditorWindow
         }
         ImGui.EndDisabled();
 
-        ImGui.InputText(UiText.Get("方案名称"), ref _renameShortcutScheme, 64, ImGuiInputTextFlags.AutoSelectAll);
+        BeginInspectorField(UiText.Get("方案名称"));
+        ImGui.InputText("##方案名称", ref _renameShortcutScheme, 64, ImGuiInputTextFlags.AutoSelectAll);
         if (ImGui.IsItemDeactivatedAfterEdit())
         {
             var newName = _renameShortcutScheme.Trim();
@@ -1051,7 +1046,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 DrawThemeManager();
                 var theme = _editorSettings.Theme;
-                if (ImGui.BeginCombo(UiText.Get("主题"), EditorPalette.ThemeLabel(theme)))
+                if (BeginInspectorCombo(UiText.Get("主题"), EditorPalette.ThemeLabel(theme)))
                 {
                     foreach (var item in EditorPalette.ThemeNames)
                     {
@@ -1079,8 +1074,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         DrawSettingsPageHeader(UiText.Get("性能"), UiText.Get("控制编辑器工作方式与诊断，不直接改变体素数据"));
         DrawSettingsSectionHeader(UiText.Get("导出队列"), UiText.Get("预留并行度上限，当前 GPU 管线仍按单任务安全执行"));
-        SetSettingsSliderWidth(UiText.Get("同时执行的导出数"));
-        if (ImGui.SliderInt(UiText.Get("同时执行的导出数"), ref _editorSettings.ExportParallelism, 1, 4))
+        if (SliderInt(UiText.Get("同时执行的导出数"), ref _editorSettings.ExportParallelism, 1, 4))
         {
             _editorSettings.Normalize();
             SaveEditorSettings();
@@ -1111,20 +1105,15 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (BeginSettingsSubTab(UiText.Get("基本信息"), "project.general.info"))
             {
-                ImGui.Text(UiText.Get("项目名称"));
-                ImGui.SameLine(120F);
+                BeginInspectorField(UiText.Get("项目名称"));
                 ImGui.Text(_project?.Manifest.Name ?? UiText.Get("未打开项目"));
-                ImGui.Text(UiText.Get("项目路径"));
-                ImGui.SameLine(120F);
+                BeginInspectorField(UiText.Get("项目路径"));
                 ImGui.TextWrapped(_project?.RootPath ?? string.Empty);
-                ImGui.Text(UiText.Get("体素单位"));
-                ImGui.SameLine(120F);
+                BeginInspectorField(UiText.Get("体素单位"));
                 ImGui.InputText("##体素单位", ref _projectSettings.VoxelUnit, 64, ImGuiInputTextFlags.AutoSelectAll);
-                ImGui.Text(UiText.Get("项目模板"));
-                ImGui.SameLine(120F);
+                BeginInspectorField(UiText.Get("项目模板"));
                 ImGui.TextDisabled(_projectSettings.TemplateId);
-                ImGui.Text(UiText.Get("默认渲染预设"));
-                ImGui.SameLine(120F);
+                BeginInspectorField(UiText.Get("默认渲染预设"));
                 var preset = _projectSettings.DefaultRenderPreset;
                 if (ImGui.BeginCombo("##默认渲染预设", preset))
                 {
@@ -1153,7 +1142,7 @@ internal sealed partial class ImGuiEditorWindow
             if (BeginSettingsSubTab(UiText.Get("场景画面"), "project.visual.scene"))
             {
                 DrawSettingsSectionHeader(UiText.Get("场景辅助显示"));
-                ImGui.Checkbox(UiText.Get("显示地面网格"), ref _showGrid);
+                InspectorToggle(UiText.Get("显示地面网格"), ref _showGrid);
                 DrawSettingsSectionHeader(UiText.Get("场景相机"), UiText.Get("视口导航和裁剪范围"));
                 SliderFloat(UiText.Get("移动速度"), ref _sceneMoveSpeed, 0.1F, 256F, UiText.Get("%.1f 格/秒"));
                 SliderFloat(UiText.Get("近处裁剪"), ref _sceneNearClip, 0.001F, 1000F, UiText.Get("%.3f 格"));
@@ -1161,7 +1150,7 @@ internal sealed partial class ImGuiEditorWindow
                 SliderFloat(UiText.Get("视场角 FOV"), ref _sceneFieldOfView, 20F, 120F, "%.0f°");
                 DrawSettingsSectionHeader(UiText.Get("场景抗锯齿"), UiText.Get("只在项目里开启，不影响渲染窗口与导出"));
                 var sceneRender = _projectSettings.SceneRenderSettings;
-                ImGui.Checkbox(UiText.Get("实时抗锯齿##SceneAntiAliasing"), ref sceneRender.SceneAntiAliasingEnabled);
+                InspectorToggle(UiText.Get("实时抗锯齿##SceneAntiAliasing"), ref sceneRender.SceneAntiAliasingEnabled);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(UiText.Get("默认关闭，转视角最流畅；开启后静止画面边缘更平滑，相机移动时临时按单采样渲染"));
                 if (sceneRender.SceneAntiAliasingEnabled)
@@ -1173,8 +1162,7 @@ internal sealed partial class ImGuiEditorWindow
                         8 => 2,
                         _ => 3,
                     };
-                    ImGui.SetNextItemWidth(120F);
-                    if (ImGui.Combo(UiText.Get("采样数##SceneAntiAliasingSamples"), ref sampleIndex, "2\0" + "4\0" + "8\0" + "16\0"))
+                    if (InspectorCombo(UiText.Get("采样数##SceneAntiAliasingSamples"), ref sampleIndex, "2\0" + "4\0" + "8\0" + "16\0"))
                         sceneRender.RealtimeAntiAliasingSamples = sampleIndex switch { 0 => 2, 1 => 4, 2 => 8, _ => 16 };
                     if (ImGui.IsItemHovered())
                         ImGui.SetTooltip(UiText.Get("每像素求交次数，采样越多边缘越平滑，单帧耗时按倍数增长"));
@@ -1357,7 +1345,8 @@ internal sealed partial class ImGuiEditorWindow
         if (paths.Count == 0)
         {
             ImGui.TextDisabled(UiText.Get("暂无调色盘资产"));
-            ImGui.InputText(UiText.Get("新调色盘名称"), ref _newProjectPaletteName, 96, ImGuiInputTextFlags.AutoSelectAll);
+            BeginInspectorField(UiText.Get("新调色盘名称"));
+            ImGui.InputText("##新调色盘名称", ref _newProjectPaletteName, 96, ImGuiInputTextFlags.AutoSelectAll);
             if (UiScale.Button(UiText.Get("创建默认调色盘"), 170F, 30F))
                 CreateProjectPaletteAsset(VoxelPalette.Build());
             return;
@@ -1396,7 +1385,8 @@ internal sealed partial class ImGuiEditorWindow
 
         ImGui.TextDisabled(UiText.Format($"项目配置当前指向：{_projectSettings.ActivePalettePath}"));
         ImGui.Separator();
-        ImGui.InputText(UiText.Get("新调色盘名称"), ref _newProjectPaletteName, 96, ImGuiInputTextFlags.AutoSelectAll);
+        BeginInspectorField(UiText.Get("新调色盘名称"));
+        ImGui.InputText("##新调色盘名称", ref _newProjectPaletteName, 96, ImGuiInputTextFlags.AutoSelectAll);
         if (UiScale.Button(UiText.Get("新建当前调色盘副本"), 180F, 30F))
             CreateProjectPaletteAsset(_palette);
         ImGui.SameLine();

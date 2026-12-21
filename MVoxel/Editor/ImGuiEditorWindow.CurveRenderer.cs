@@ -842,17 +842,18 @@ internal sealed partial class ImGuiEditorWindow
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         // 末尾留 1 像素，避免取整后刚好越过内容宽度撑出横向滚动条
-        var width = MathF.Max(1, MathF.Floor((ImGui.GetContentRegionAvail().X - spacing * 2F) / 3F));
+        var width = MathF.Max(1, MathF.Floor((ImGui.GetContentRegionAvail().X - spacing * 2F) / 3F)
+            - AxisLabelWidth() - ImGui.GetStyle().ItemInnerSpacing.X);
         var changed = false;
         ImGui.PushID(id);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragFloat("##X", ref value.X, speed, minimum, maximum, "X %.2f");
+        changed |= InlineFloat("X", ref value.X, speed, minimum, maximum);
         ImGui.SameLine(0F, spacing);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragFloat("##Y", ref value.Y, speed, minimum, maximum, "Y %.2f");
+        changed |= InlineFloat("Y", ref value.Y, speed, minimum, maximum);
         ImGui.SameLine(0F, spacing);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragFloat("##Z", ref value.Z, speed, minimum, maximum, "Z %.2f");
+        changed |= InlineFloat("Z", ref value.Z, speed, minimum, maximum);
         ImGui.PopID();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("依次为 X、Y、Z"));
         return changed;
@@ -869,17 +870,18 @@ internal sealed partial class ImGuiEditorWindow
     private static bool DrawCurveTangentAngles(string id, ref float length, ref float yaw, ref float pitch)
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var width = MathF.Max(1, MathF.Floor((ImGui.GetContentRegionAvail().X - spacing * 2F) / 3F));
+        var width = MathF.Max(1, MathF.Floor((ImGui.GetContentRegionAvail().X - spacing * 2F) / 3F)
+            - AxisLabelWidth() - ImGui.GetStyle().ItemInnerSpacing.X);
         var changed = false;
         ImGui.PushID(id);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragFloat("##Length", ref length, .05F, 0F, 1000F, "%.2f");
+        changed |= InlineFloat("L", ref length, .05F, 0F, 1000F, "%.2f");
         ImGui.SameLine(0F, spacing);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragFloat("##Yaw", ref yaw, .5F, -360F, 360F, "%.0f");
+        changed |= InlineFloat("Y", ref yaw, .5F, -360F, 360F, "%.0f");
         ImGui.SameLine(0F, spacing);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragFloat("##Pitch", ref pitch, .5F, -89F, 89F, "%.0f");
+        changed |= InlineFloat("P", ref pitch, .5F, -89F, 89F, "%.0f");
         ImGui.PopID();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("依次为长度、水平角（度）、俯仰角（度）"));
         return changed;

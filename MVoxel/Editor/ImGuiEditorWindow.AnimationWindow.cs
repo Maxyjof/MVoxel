@@ -337,7 +337,7 @@ internal sealed partial class ImGuiEditorWindow
         var width = Math.Max(font * 5, ImGui.CalcTextSize(clip.LengthFrames.ToString()).X + 2 * font);
         ClipSameLine(width);
         ImGui.SetNextItemWidth(width);
-        if (ImGui.DragInt("##clipSeek", ref frame, 1, 0, clip.LengthFrames)) SeekAnimation(frame, clip);
+        if (ImGui.InputInt("##clipSeek", ref frame, 0, 0)) SeekAnimation(Math.Clamp(frame, 0, clip.LengthFrames), clip);
         var time = $"/ {clip.LengthFrames}    {_clipFrame / clip.FrameRate:0.00} s";
         ClipSameLine(ImGui.CalcTextSize(time).X);
         ImGui.TextUnformatted(time);
@@ -377,19 +377,19 @@ internal sealed partial class ImGuiEditorWindow
         var font = ImGui.GetFontSize();
         var speed = animation.Speed;
         ImGui.SetNextItemWidth(font * 7);
-        if (ImGui.DragFloat(UiText.Get("播放速度"), ref speed, .05F, -8, 8, "%.2fx"))
+        if (InlineFloat(UiText.Get("播放速度"), ref speed, .05F, -8, 8, "%.2fx"))
         {
             animation.Speed = Math.Clamp(speed, -8, 8);
             SceneComponentTypes.WriteAnimation(root.Components.First(SceneComponentTypes.IsAnimation), animation);
             MarkSceneDocumentDirty();
         }
         ImGui.SetNextItemWidth(font * 7);
-        ImGui.DragInt(UiText.Get("片段长度"), ref _clipLastFrame, 1, 1, 1_000_000);
-        var save = ImGui.IsItemDeactivatedAfterEdit();
+        InlineInt(UiText.Get("片段长度"), ref _clipLastFrame, 1, 1, 1_000_000);
+        var save = ImGui.IsItemDeactivated();
         ClipSameLine(font * 10);
         ImGui.SetNextItemWidth(font * 5);
-        ImGui.DragInt("FPS", ref _clipRate, 1, 1, 240);
-        if (ImGui.IsItemDeactivatedAfterEdit() || save)
+        InlineInt("FPS", ref _clipRate, 1, 1, 240);
+        if ((ImGui.IsItemDeactivated() || save) && (_clipRate != clip.FrameRate || _clipLastFrame != clip.LengthFrames))
         {
             _clipRate = Math.Clamp(_clipRate, 1, 240);
             _clipLastFrame = Math.Clamp(_clipLastFrame, 1, 1_000_000);

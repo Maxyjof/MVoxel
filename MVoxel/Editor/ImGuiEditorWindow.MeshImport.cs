@@ -67,8 +67,8 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.TextDisabled(_meshImportSummary);
-        ImGui.SliderInt(UiText.Get("分辨率（最长轴体素数）"), ref _meshImportResolution, 4, 256, "%d", ImGuiSliderFlags.Logarithmic);
-        ImGui.Checkbox(UiText.Get("实体填充"), ref _meshImportFill);
+        InspectorSliderIntField(UiText.Get("分辨率（最长轴体素数）"), null, ref _meshImportResolution, 4, 256, logarithmic: true);
+        InspectorToggle(UiText.Get("实体填充"), ref _meshImportFill);
         DrawColorField(UiText.Get("体素颜色"), ref _meshImportColor);
         ImGui.Separator();
         var import = ImGui.Button(UiText.Get("导入")) && _project is not null;

@@ -53,7 +53,7 @@ internal sealed partial class ImGuiEditorWindow
                 if (ImGui.Selectable(OperationLabel(op), _operation == op)) _operation = op;
             ImGui.EndCombo();
         }
-        ImGui.Checkbox(UiText.Get("应用后隐藏运算对象"), ref _hideOperand);
+        InspectorToggle(UiText.Get("应用后隐藏运算对象"), ref _hideOperand);
         if (other is not null && _operation == ModelOperation.Intersection)
             ImGui.TextWrapped(UiText.Get("无重叠时交集会清空当前模型。"));
         ImGui.BeginDisabled(other is null || target.Locked || EnabledModel(target) is null);

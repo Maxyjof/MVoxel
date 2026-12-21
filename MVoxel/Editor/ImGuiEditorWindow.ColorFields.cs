@@ -32,12 +32,8 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.BeginGroup();
         if (visible.Length != 0)
         {
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextWrapped(visible);
-            if (available >= ImGui.CalcTextSize(visible).X + style.ItemSpacing.X + hexWidth + gap + swatch)
-                ImGui.SameLine();
-            available = ImGui.GetContentRegionAvail().X;
-            width = Math.Min(width, available);
+            BeginInspectorField(label);
+            width = available = ImGui.GetContentRegionAvail().X;
         }
         width = Math.Min(available, Math.Max(width, hexWidth + gap + swatch));
         bool inline = width >= hexWidth + gap + swatch;

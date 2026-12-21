@@ -77,7 +77,7 @@ internal sealed partial class ImGuiEditorWindow
         // 拖动修改帧率仅在释放时换算一次，避免每经过一个整数就重采样、累积舍入偏差。
         var rate = _timelineRateDraft ?? _timelineAsset.FrameRate;
         ImGui.SetNextItemWidth(font * 4);
-        if (ImGui.DragInt(UiText.Get("帧率"), ref rate, 1, 1, 240)) _timelineRateDraft = Math.Clamp(rate, 1, 240);
+        if (InlineInt(UiText.Get("帧率"), ref rate, 1, 1, 240)) _timelineRateDraft = Math.Clamp(rate, 1, 240);
         if (!ImGui.IsItemActive() && _timelineRateDraft is { } draft)
         {
             _timelineRateDraft = null;
@@ -90,11 +90,11 @@ internal sealed partial class ImGuiEditorWindow
         }
         var length = _timelineAsset.LengthFrames;
         TimelineField("总帧数", font * 6);
-        if (ImGui.DragInt(UiText.Get("总帧数"), ref length, 1, 1, TimelineAsset.MaxFrame))
+        if (InlineInt(UiText.Get("总帧数"), ref length, 1, 1, TimelineAsset.MaxFrame))
             ResizeTimeline(Math.Clamp(length, 1, TimelineAsset.MaxFrame));
         var seconds = _timelineAsset.LengthFrames / (float)_timelineAsset.FrameRate;
         TimelineField("总时长（秒）", font * 7);
-        if (ImGui.DragFloat(UiText.Get("总时长（秒）"), ref seconds, .05F, 1F / _timelineAsset.FrameRate,
+        if (InlineFloat(UiText.Get("总时长（秒）"), ref seconds, .05F, 1F / _timelineAsset.FrameRate,
                 TimelineAsset.MaxFrame / (float)_timelineAsset.FrameRate, "%.3f") && float.IsFinite(seconds))
             ResizeTimeline((int)Math.Clamp(Math.Round((double)seconds * _timelineAsset.FrameRate), 1, TimelineAsset.MaxFrame));
         TimelineInline(ImGui.CalcTextSize(UiText.Get("预览对象轨道")).X + ImGui.GetFrameHeightWithSpacing());
@@ -110,12 +110,12 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.Checkbox(UiText.Get("循环预览"), ref _timelineRepeat);
         TimelineField("预览速度", font * 5);
         var speed = _timelinePlaybackSpeed;
-        if (ImGui.DragFloat(UiText.Get("预览速度"), ref speed, .05F, .05F, 8, "%.2fx") && float.IsFinite(speed))
+        if (InlineFloat(UiText.Get("预览速度"), ref speed, .05F, .05F, 8, "%.2fx") && float.IsFinite(speed))
             _timelinePlaybackSpeed = Math.Clamp(speed, .05F, 8);
 
         var frame = _timelineFrame;
         ImGui.SetNextItemWidth(Math.Max(font * 4, ImGui.GetContentRegionAvail().X - font * 14));
-        if (ImGui.SliderInt(UiText.Get("播放头"), ref frame, 0, _timelineAsset.LengthFrames)) SeekTimelineFrame(frame);
+        if (SliderInt(UiText.Get("播放头"), ref frame, 0, _timelineAsset.LengthFrames)) SeekTimelineFrame(frame);
         TimelineInline(font * 9);
         ImGui.TextDisabled($"{_timelineFrame / (double)_timelineAsset.FrameRate:0.000} s");
         if (ImGui.Button(UiText.Get("添加启用区间")))
@@ -263,7 +263,7 @@ internal sealed partial class ImGuiEditorWindow
         var single = track is TimelineEventMarker;
         var width = ImGui.GetFontSize() * 6;
         ImGui.SetNextItemWidth(width);
-        var changed = ImGui.DragInt(UiText.Get(single ? "事件帧" : "起始帧"), ref start, 1, 0, length);
+        var changed = InlineInt(UiText.Get(single ? "事件帧" : "起始帧"), ref start, 1, 0, length);
         if (TimelineButton("设为当前帧")) { start = _timelineFrame; changed = true; }
         if (changed)
         {
@@ -273,7 +273,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!single)
         {
             TimelineField("结束帧", width);
-            var endChanged = ImGui.DragInt(UiText.Get("结束帧"), ref end, 1, 0, length);
+            var endChanged = InlineInt(UiText.Get("结束帧"), ref end, 1, 0, length);
             if (TimelineButton("在此结束")) { end = _timelineFrame; endChanged = true; }
             if (endChanged)
             {
@@ -342,7 +342,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         var speed = clip.Speed;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 6);
-        if (ImGui.DragFloat(UiText.Get("速度"), ref speed, .05F, -8, 8, "%.2fx") && float.IsFinite(speed))
+        if (InlineFloat(UiText.Get("速度"), ref speed, .05F, -8, 8, "%.2fx") && float.IsFinite(speed))
         {
             BeginTimelineEdit(continuous: true);
             clip.Speed = Math.Clamp(speed, -8, 8);

@@ -70,7 +70,7 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
         var selectedIndex = Math.Clamp(_probeVolumeSelection, 0, probes.Length - 1);
-        if (ImGui.BeginCombo(UiText.Get("探针对象##ProbeObject"), probes[selectedIndex].item.Name))
+        if (BeginInspectorCombo(UiText.Get("探针对象##ProbeObject"), probes[selectedIndex].item.Name))
         {
             for (var index = 0; index < probes.Length; index++)
             {
@@ -101,7 +101,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var autoBake = data.AutoBake;
-        if (ImGui.Checkbox(UiText.Get("自动烘焙##ProbeAutoBakeInline"), ref autoBake))
+        if (InspectorToggle(UiText.Get("自动烘焙##ProbeAutoBakeInline"), ref autoBake))
         {
             SceneComponentTypes.WriteProbeVolume(selectedProbe.component, data with { AutoBake = autoBake });
             MarkSceneDocumentDirty();

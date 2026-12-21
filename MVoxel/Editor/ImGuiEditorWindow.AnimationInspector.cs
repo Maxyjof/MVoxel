@@ -67,10 +67,10 @@ internal sealed partial class ImGuiEditorWindow
             catch (Exception ex) when (AnimationEditError(ex)) { SetStatus(ex.Message); }
         }
         var loop = animation.Loop;
-        changed |= ImGui.Checkbox(UiText.Get("循环"), ref loop);
+        changed |= InspectorToggle(UiText.Get("循环"), ref loop);
         var speed = animation.Speed;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 7);
-        changed |= ImGui.DragFloat(UiText.Get("速度"), ref speed, .05F, -8F, 8F, "%.2fx");
+        changed |= InspectorDragFloatField(UiText.Get("速度"), ref speed, .05F, -8F, 8F, "%.2fx");
         if (changed)
         {
             animation = animation with { Loop = loop, Speed = speed };

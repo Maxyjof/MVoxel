@@ -200,7 +200,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var emissiveOnly = data.EmissiveOnly;
-        if (ImGui.Checkbox(UiText.Get("只选带自发光标记的体素"), ref emissiveOnly))
+        if (InspectorToggle(UiText.Get("只选带自发光标记的体素"), ref emissiveOnly))
         {
             data = data with { EmissiveOnly = emissiveOnly };
             changed = true;
@@ -265,22 +265,22 @@ internal sealed partial class ImGuiEditorWindow
         float dragPixels = 0F)
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var width = MathF.Max(ImGui.GetFontSize() * 3F, (ImGui.GetContentRegionAvail().X - spacing * 2F) / 3F);
+        var width = MathF.Max(1, (ImGui.GetContentRegionAvail().X - spacing * 2F) / 3F - AxisLabelWidth() - ImGui.GetStyle().ItemInnerSpacing.X);
         var changed = false;
         ImGui.PushID(id);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragInt("##X", ref x, .25F, minimum, maximum);
+        changed |= InlineInt("X", ref x, .25F, minimum, maximum);
         ImGui.SameLine(0F, spacing);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragInt("##Y", ref y, .25F, minimum, maximum);
+        changed |= InlineInt("Y", ref y, .25F, minimum, maximum);
         ImGui.SameLine(0F, spacing);
         ImGui.SetNextItemWidth(width);
-        changed |= ImGui.DragInt("##Z", ref z, .25F, minimum, maximum);
+        changed |= InlineInt("Z", ref z, .25F, minimum, maximum);
         ImGui.PopID();
         // 标签拖动时三轴按同一格数增减，和三分量浮点字段手感一致
         if (MathF.Abs(dragPixels) > 0F)
         {
-            var steps = (int)MathF.Round(dragPixels * .25F);
+            var steps = LabelSteps(dragPixels, .25F);
             if (steps != 0)
             {
                 x = Math.Clamp(x + steps, minimum, maximum);
@@ -340,9 +340,9 @@ internal sealed partial class ImGuiEditorWindow
 
         BeginInspectorField(UiText.Get("换成颜色"), UiText.Get("选中体素统一换成这个颜色；透明度小于 255 会自动加上半透明标记。"));
         DrawColorField("##VoxelSelectionPaintColor", ref _voxelSelectionPaintColor);
-        ImGui.Checkbox(UiText.Get("保留自发光标记"), ref _voxelSelectionKeepEmissive);
+        InspectorToggle(UiText.Get("保留自发光标记"), ref _voxelSelectionKeepEmissive);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("关闭后换色的体素不再发光"));
-        ImGui.Checkbox(UiText.Get("保留材质槽"), ref _voxelSelectionKeepMaterial);
+        InspectorToggle(UiText.Get("保留材质槽"), ref _voxelSelectionKeepMaterial);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("关闭后材质槽归零，改用全局材质"));
         if (ImGui.Button(UiText.Get("应用换色"), new Vector2(-1F, 0F))) ApplyVoxelSelectionRecolor(sceneObject);
     }

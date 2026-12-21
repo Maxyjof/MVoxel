@@ -94,10 +94,8 @@ return "完成"
             ImGui.EndPopup();
         }
 
-        ImGui.SetNextItemWidth(unit * 14F);
-        ImGui.SliderFloat(UiText.Get("超时（秒）##ScriptTimeout"), ref _scriptRunnerTimeoutSeconds, 1F, 30F, "%.0f");
+        SliderFloat(UiText.Get("超时（秒）##ScriptTimeout"), ref _scriptRunnerTimeoutSeconds, 1F, 30F, "%.0f");
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("单次执行的时间上限；超时中断脚本并写入输出"));
-        ImGui.SameLine();
         ImGui.Checkbox(UiText.Get("自动滚动"), ref _scriptRunnerAutoScroll);
         ImGui.SameLine();
         ImGui.BeginDisabled(string.IsNullOrEmpty(_scriptRunnerPath));

@@ -2870,13 +2870,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var changed = -1;
         for (var axis = 0; axis < 3; axis++)
         {
-            ImGui.SameLine(0F, 4F);
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled(axis switch { 0 => "X", 1 => "Y", _ => "Z" });
-            ImGui.SameLine(0F, 2F);
-            ImGui.SetNextItemWidth(52F);
-            var label = axis switch { 0 => "##SnapX", 1 => "##SnapY", _ => "##SnapZ" };
-            if (ImGui.DragFloat(label, ref values[axis], speed, minimum, maximum, "%.2f")) changed = axis;
+            ImGui.SameLine(0F, ImGui.GetStyle().ItemInnerSpacing.X);
+            var label = axis switch { 0 => "X", 1 => "Y", _ => "Z" };
+            if (InlineFloat(label, ref values[axis], speed, minimum, maximum, width: ImGui.GetFontSize() * 3.3F)) changed = axis;
         }
 
         if (changed >= 0)
@@ -3054,18 +3050,15 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     /// </summary>
     private void DrawSceneCameraPopup()
     {
+        ImGui.SetNextWindowSizeConstraints(new Vector2(ImGui.GetFontSize() * 23, 0), new Vector2(float.MaxValue));
         if (!ImGui.BeginPopup("##SceneCameraPopup")) return;
 
         ImGui.TextUnformatted(UiText.Get("场景相机"));
         ImGui.Separator();
-        ImGui.SetNextItemWidth(220F);
-        ImGui.SliderFloat(UiText.Get("移动速度##SceneCamera"), ref _sceneMoveSpeed, 0.1F, 500F, UiText.Get("%.1f 格/秒"));
-        ImGui.SetNextItemWidth(220F);
-        ImGui.SliderFloat(UiText.Get("近处裁剪##SceneCamera"), ref _sceneNearClip, 0.001F, 100F, "%.3f");
-        ImGui.SetNextItemWidth(220F);
-        ImGui.SliderFloat(UiText.Get("远处裁剪##SceneCamera"), ref _sceneFarClip, 100F, 10_000_000F, "%.0f");
-        ImGui.SetNextItemWidth(220F);
-        ImGui.SliderFloat(UiText.Get("视场角 FOV##SceneCamera"), ref _sceneFieldOfView, 20F, 120F, "%.0f°");
+        SliderFloat(UiText.Get("移动速度##SceneCamera"), ref _sceneMoveSpeed, 0.1F, 500F, UiText.Get("%.1f 格/秒"));
+        SliderFloat(UiText.Get("近处裁剪##SceneCamera"), ref _sceneNearClip, 0.001F, 100F, "%.3f");
+        SliderFloat(UiText.Get("远处裁剪##SceneCamera"), ref _sceneFarClip, 100F, 10_000_000F, "%.0f");
+        SliderFloat(UiText.Get("视场角 FOV##SceneCamera"), ref _sceneFieldOfView, 20F, 120F, "%.0f°");
 
         _sceneMoveSpeed = Math.Clamp(_sceneMoveSpeed, 0.1F, 500F);
         _sceneNearClip = Math.Clamp(_sceneNearClip, 0.001F, 100F);
@@ -5215,9 +5208,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (expanded)
             {
                 ImGui.Dummy(new Vector2(0F, UiScale.Px(4F)));
-                ImGui.Indent(12F);
+                ImGui.Indent(UiScale.Px(12F));
                 DrawComponentSummary(selectedObject, component);
-                ImGui.Unindent(12F);
+                ImGui.Unindent(UiScale.Px(12F));
                 ImGui.Dummy(new Vector2(0F, UiScale.Px(4F)));
             }
             var cardBottom = ImGui.GetCursorScreenPos().Y;
@@ -5516,186 +5509,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         SetStatus(UiText.Format($"已恢复“{sceneObject.Name}”的{SceneComponentTypes.GetDisplayName(component)}组件默认值"));
     }
 
-    // 同一时刻只有一个活动的标签，保留整数调节未满一步的位移。
-    private static float _labelRemainder;
-
-    private static float BeginInspectorField(string label, string? tooltip = null, bool draggable = false)
-    {
-        var start = ImGui.GetCursorPosX();
-        var available = ImGui.GetContentRegionAvail().X;
-        var gap = ImGui.GetStyle().ItemSpacing.X;
-        var font = ImGui.GetFontSize();
-        var column = Math.Clamp(available * .40F, font * 6.5F, font * 12F);
-        var stacked = available - column < font * 8F || ImGui.CalcTextSize(label).X + gap > column;
-        var labelWidth = MathF.Max(1, stacked ? available : column);
-        ImGui.AlignTextToFramePadding();
-        var dragPixels = 0F;
-        if (draggable)
-        {
-            var origin = ImGui.GetCursorScreenPos();
-            ImGui.PushID(label);
-            ImGui.InvisibleButton("##FieldLabelDrag", new Vector2(labelWidth, ImGui.GetFrameHeight()));
-            var active = ImGui.IsItemActive();
-            var hovered = ImGui.IsItemHovered();
-            if (hovered || active) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW);
-            if (ImGui.IsItemActivated()) _labelRemainder = 0;
-            else if (active && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
-            {
-                var io = ImGui.GetIO();
-                dragPixels = io.MouseDelta.X * (io.KeyShift ? .1F : 1F);
-            }
-            var draw = ImGui.GetWindowDrawList();
-            draw.AddText(new Vector2(origin.X,
-                    origin.Y + (ImGui.GetFrameHeight() - ImGui.GetTextLineHeight()) * .5F),
-                ToPackedColor(active || hovered ? EditorPalette.Accent : EditorPalette.MutedText), label);
-            ImGui.PopID();
-        }
-        else
-        {
-            ImGui.TextDisabled(label);
-        }
-
-        if (!string.IsNullOrWhiteSpace(tooltip) && ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
-        if (!stacked)
-        {
-            ImGui.SameLine();
-            ImGui.SetCursorPosX(start + column);
-        }
-        ImGui.SetNextItemWidth(-1F);
-        return dragPixels;
-    }
-
-    /// <summary>
-    /// 检查器数字框仅编辑文本，拖动左侧标签与空白区域调值
-    /// </summary>
-    private static bool InspectorDragFloatField(string label, ref float value, float speed, float minimum,
-        float maximum, string format = "%.2f", string? tooltip = null) =>
-        InspectorDragFloatField(label, tooltip, ref value, speed, minimum, maximum, format);
-
-    /// <summary>浮点字段：标签在前、提示在第二位，方便批量迁移调用</summary>
-    private static bool InspectorDragFloatField(string label, string? tooltip, ref float value, float speed,
-        float minimum, float maximum, string format = "%.2f")
-    {
-        var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var before = value;
-        if (dragPixels != 0) value = Math.Clamp(value + dragPixels * speed, minimum, maximum);
-        if (ImGui.InputFloat("##" + label, ref value, 0, 0, format))
-            value = float.IsFinite(value) ? Math.Clamp(value, minimum, maximum) : before;
-        return value != before;
-    }
-
-    /// <summary>不带范围限制的浮点字段，只需要灵敏度的调用形式</summary>
-    private static bool InspectorDragFloatField(string label, string? tooltip, ref float value, float speed) =>
-        InspectorDragFloatField(label, tooltip, ref value, speed, -float.MaxValue, float.MaxValue);
-
-    private static int LabelSteps(float pixels, float speed)
-    {
-        if (pixels == 0) return 0;
-        _labelRemainder += pixels * speed;
-        int steps = (int)_labelRemainder;
-        _labelRemainder -= steps;
-        return steps;
-    }
-
-    // 滑条只调整范围，右端保留独立的文本编辑区。过窄时保留输入和标签拖动。
-    private static void DrawInspectorTrack(string label, ref float value, float minimum, float maximum, bool integer = false)
-    {
-        var style = ImGui.GetStyle();
-        var font = ImGui.GetFontSize();
-        var number = MathF.Max(font * 4.8F, ImGui.CalcTextSize("100000.0").X + 2 * style.FramePadding.X);
-        var width = ImGui.GetContentRegionAvail().X - number - style.ItemSpacing.X;
-        if (width < ImGui.GetFrameHeight() * 2 || maximum <= minimum) return;
-
-        // 使用原生滑条的指针捕获、键盘导航与整行命中区，独立绘制细轨和圆柄。
-        float radius = font * .42F;
-        ImGui.SetNextItemWidth(width);
-        ImGui.PushStyleVar(ImGuiStyleVar.GrabMinSize, radius * 2);
-        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0F);
-        ImGui.SliderFloat("##track" + label, ref value, minimum, maximum, integer ? "%.0f" : "%.6f",
-            ImGuiSliderFlags.NoInput | (integer ? ImGuiSliderFlags.None : ImGuiSliderFlags.NoRoundToFormat));
-        ImGui.PopStyleVar(2);
-        if (ImGui.IsItemVisible())
-        {
-            var min = ImGui.GetItemRectMin();
-            var max = ImGui.GetItemRectMax();
-            var y = MathF.Floor((min.Y + max.Y) * .5F) + .5F;
-            // SliderBehavior 在滑道两端各保留 2 个逻辑像素。
-            var start = new Vector2(min.X + radius + 2F, y);
-            var end = new Vector2(max.X - radius - 2F, y);
-            var knob = Vector2.Lerp(start, end, Math.Clamp((value - minimum) / (maximum - minimum), 0F, 1F));
-            bool highlight = ImGui.IsItemHovered() || ImGui.IsItemActive() || ImGui.IsItemFocused();
-            var draw = ImGui.GetWindowDrawList();
-            draw.AddLine(start, end, ImGui.GetColorU32(ImGuiCol.TextDisabled, .72F), MathF.Max(1F, font * .13F));
-            draw.AddCircleFilled(knob, radius, ImGui.GetColorU32(highlight ? ImGuiCol.SliderGrabActive : ImGuiCol.TextDisabled));
-        }
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(-1);
-    }
-
-    private static bool InspectorSliderFloatField(string label, string? tooltip, ref float value, float minimum,
-        float maximum, string format = "%.2f")
-    {
-        var before = value;
-        float pixels = BeginInspectorField(label, tooltip, draggable: true);
-        if (pixels != 0) value = Math.Clamp(value + pixels * (maximum-minimum) / 240F, minimum, maximum);
-        DrawInspectorTrack(label, ref value, minimum, maximum);
-        if (ImGui.InputFloat("##" + label, ref value, 0, 0, format))
-            value = float.IsFinite(value) ? Math.Clamp(value, minimum, maximum) : before;
-        return value != before;
-    }
-
-    private static bool InspectorSliderIntField(string label, string? tooltip, ref int value, int minimum, int maximum,
-        string format = "%d")
-    {
-        var before = value;
-        float pixels = BeginInspectorField((label + format.Replace("%d", "")).TrimEnd(), tooltip, draggable: true);
-        value = Math.Clamp(value + LabelSteps(pixels, MathF.Max(.1F, (maximum-minimum)/240F)), minimum, maximum);
-        float slider = value;
-        DrawInspectorTrack(label, ref slider, minimum, maximum, integer: true);
-        value = (int)MathF.Round(slider);
-        if (ImGui.InputInt("##" + label, ref value, 0, 0)) value = Math.Clamp(value, minimum, maximum);
-        return value != before;
-    }
-
-    /// <summary>
-    /// 三分量浮点字段：标签可拖动，按同一增量同时调整三个分量
-    /// </summary>
-    private static bool InspectorDragVector3Field(string label, string? tooltip, ref System.Numerics.Vector3 value,
-        float speed) => InspectorDragVector3Field(label, tooltip, ref value, speed, -float.MaxValue, float.MaxValue);
-
-    private static bool InspectorDragVector3Field(string label, string? tooltip, ref System.Numerics.Vector3 value,
-        float speed, float minimum, float maximum)
-    {
-        var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var changed = ImGui.InputFloat3("##" + label, ref value);
-        if (changed) value = System.Numerics.Vector3.Clamp(value, new(minimum), new(maximum));
-        if (MathF.Abs(dragPixels) > 0F)
-        {
-            var delta = dragPixels * speed;
-            value = new System.Numerics.Vector3(
-                Math.Clamp(value.X + delta, minimum, maximum),
-                Math.Clamp(value.Y + delta, minimum, maximum),
-                Math.Clamp(value.Z + delta, minimum, maximum));
-            changed = true;
-        }
-
-        return changed;
-    }
-
-    /// <summary>整数字段：带灵敏度参数的调用形式，灵敏度沿用 DragInt 的语义</summary>
-    private static bool InspectorDragIntField(string label, string? tooltip, ref int value, float speed, int minimum,
-        int maximum)
-    {
-        var dragPixels = BeginInspectorField(label, tooltip, draggable: true);
-        var before = value;
-        if (dragPixels != 0) value = (int)Math.Clamp((long)value + LabelSteps(dragPixels, speed), minimum, maximum);
-        if (ImGui.InputInt("##" + label, ref value, 0, 0)) value = Math.Clamp(value, minimum, maximum);
-        return value != before;
-    }
-
-    private static bool InspectorDragIntField(string label, string? tooltip, ref int value, int minimum, int maximum) =>
-        InspectorDragIntField(label, tooltip, ref value, 1F, minimum, maximum);
-
     /// <summary>
     /// 绘制 Unity 风格的体素资产引用字段。字段本身不是文本框，资产路径只能通过项目中的可用资产选择。
     /// </summary>
@@ -5973,7 +5786,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (SceneComponentTypes.IsPostProcessOverride(component))
         {
             var data = SceneComponentTypes.ReadPostProcessOverride(component);
-            var changed = ImGui.Checkbox(UiText.Get("启用局部后处理"), ref data.Enabled);
+            var changed = InspectorToggle(UiText.Get("启用局部后处理"), ref data.Enabled);
             changed |= InspectorDragFloatField(UiText.Get("覆盖权重"), UiText.Get("按局部范围影响后处理参数的强度。"), ref data.Weight, .01F, 0F, 1F);
             changed |= InspectorDragFloatField(UiText.Get("曝光偏移"), UiText.Get("局部曝光覆盖，环境雾和天气不在此组件中配置。"), ref data.Exposure, .01F, -16F, 16F);
             changed |= InspectorDragFloatField(UiText.Get("Bloom强度"), UiText.Get("局部辉光强度覆盖。"), ref data.BloomIntensity, .01F, 0F, 8F);
@@ -5992,12 +5805,12 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (SceneComponentTypes.IsWindField(component))
         {
             var data = SceneComponentTypes.ReadWindField(component);
-            var changed = ImGui.Checkbox(UiText.Get("启用局部风场"), ref data.Enabled);
+            var changed = InspectorToggle(UiText.Get("启用局部风场"), ref data.Enabled);
             changed |= InspectorDragVector3Field(UiText.Get("风向 X/Y/Z"), UiText.Get("局部风力方向，会自动归一化。"), ref data.Direction, .01F);
             changed |= InspectorDragFloatField(UiText.Get("风力强度"), UiText.Get("局部风场基础强度。"), ref data.Strength, .05F, 0F, 1000F);
             changed |= InspectorDragFloatField(UiText.Get("影响范围"), UiText.Get("从风场对象原点开始的球形影响半径。"), ref data.Range, .1F, .01F, 100000F);
             changed |= InspectorDragFloatField(UiText.Get("衰减"), UiText.Get("距离越远风力按此指数衰减。"), ref data.Falloff, .05F, 0F, 8F);
-            changed |= ImGui.Checkbox(UiText.Get("启用湍流"), ref data.Turbulence);
+            changed |= InspectorToggle(UiText.Get("启用湍流"), ref data.Turbulence);
             if (data.Turbulence)
             {
                 changed |= InspectorDragFloatField(UiText.Get("湍流强度"), UiText.Get("局部风场的动态扰动幅度。"), ref data.TurbulenceStrength, .05F, 0F, 1000F);
@@ -6013,10 +5826,10 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (SceneComponentTypes.IsWindReceiver(component))
         {
             var data = SceneComponentTypes.ReadWindReceiver(component);
-            var changed = ImGui.Checkbox(UiText.Get("启用风力接收"), ref data.Enabled);
-            changed |= ImGui.Checkbox(UiText.Get("接收全局风"), ref data.ReceiveGlobalWind);
-            changed |= ImGui.Checkbox(UiText.Get("接收局部风场"), ref data.ReceiveLocalWind);
-            changed |= ImGui.Checkbox(UiText.Get("子对象一并接收"), ref data.IncludeChildren);
+            var changed = InspectorToggle(UiText.Get("启用风力接收"), ref data.Enabled);
+            changed |= InspectorToggle(UiText.Get("接收全局风"), ref data.ReceiveGlobalWind);
+            changed |= InspectorToggle(UiText.Get("接收局部风场"), ref data.ReceiveLocalWind);
+            changed |= InspectorToggle(UiText.Get("子对象一并接收"), ref data.IncludeChildren);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("启用后风力接收规则会传播到当前对象下的子对象。"));
             changed |= InspectorDragFloatField(UiText.Get("受力倍率"), UiText.Get("体素模型对风场响应的强度。"), ref data.ForceScale, .05F, 0F, 1000F);
             changed |= InspectorDragFloatField(UiText.Get("阻尼"), UiText.Get("风力响应的速度阻尼。"), ref data.Drag, .01F, 0F, 1F);
@@ -6065,7 +5878,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             {
                 changed = false;
             }
-            if (ImGui.Checkbox(UiText.Get("物理相机"), ref physicalCamera))
+            if (InspectorToggle(UiText.Get("物理相机"), ref physicalCamera))
             {
                 data = data with { PhysicalCamera = physicalCamera };
                 changed = true;
@@ -6108,7 +5921,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             var postProcess = data.PostProcess?.Clone() ?? CameraPostProcessStack.Default;
             if (ImGui.CollapsingHeader(UiText.Get("相机后处理"), ImGuiTreeNodeFlags.DefaultOpen))
             {
-                changed |= ImGui.Checkbox(UiText.Get("覆盖项目默认后处理"), ref postProcess.OverrideProjectDefaults);
+                changed |= InspectorToggle(UiText.Get("覆盖项目默认后处理"), ref postProcess.OverrideProjectDefaults);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("开启后应用相机后处理；未配置的效果继承项目设置。"));
                 foreach (var effect in postProcess.Effects.ToArray())
                 {
@@ -6144,7 +5957,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                     if (effect.Type is CameraPostProcessEffectType.AmbientOcclusion or CameraPostProcessEffectType.VoxelIndirectLight or CameraPostProcessEffectType.ProbeVolumeGi or CameraPostProcessEffectType.Vignette)
                     {
                         var intensity = effect.Intensity;
-                        if (ImGui.DragFloat(UiText.Get("强度"), ref intensity, .01F, 0F, effect.Type is CameraPostProcessEffectType.AmbientOcclusion or CameraPostProcessEffectType.Vignette ? 1F : 4F)) { effect.Intensity = intensity; changed = true; }
+                        if (InspectorDragFloatField(UiText.Get("强度"), ref intensity, .01F, 0F, effect.Type is CameraPostProcessEffectType.AmbientOcclusion or CameraPostProcessEffectType.Vignette ? 1F : 4F)) { effect.Intensity = intensity; changed = true; }
                     }
                     else if (!Enum.IsDefined(effect.Type))
                         ImGui.TextDisabled(UiText.Get("该效果尚未接入渲染"));
@@ -6399,7 +6212,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             OpenEnvironmentWindow();
 
         DrawSettingsSectionHeader(UiText.Get("场景视图辅助显示"));
-        ImGui.Checkbox(UiText.Get("显示地面网格##scene"), ref _showGrid);
+        InspectorToggle(UiText.Get("显示地面网格##scene"), ref _showGrid);
         DrawVoxelSurfaceGridPreference();
         DrawSettingsSectionHeader(UiText.Get("渲染参数"));
         DrawRenderSettingsPanel();

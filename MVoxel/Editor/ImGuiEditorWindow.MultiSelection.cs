@@ -395,23 +395,24 @@ internal sealed partial class ImGuiEditorWindow
             .ToArray();
         var strings = components.Select(component => TryReadString(component, name, out var text) ? text : null).ToArray();
         var key = components[0].TypeId + ":" + name;
-        BeginInspectorField(name);
         if (numbers.All(value => value is not null))
         {
             var values = numbers.Select(value => value!.Value).ToArray();
             if (values.Skip(1).Any(value => Math.Abs(value - values[0]) > .000001D))
             {
+                BeginInspectorField(name);
                 DrawMixedInput(key, value => ApplyNumbers(components, name, value),
                     values.Select((value, index) => (objectNames[index], value, value.ToString("0.###"))).ToArray());
                 return;
             }
 
             var current = (float)values[0];
-            if (ImGui.DragFloat("##Multi_" + key, ref current, .05F))
+            if (InspectorDragFloatField(name + "##Multi_" + key, null, ref current, .05F))
                 ApplyNumbers(components, name, current);
             return;
         }
 
+        BeginInspectorField(name);
         if (booleans.All(value => value is not null))
         {
             var flags = booleans.Select(value => value!.Value).ToArray();
@@ -538,9 +539,9 @@ internal sealed partial class ImGuiEditorWindow
         var values = objects.Select(read).ToArray();
         var first = values[0];
         var mixed = values.Skip(1).Any(value => Math.Abs(value - first) > .000001D);
-        BeginInspectorField(label);
         if (mixed)
         {
+            BeginInspectorField(label);
             DrawMixedInput("Transform:" + label, value =>
             {
                 foreach (var item in objects) write(item, value);
@@ -552,7 +553,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var current = (float)first;
-        if (ImGui.DragFloat("##Multi_" + label, ref current, label.StartsWith(UiText.Get("位置")) ? 1F : .05F))
+        if (InspectorDragFloatField(label, null, ref current, label.StartsWith(UiText.Get("位置")) ? 1F : .05F))
         {
             foreach (var item in objects) write(item, current);
             MarkSceneDocumentDirty();

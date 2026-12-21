@@ -120,7 +120,7 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawSurfaceDepositInspector(ComponentRecord component)
     {
         var data = SceneComponentTypes.ReadSurfaceDeposit(component);
-        var changed = ImGui.Checkbox(UiText.Get("启用投射"), ref data.Enabled);
+        var changed = InspectorToggle(UiText.Get("启用投射"), ref data.Enabled);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("控制此投射组件是否生效"));
         BeginInspectorField(UiText.Get("接收图层"), UiText.Get("仅对所选图层中可见的体素表面生效；解析地面仅在选择全部图层时接收投射。"));
         var layerNames = _sceneDocument?.LayerNames ?? ["默认"];

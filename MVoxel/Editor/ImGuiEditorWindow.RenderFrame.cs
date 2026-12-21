@@ -153,7 +153,7 @@ internal sealed partial class ImGuiEditorWindow
                 finally { ImGui.EndCombo(); }
             }
             var frameRate = direct is not null ? _clipOutputRate : settings.ExportDialogVideoFrameRate;
-            if (ImGui.InputInt(UiText.Get("视频帧率"), ref frameRate))
+            if (InlineInt(UiText.Get("视频帧率"), ref frameRate, 1, 1, 240))
             {
                 frameRate = Math.Clamp(frameRate, 1, 240);
                 if (direct is not null) _clipOutputRate = frameRate;
@@ -242,11 +242,11 @@ internal sealed partial class ImGuiEditorWindow
         {
             ImGui.SetNextItemWidth(110F);
             var width = settings.ExportDialogWidth;
-            if (ImGui.InputInt(UiText.Get("宽"), ref width)) settings.ExportDialogWidth = Math.Clamp(width, 16, 8192);
+            if (InlineInt(UiText.Get("宽"), ref width, 1, 16, 8192)) settings.ExportDialogWidth = Math.Clamp(width, 16, 8192);
             ImGui.SameLine();
             ImGui.SetNextItemWidth(110F);
             var height = settings.ExportDialogHeight;
-            if (ImGui.InputInt(UiText.Get("高"), ref height)) settings.ExportDialogHeight = Math.Clamp(height, 16, 8192);
+            if (InlineInt(UiText.Get("高"), ref height, 1, 16, 8192)) settings.ExportDialogHeight = Math.Clamp(height, 16, 8192);
         }
 
         var (canvas, canvasScale) = ResolveExportCanvas();

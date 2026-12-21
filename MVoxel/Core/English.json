@@ -4449,7 +4449,7 @@
   "辐射度截断": "Radiosity Cutoff",
   "辐射度截断（消防萤火虫）": "Radiosity cutoff (Firefly)",
   "输入": "Input",
-  "输入数字或表达式时数值立即应用到对象，输入中的不完整内容会等解析成功再生效；按住 X、Y、Z 标签左右拖动也能实时调值，指针会变成左右调整光标。体素旋转为 90 度整数倍。": "Enter numbers or expressions for immediate application; incomplete input waits for successful parsing before taking effect. Dragging X, Y, Z labels left/right also adjusts values in real-time, changing the cursor to a horizontal adjustment icon. Voxel rotation is in 90-degree increments.",
+  "输入数字或表达式后按回车或离开输入框提交。拖动 X、Y、Z 标签实时调值。": "Press Enter or leave the field to apply a number or expression. Drag X, Y or Z for live adjustments.",
   "输入框背景": "Input Background",
   "输入被阻止": "Input Blocked",
   "输出 MP4 绝对路径": "Output MP4 absolute path",

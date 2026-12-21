@@ -187,9 +187,7 @@ internal sealed partial class ImGuiEditorWindow
             if (ImGui.Button(UiText.Get("原尺寸 100%"))) { _guidePreviewZoom = 1F; _guidePreviewFit = false; }
             ImGui.SameLine();
             if (ImGui.Button(UiText.Get("适应窗口"))) _guidePreviewFit = true;
-            ImGui.SameLine();
-            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12F);
-            if (ImGui.SliderFloat(UiText.Get("缩放"), ref _guidePreviewZoom, .25F, 4F, "%.2fx")) _guidePreviewFit = false;
+            if (SliderFloat(UiText.Get("缩放"), ref _guidePreviewZoom, .25F, 4F, "%.2fx")) _guidePreviewFit = false;
             ImGui.TextWrapped(_guidePreviewCaption);
             ImGui.BeginChild("##GuideImageScroll", Vector2.Zero, ImGuiChildFlags.Borders, ImGuiWindowFlags.HorizontalScrollbar);
             var available = ImGui.GetContentRegionAvail();

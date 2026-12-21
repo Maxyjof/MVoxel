@@ -91,7 +91,7 @@ internal sealed partial class ImGuiEditorWindow
             text = FormatTransformValue(preview);
         }
 
-        ImGui.SameLine(0, 3);
+        ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
         ImGui.SetNextItemWidth(width);
         ImGui.InputText("##" + id, ref text, 128, ImGuiInputTextFlags.AutoSelectAll);
         var inputActive = ImGui.IsItemActive();
@@ -137,7 +137,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.PushID(id);
         var textSize = ImGui.CalcTextSize(axis);
         var height = ImGui.GetFrameHeight();
-        var labelWidth = Math.Max(textSize.X + 6F, height * .8F);
+        var labelWidth = AxisLabelWidth();
         var origin = ImGui.GetCursorScreenPos();
         ImGui.InvisibleButton("##拖拽轴标签", new Vector2(labelWidth, height));
         var hovered = ImGui.IsItemHovered();
@@ -329,26 +329,7 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawTransformRowLocked(string label, double[] values, double dragStep, double pixelsPerStep,
         ref bool locked, Action<int, double> apply)
     {
-        BeginInspectorField(label);
-        DrawChainToggle(ref locked);
-        ImGui.SameLine(0F, 4F);
-        string[] axes = ["X", "Y", "Z"];
-        var labelWidth = 0F;
-        foreach (var axis in axes)
-            labelWidth += Math.Max(ImGui.CalcTextSize(axis).X + 6F, ImGui.GetFrameHeight() * .8F);
-        var width = Math.Max(35F, (ImGui.GetContentRegionAvail().X - labelWidth - 32F) / 3F);
-        for (var i = 0; i < 3; i++)
-        {
-            if (i != 0) ImGui.SameLine(0, 5);
-            if (TransformAxisInput(label, axes[i], values[i], width, dragStep, pixelsPerStep, out var result))
-            {
-                if (locked)
-                {
-                    for (var axis = 0; axis < 3; axis++) apply(axis, result);
-                }
-                else apply(i, result);
-            }
-        }
+        DrawTransformFields(label, values, dragStep, pixelsPerStep, apply, null, true, ref locked);
     }
 
     /// <summary>
@@ -369,8 +350,8 @@ internal sealed partial class ImGuiEditorWindow
                 ImGui.GetStyle().FrameRounding);
         var color = ToPackedColor(locked ? EditorPalette.Accent : EditorPalette.MutedText);
         var center = origin + new Vector2(size * .5F, size * .5F);
-        draw.AddCircle(center + new Vector2(-3.4F, 0F), 3.2F, color, 10, 1.4F);
-        draw.AddCircle(center + new Vector2(3.4F, 0F), 3.2F, color, 10, 1.4F);
+        draw.AddCircle(center + new Vector2(-size * .13F, 0F), size * .16F, color, 16, size * .07F);
+        draw.AddCircle(center + new Vector2(size * .13F, 0F), size * .16F, color, 16, size * .07F);
         if (hovered) ImGui.SetTooltip(locked ? UiText.Get("已锁定：改一个轴会同步其余两轴") : UiText.Get("点击锁定：改一个轴会同步其余两轴"));
         ImGui.PopID();
     }
@@ -437,16 +418,53 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawTransformRow(string label, double[] values, double dragStep, double pixelsPerStep,
         Action<int, double> apply, string? tooltip = null)
     {
-        BeginInspectorField(label, tooltip ?? UiText.Get("输入数字或表达式时数值立即应用到对象，输入中的不完整内容会等解析成功再生效；按住 X、Y、Z 标签左右拖动也能实时调值，指针会变成左右调整光标。体素旋转为 90 度整数倍。"));
-        string[] axes = ["X", "Y", "Z"];
-        var labelWidth = 0F;
-        foreach (var axis in axes)
-            labelWidth += Math.Max(ImGui.CalcTextSize(axis).X + 6F, ImGui.GetFrameHeight() * .8F);
-        var width = Math.Max(35F, (ImGui.GetContentRegionAvail().X - labelWidth - 32F) / 3F);
+        bool unused = false;
+        DrawTransformFields(label, values, dragStep, pixelsPerStep, apply, tooltip, false, ref unused);
+    }
+
+    private static float AxisLabelWidth() => MathF.Max(ImGui.GetFrameHeight() * .8F,
+        ImGui.CalcTextSize("X").X + ImGui.GetStyle().ItemInnerSpacing.X);
+
+    private void DrawTransformFields(string label, double[] values, double dragStep, double pixelsPerStep,
+        Action<int, double> apply, string? tooltip, bool showLock, ref bool locked)
+    {
+        var available = ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemInnerSpacing.X;
+        var font = ImGui.GetFontSize();
+        var gap = ImGui.GetStyle().ItemInnerSpacing.X;
+        var height = ImGui.GetFrameHeight();
+        var start = ImGui.GetCursorPosX();
+        // 三行共用最长标签，链锁永远在标题列内。数字太窄时整组换行。
+        var title = MathF.Max(ImGui.CalcTextSize(UiText.Get("位置")).X,
+            MathF.Max(ImGui.CalcTextSize(UiText.Get("旋转")).X, ImGui.CalcTextSize(UiText.Get("缩放")).X));
+        var minColumn = title + height + 2 * gap;
+        var overhead = AxisLabelWidth() * 3 + gap * 5;
+        var room = available - overhead - 3 * font * 2.35F;
+        var stacked = room < minColumn;
+        var column = stacked ? available : Math.Clamp(InspectorColumn(available), minColumn, room);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(label);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip ?? UiText.Get("输入数字或表达式后按回车或离开输入框提交。拖动 X、Y、Z 标签实时调值。"));
+        if (showLock)
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(start + column - height - gap);
+            DrawChainToggle(ref locked);
+        }
+        if (!stacked)
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(start + column);
+        }
+
+        var width = MathF.Max(1, MathF.Floor((ImGui.GetContentRegionAvail().X - overhead - gap) / 3));
         for (var i = 0; i < 3; i++)
         {
-            if (i != 0) ImGui.SameLine(0, 5);
-            if (TransformAxisInput(label, axes[i], values[i], width, dragStep, pixelsPerStep, out var result)) apply(i, result);
+            if (i != 0) ImGui.SameLine(0, gap);
+            var axis = i switch { 0 => "X", 1 => "Y", _ => "Z" };
+            if (!TransformAxisInput(label, axis, values[i], width, dragStep, pixelsPerStep, out var result)) continue;
+            // 两个缩放回调均读取整组值，锁定时只重建一次模型。
+            if (locked) Array.Fill(values, Math.Max(0D, result));
+            apply(i, locked ? values[i] : result);
         }
     }
 

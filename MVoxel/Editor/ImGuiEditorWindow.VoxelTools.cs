@@ -1617,8 +1617,7 @@ internal sealed partial class ImGuiEditorWindow
         var high = (int)Math.Clamp(maximum, int.MinValue, int.MaxValue);
         if (_sceneSliceCoordinate < low || _sceneSliceCoordinate > high)
             _sceneSliceCoordinate = (int)Math.Clamp(minimum + (maximum - minimum) / 2, int.MinValue, int.MaxValue);
-        ImGui.SetNextItemWidth(Math.Max(120F, ImGui.GetContentRegionAvail().X - 90F));
-        if (low < high && ImGui.SliderInt(UiText.Get("切面位置##SceneSlicePosition"), ref _sceneSliceCoordinate, low, high))
+        if (low < high && SliderInt(UiText.Get("切面位置##SceneSlicePosition"), ref _sceneSliceCoordinate, low, high))
             _sceneSliceWorld = null;
     }
 
@@ -3931,14 +3930,13 @@ internal sealed partial class ImGuiEditorWindow
         DrawFollowableSlider(UiText.Get("金属度"), UiText.Get("金属度##mat"), 0F, 1F, material.Metallic, value => material.Metallic = value);
         DrawFollowableSlider(UiText.Get("发光倍率"), UiText.Get("发光倍率##mat"), 0F, 32F, material.EmissiveScale, value => material.EmissiveScale = value);
         var useVoxelOpacity = material.Opacity is null;
-        if (ImGui.Checkbox(UiText.Get("不透明度跟随体素 Alpha"), ref useVoxelOpacity))
+        if (InspectorToggle(UiText.Get("不透明度跟随体素 Alpha"), ref useVoxelOpacity))
             material.Opacity = useVoxelOpacity ? null : 0.25F;
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("跟随体素 Alpha，0 更清澈、1 吸收更强；需保存材质生效"));
         if (!useVoxelOpacity)
         {
             var opacity = material.Opacity ?? 0.25F;
-            SetSettingsSliderWidth(UiText.Get("不透明度##mat"));
-            if (ImGui.SliderFloat(UiText.Get("不透明度##mat"), ref opacity, 0F, 1F, "%.2f")) material.Opacity = opacity;
+            if (SliderFloat(UiText.Get("不透明度##mat"), ref opacity, 0F, 1F, "%.2f")) material.Opacity = opacity;
         }
         DrawFollowableSlider(UiText.Get("体积散射"), UiText.Get("体积散射##mat"), 0F, 1F, material.VolumeScattering, value => material.VolumeScattering = value);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("介质内部雾状亮度，默认 0.15；清澈玻璃接近 0"));
@@ -3947,7 +3945,7 @@ internal sealed partial class ImGuiEditorWindow
         var scatterBase = material.ScatteringColor ?? new Rgba32(255, 255, 255);
         var scatterColor = new System.Numerics.Vector3(scatterBase.R / 255F, scatterBase.G / 255F, scatterBase.B / 255F);
         var followScatter = material.ScatteringColor is null;
-        if (ImGui.Checkbox(UiText.Get("散射色跟随体素基础色"), ref followScatter))
+        if (InspectorToggle(UiText.Get("散射色跟随体素基础色"), ref followScatter))
             material.ScatteringColor = followScatter ? null : scatterBase;
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("雾体受光后的颜色，需配合体积散射与雾化密度才明显"));
         if (!followScatter && DrawColorField(UiText.Get("散射色"), ref scatterColor))
@@ -3966,7 +3964,7 @@ internal sealed partial class ImGuiEditorWindow
         var absorption = material.AbsorptionColor ?? new Rgba32(0, 0, 0);
         var absorptionColor = new System.Numerics.Vector3(absorption.R / 255F, absorption.G / 255F, absorption.B / 255F);
         var followAbsorption = material.AbsorptionColor is null;
-        if (ImGui.Checkbox(UiText.Get("吸收色跟随体素基础色"), ref followAbsorption))
+        if (InspectorToggle(UiText.Get("吸收色跟随体素基础色"), ref followAbsorption))
             material.AbsorptionColor = followAbsorption ? null : absorption;
         if (!followAbsorption && DrawColorField(UiText.Get("吸收色"), ref absorptionColor))
             material.AbsorptionColor = new Rgba32(
@@ -4073,7 +4071,7 @@ internal sealed partial class ImGuiEditorWindow
         float? current, Action<float> apply)
     {
         var follow = current is null;
-        if (ImGui.Checkbox(followLabel + UiText.Get("跟随全局##follow"), ref follow))
+        if (InspectorToggle(followLabel + UiText.Get("跟随全局##follow"), ref follow))
         {
             if (!follow) apply(Math.Clamp(current ?? (minimum + maximum) * 0.5F, minimum, maximum));
             else apply(float.NaN);
@@ -4082,8 +4080,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!follow)
         {
             var value = current ?? (minimum + maximum) * 0.5F;
-            SetSettingsSliderWidth(sliderLabel);
-            if (ImGui.SliderFloat(sliderLabel, ref value, minimum, maximum)) apply(value);
+            if (SliderFloat(sliderLabel, ref value, minimum, maximum)) apply(value);
         }
     }
 
@@ -4572,7 +4569,6 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         // 视口性能只有一项，做成顶部常驻开关，避免单独占一个只剩一行的折叠分组
-        ImGui.SameLine();
         Toggle(UiText.Get("自动性能优化"), ref _settingsToggleAutoPerformance,
             value => settings.AutoPerformanceScaling = value);
         if (ImGui.IsItemHovered())
@@ -4646,9 +4642,9 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawLightingSection(RenderSettings settings)
     {
         ImGui.SeparatorText(UiText.Get("太阳与阴影"));
-        if (ImGui.Checkbox(UiText.Get("太阳平行光"), ref settings.SunEnabled) && ReferenceEquals(settings, _renderSettings))
+        if (InspectorToggle(UiText.Get("太阳平行光"), ref settings.SunEnabled) && ReferenceEquals(settings, _renderSettings))
             _settingsToggleSun = settings.SunEnabled;
-        ImGui.Checkbox(UiText.Get("强制使用 Compute 路径"), ref settings.ForceComputePath);
+        InspectorToggle(UiText.Get("强制使用 Compute 路径"), ref settings.ForceComputePath);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("忽略硬件光追，强制走 Compute 路径；切换后需重建渲染设备"));
         SliderFloat(UiText.Get("方位角##sun"), ref settings.SunAzimuthDegrees, 0F, 360F, "%.0f°");
@@ -4657,7 +4653,7 @@ internal sealed partial class ImGuiEditorWindow
         DrawColorSlider(UiText.Get("颜色##sun"), ref settings.SunColor);
         SliderFloat(UiText.Get("阴影柔和度（半影锥）##sun"), ref settings.ShadowSoftness, 0F, 0.3F, "%.3f");
         int sunMethod = (int)settings.SunShadowMethod;
-        if (ImGui.Combo(UiText.Get("太阳阴影方案"), ref sunMethod, UiText.Get("出片优先：渐进采样\0实时平衡：半影重建\0稳定预览：PCSS 阴影贴图\0")))
+        if (InspectorCombo(UiText.Get("太阳阴影方案"), ref sunMethod, UiText.Get("出片优先：渐进采样\0实时平衡：半影重建\0稳定预览：PCSS 阴影贴图\0")))
             settings.SunShadowMethod = (SunShadowMethod)sunMethod;
         if (ImGui.IsItemHovered())
         {
@@ -4677,13 +4673,13 @@ internal sealed partial class ImGuiEditorWindow
         if (settings.SunShadowMethod == SunShadowMethod.ShadowMap)
         {
             int resolution = settings.SunShadowMapResolution <= 512 ? 0 : settings.SunShadowMapResolution <= 1024 ? 1 : 2;
-            if (ImGui.Combo(UiText.Get("太阳阴影贴图精度"), ref resolution, "512\01024\02048\0"))
+            if (InspectorCombo(UiText.Get("太阳阴影贴图精度"), ref resolution, "512\01024\02048\0"))
                 settings.SunShadowMapResolution = 512 << resolution;
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("只调整太阳深度图精度，不改变视口或模型精度"));
         }
         if (ImGui.CollapsingHeader(UiText.Get("环境柔光")))
         {
-            ImGui.Checkbox(UiText.Get("启用环境柔光"), ref settings.SoftFillEnabled);
+            InspectorToggle(UiText.Get("启用环境柔光"), ref settings.SoftFillEnabled);
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(UiText.Get("对应 MagicaVoxel Area 灯的相机朝向柔光板，用来照亮室内中段"));
             SliderFloat(UiText.Get("柔光强度"), ref settings.SoftFillIntensity, 0F, 32F, "%.2f");
@@ -4699,7 +4695,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         if (ImGui.CollapsingHeader(UiText.Get("接触阴影 AO")))
         {
-            if (ImGui.Checkbox(UiText.Get("角点环境光遮蔽"), ref settings.AmbientOcclusionEnabled) && ReferenceEquals(settings, _renderSettings))
+            if (InspectorToggle(UiText.Get("角点环境光遮蔽"), ref settings.AmbientOcclusionEnabled) && ReferenceEquals(settings, _renderSettings))
                 _settingsToggleAo = settings.AmbientOcclusionEnabled;
             SliderFloat(UiText.Get("AO 强度"), ref settings.AoStrength, 0F, 1F, "%.2f");
             SliderFloat(UiText.Get("AO 对比"), ref settings.AoPower, 0.3F, 3F, "%.2f");
@@ -4756,10 +4752,10 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.SetTooltip(UiText.Format($"当前笔刷包围尺寸：{_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} × {_brushRadius * 2 - 1} 格；轮廓只标出中心格"));
         if (IsBoxTool)
         {
-            ImGui.Checkbox(UiText.Get("空心长方体"), ref _hollowBox);
+            InspectorToggle(UiText.Get("空心长方体"), ref _hollowBox);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("只绘制边界，厚度为一格"));
         }
-        if (ImGui.Checkbox(UiText.Get("自发光笔刷（提灯）"), ref _brushEmissive))
+        if (InspectorToggle(UiText.Get("自发光笔刷（提灯）"), ref _brushEmissive))
         {
             SetStatus(_brushEmissive ? UiText.Get("新绘制的体素将带自发光标记") : UiText.Get("新绘制的体素为普通颜色"));
         }
@@ -4770,7 +4766,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         ImGui.SeparatorText(UiText.Get("色调映射"));
         var tone = (int)settings.Tone;
-        if (ImGui.Combo(UiText.Get("色调曲线"), ref tone, UiText.Get("线性截断\0Reinhard\0ACES（Narkowicz）\0Filmic（HV）\0"), 4))
+        if (InspectorCombo(UiText.Get("色调曲线"), ref tone, UiText.Get("线性截断\0Reinhard\0ACES（Narkowicz）\0Filmic（HV）\0"), 4))
         {
             settings.Tone = (ToneCurve)Math.Clamp(tone, 0, 3);
         }
@@ -4813,20 +4809,20 @@ internal sealed partial class ImGuiEditorWindow
         SliderFloat(UiText.Get("金属度"), ref settings.PathMetalness, 0F, 1F, "%.2f");
         SliderFloat(UiText.Get("介电基础反射 F0"), ref settings.PathSpecularF0, 0F, 0.2F, "%.3f");
         SliderFloat(UiText.Get("半透明吸收浓度"), ref settings.TransmissiveAbsorption, 0F, 6F, "%.2f");
-        ImGui.Checkbox(UiText.Get("薄板玻璃近似"), ref settings.ThinGlassApproximation);
+        InspectorToggle(UiText.Get("薄板玻璃近似"), ref settings.ThinGlassApproximation);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("壁厚不超过阈值的透明薄壳只做透射与吸收，避免体素化薄壳产生棱镜条纹"));
         SliderFloat(UiText.Get("薄板厚度上限##thin"), ref settings.ThinGlassMaxThickness, 0F, 8F, UiText.Get("%.1f 格"));
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("沿入射方向穿过的同种介质不超过此长度就按薄板处理，0 表示关闭判定"));
         ImGui.SeparatorText(UiText.Get("玻璃反射与透射阴影"));
-        ImGui.Checkbox(UiText.Get("玻璃反射追踪场景"), ref settings.GlassSceneReflection);
+        InspectorToggle(UiText.Get("玻璃反射追踪场景"), ref settings.GlassSceneReflection);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("玻璃反射真实场景，未命中时回退天空"));
         SliderFloat(UiText.Get("玻璃太阳高光强度"), ref settings.GlassGlintIntensity, 0F, 24F, "%.1f");
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("玻璃界面反射太阳的强度倍率，默认 6"));
-        ImGui.Checkbox(UiText.Get("透射阴影染色"), ref settings.GlassTransmissionShadow);
+        InspectorToggle(UiText.Get("透射阴影染色"), ref settings.GlassTransmissionShadow);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("太阳穿过半透明体素时按 Beer 吸收累积颜色，得到带色阴影"));
         SliderFloat(UiText.Get("透射阴影强度"), ref settings.GlassTransmissionShadowStrength, 0F, 1F, "%.2f");
@@ -4835,7 +4831,7 @@ internal sealed partial class ImGuiEditorWindow
         SliderInt(UiText.Get("玻璃反射分段数"), ref settings.GlassReflectionBounces, 1, 3, UiText.Get("%d 段"));
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("1 只反射一次，2 段以上可继续反射到金属面"));
-        ImGui.Checkbox(UiText.Get("反射包含发光体"), ref settings.GlassReflectionEmissive);
+        InspectorToggle(UiText.Get("反射包含发光体"), ref settings.GlassReflectionEmissive);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("玻璃反射到灯面时带上灯光颜色，关闭则按天空近似"));
         SliderFloat(UiText.Get("反射环境光权重"), ref settings.GlassReflectionAmbient, 0F, 2F, "%.2f");
@@ -4844,14 +4840,14 @@ internal sealed partial class ImGuiEditorWindow
         SliderFloat(UiText.Get("反射遮挡权重"), ref settings.GlassReflectionOcclusion, 0F, 1F, "%.2f");
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("按半球遮挡比例压暗反射点的环境光"));
-        ImGui.Checkbox(UiText.Get("拖动视角时降低采样"), ref settings.NavigationSamplingRelief);
+        InspectorToggle(UiText.Get("拖动视角时降低采样"), ref settings.NavigationSamplingRelief);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("转视角时临时降低阴影、反射射线与抗锯齿采样，光照和分辨率不变，松手恢复完整质量"));
         SliderFloat(UiText.Get("自发光强度（灯）"), ref settings.EmissiveIntensity, 0F, 40F, "%.1f");
         Toggle(UiText.Get("自发光体素参与光照"), ref _settingsToggleEmissive, value => settings.EmissiveVoxels = value);
-        ImGui.Checkbox(UiText.Get("发光面直接采样"), ref settings.EmissiveDirectSampling);
+        InspectorToggle(UiText.Get("发光面直接采样"), ref settings.EmissiveDirectSampling);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("主动采样暴露的发光面，并与反弹命中做 MIS 合并"));
-        ImGui.Checkbox(UiText.Get("光源树重要性采样"), ref settings.EmissiveLightTree);
+        InspectorToggle(UiText.Get("光源树重要性采样"), ref settings.EmissiveLightTree);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("超过 32 个发光面时按光源功率与距离采样"));
         Toggle(UiText.Get("太阳直接光采样"), ref _settingsToggleMis, value => settings.SunDirectLighting = value);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("控制路径追踪是否直接采样太阳；本地光源与自发光体素不受影响"));
@@ -4886,7 +4882,7 @@ internal sealed partial class ImGuiEditorWindow
     private static void DrawLodGroup(string label, VoxelLodSettings lod)
     {
         var enabled = lod.Enabled;
-        if (ImGui.Checkbox(UiText.Format($"{label}启用 LOD##lodEnabled{label}"), ref enabled))
+        if (InspectorToggle(UiText.Format($"{label}启用 LOD##lodEnabled{label}"), ref enabled))
         {
             lod.Enabled = enabled;
         }
@@ -4900,7 +4896,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var levels = lod.LevelCount;
-        if (ImGui.SliderInt(UiText.Format($"{label}级数##lodCount{label}"), ref levels, 1, VoxelLodSettings.MaximumLevels))
+        if (SliderInt(UiText.Format($"{label}级数##lodCount{label}"), ref levels, 1, VoxelLodSettings.MaximumLevels))
         {
             lod.LevelCount = levels;
             lod.ClampAll();
@@ -4913,8 +4909,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             var value = index < lod.Distances.Length ? lod.Distances[index] : 64F * (index + 1);
             var sliderLabel = UiText.Format($"{label}第 {index + 1} 级起始距离##lodDist{label}{index}");
-            SetSettingsSliderWidth(sliderLabel);
-            if (ImGui.DragFloat(sliderLabel, ref value,
+            if (InspectorDragFloatField(sliderLabel, ref value,
                     1F, VoxelLodSettings.MinimumDistance, 100_000F, UiText.Get("%.0f 格")))
             {
                 var distances = (float[])lod.Distances.Clone();
@@ -4926,7 +4921,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         var baked = lod.Baked;
-        if (ImGui.Checkbox(UiText.Format($"{label}预烘焙##lodBaked{label}"), ref baked))
+        if (InspectorToggle(UiText.Format($"{label}预烘焙##lodBaked{label}"), ref baked))
         {
             lod.Baked = baked;
         }
@@ -4935,45 +4930,14 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.SetTooltip(UiText.Get("勾选后把代表体素烘焙进体素数据来源文件，保存时生成；关闭时只在渲染时即时粗化"));
     }
 
-    private static void SliderFloat(string label, ref float value, float minimum, float maximum, string format)
-    {
-        SetSettingsSliderWidth(label);
-        ImGui.SliderFloat(label, ref value, minimum, maximum, format);
-    }
+    private static bool SliderFloat(string label, ref float value, float minimum, float maximum, string format = "%.3f") =>
+        InspectorSliderFloatField(label, null, ref value, minimum, maximum, format);
 
-    private static void SliderInt(string label, ref int value, int minimum, int maximum)
-    {
-        SetSettingsSliderWidth(label);
-        ImGui.SliderInt(label, ref value, minimum, maximum);
-    }
-
-    private static void SliderInt(string label, ref int value, int minimum, int maximum, string format)
-    {
-        SetSettingsSliderWidth(label);
-        ImGui.SliderInt(label, ref value, minimum, maximum, format);
-    }
-
-    /// <summary>
-    /// 为配置面板中的滑动条按当前可用宽度布局：先为右侧标签文本预留空间，
-    /// 再把剩余空间分配给滑动条。这样长标签不会被滑动条挤出子窗口。
-    /// </summary>
-    private static void SetSettingsSliderWidth(string label = "")
-    {
-        const float maxWidth = 320F;
-        const float rightMargin = 6F;
-        var available = MathF.Max(1F, ImGui.GetContentRegionAvail().X);
-        var visibleLabel = label;
-        var labelSeparator = visibleLabel.IndexOf("##", StringComparison.Ordinal);
-        if (labelSeparator >= 0) visibleLabel = visibleLabel[..labelSeparator];
-        var labelWidth = visibleLabel.Length == 0
-            ? 0F
-            : ImGui.CalcTextSize(visibleLabel).X + ImGui.GetStyle().ItemInnerSpacing.X;
-        var sliderWidth = MathF.Max(1F, available - labelWidth - rightMargin);
-        ImGui.SetNextItemWidth(MathF.Min(maxWidth, sliderWidth));
-    }
+    private static bool SliderInt(string label, ref int value, int minimum, int maximum, string format = "%d") =>
+        InspectorSliderIntField(label, null, ref value, minimum, maximum, format);
 
     private static void Toggle(string label, ref bool storage, Action<bool> apply)
     {
-        if (ImGui.Checkbox(label, ref storage)) apply(storage);
+        if (InspectorToggle(label, ref storage)) apply(storage);
     }
 }

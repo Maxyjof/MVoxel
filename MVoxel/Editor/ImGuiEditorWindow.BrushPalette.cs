@@ -143,9 +143,7 @@ internal sealed partial class ImGuiEditorWindow
                 ImGui.CalcTextSize(UiText.Get("球")).X) + ImGui.GetStyle().FramePadding.X * 3;
             ImGui.SetNextItemWidth(Math.Min(width, shapeWidth));
             DrawBrushShape();
-            if (width > shapeWidth + ImGui.GetFontSize() * 8) ImGui.SameLine();
-            ImGui.SetNextItemWidth(-1);
-            ImGui.SliderInt("##radius", ref _brushRadius, 1, 8, UiText.Get("半径 %d"));
+            SliderInt(UiText.Get("半径") + "##radius", ref _brushRadius, 1, 8);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("半径 1 只绘制一格。"));
         }
         if (_activeTool != EditorTool.Erase)

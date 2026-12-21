@@ -83,7 +83,7 @@ internal sealed partial class ImGuiEditorWindow
         if (p.Shape is not (GeometryShape.Sphere or GeometryShape.Torus))
             p = p with { Height = Field(UiText.Get("高度"), p.Height, p.Shape == GeometryShape.Capsule ? p.Radius*2 : 1) };
         bool hollow = p.Hollow;
-        if (p.Shape != GeometryShape.Pipe && ImGui.Checkbox(UiText.Get("空心"), ref hollow))
+        if (p.Shape != GeometryShape.Pipe && InspectorToggle(UiText.Get("空心"), ref hollow))
             p = p with { Hollow = hollow };
         if (p.Shape == GeometryShape.Pipe || p.Hollow)
             p = p with { Thickness = Field(UiText.Get("壁厚"), p.Thickness, 1, p.Shape == GeometryShape.Pipe ? p.Radius-1 : 64) };
@@ -101,7 +101,7 @@ internal sealed partial class ImGuiEditorWindow
         if (DrawBrushColorField("##GeometryColor", ref c))
             p = p with { Color = new Rgba32(ToByte(c.X), ToByte(c.Y), ToByte(c.Z), ToByte(c.W)) };
         bool emissive = p.Emissive;
-        if (ImGui.Checkbox(UiText.Get("自发光"), ref emissive)) p = p with { Emissive = emissive };
+        if (InspectorToggle(UiText.Get("自发光"), ref emissive)) p = p with { Emissive = emissive };
         int slot = p.MaterialSlot;
         if (InspectorDragIntField(UiText.Get("材质槽"), null, ref slot, 0, ushort.MaxValue))
             p = p with { MaterialSlot = (ushort)Math.Clamp(slot, 0, ushort.MaxValue) };

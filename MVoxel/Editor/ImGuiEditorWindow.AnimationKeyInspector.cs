@@ -24,7 +24,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             ImGui.SeparatorText(UiText.Get("批量过渡"));
             int mode = -1;
-            if (ImGui.Combo(UiText.Get("左右过渡"), ref mode, UiText.Get("阶梯\0线性\0平滑\0贝塞尔\0")))
+            if (InspectorCombo(UiText.Get("左右过渡"), ref mode, UiText.Get("阶梯\0线性\0平滑\0贝塞尔\0")))
             {
                 EditAnimationClip(root, animation, copy =>
                 {
@@ -56,7 +56,7 @@ internal sealed partial class ImGuiEditorWindow
         var key = _clipDraft;
         ImGui.SeparatorText(UiText.Format($"{ClipParameterLabel(key.Parameter)} · 第 {key.Frame} 帧"));
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8);
-        ImGui.InputInt(UiText.Get("目标帧"), ref _clipDestination);
+        InlineInt(UiText.Get("目标帧"), ref _clipDestination, 1, 0, clip.LengthFrames);
         if (ClipButton(UiText.Get("移动到")) && _clipDestination != source.Frame &&
             ChangeKeyTimes(root, animation, clip, [source], _clipDestination - source.Frame, true))
         {
@@ -67,7 +67,7 @@ internal sealed partial class ImGuiEditorWindow
         if (!IsDiscreteKey(key))
         {
             var side = (int)key.TransitionSide;
-            if (ImGui.Combo(UiText.Get("过渡方向"), ref side, UiText.Get("左侧\0右侧\0左右\0")))
+            if (InspectorCombo(UiText.Get("过渡方向"), ref side, UiText.Get("左侧\0右侧\0左右\0")))
             {
                 key.TransitionSide = (AnimationTransitionSide)side;
                 commit = true;
@@ -79,6 +79,12 @@ internal sealed partial class ImGuiEditorWindow
             DrawClipCurve(key, address, clip.LengthFrames);
         }
         if (!commit) return;
+        // 标签按钮不会设置 ImGui 的 Edited 标志。仅在控件释放且草稿确有变化时写入。
+        if (key.Values.SequenceEqual(source.Values) && key.TransitionSide == source.TransitionSide &&
+            key.LeftCurve.Mode == source.LeftCurve.Mode && key.RightCurve.Mode == source.RightCurve.Mode &&
+            key.LeftCurve.RightTangent == source.LeftCurve.RightTangent &&
+            key.RightCurve.LeftTangent == source.RightCurve.LeftTangent &&
+            (key.GridPosition ?? []).SequenceEqual(source.GridPosition ?? [])) return;
         _clipEditSource = null;
         if (!key.Values.All(float.IsFinite)) { SetStatus(UiText.Get("关键帧数值无效")); return; }
         if (EditAnimationClip(root, animation, copy =>
@@ -101,7 +107,7 @@ internal sealed partial class ImGuiEditorWindow
                 return false;
             case "Visible" when v.Length == 1:
                 var visible = v[0] >= .5F;
-                if (!ImGui.Checkbox(UiText.Get("可见性"), ref visible)) return false;
+                if (!InspectorToggle(UiText.Get("可见性"), ref visible)) return false;
                 v[0] = visible ? 1 : 0;
                 return true;
             case "GridRotation" when v.Length == 9:
@@ -114,14 +120,14 @@ internal sealed partial class ImGuiEditorWindow
                 key.Values = GridAnimationValues(r);
                 return true;
             case "Quaternion" when v.Length == 4:
-                if (ImGui.DragFloat3(UiText.Get("旋转 (°)"), ref _clipAngles, .25F))
+                if (InspectorDragVector3Field(UiText.Get("旋转 (°)"), null, ref _clipAngles, .25F))
                 {
                     var transform = TransformComponent.FromFree(FreeTransform.Identity);
                     transform.SetFreeEuler(Double3.Zero, new(_clipAngles.X, _clipAngles.Y, _clipAngles.Z));
                     var q = transform.Free.Rotation;
                     key.Values = [q.X, q.Y, q.Z, q.W];
                 }
-                return ImGui.IsItemDeactivatedAfterEdit();
+                return ImGui.IsItemDeactivated();
             case "Position" when key.GridPosition is { Length: 3 } coordinates:
                 var save = false;
                 for (var axis = 0; axis < 3; axis++)
@@ -137,27 +143,27 @@ internal sealed partial class ImGuiEditorWindow
                 return save;
             case "Scale" when v.Length == 3:
                 var scale = AnimationValueCodec.ToVector(v);
-                if (ImGui.DragFloat3(UiText.Get("体素相对缩放"), ref scale, .01F, .125F, 8F))
+                if (InspectorDragVector3Field(UiText.Get("体素相对缩放"), null, ref scale, .01F, .125F, 8F))
                     key.Values = AnimationValueCodec.FromVector(Vector3.Clamp(scale, new(.125F), new(8F)));
-                return ImGui.IsItemDeactivatedAfterEdit();
+                return ImGui.IsItemDeactivated();
             case "Position" or "Rotation" or "Color" when v.Length == 3:
                 var vector = AnimationValueCodec.ToVector(v);
                 if (key.Parameter == "Color")
                 {
-                    if (ImGui.ColorEdit3(UiText.Get("灯光颜色"), ref vector))
+                    if (DrawColorField(UiText.Get("灯光颜色"), ref vector))
                         key.Values = AnimationValueCodec.FromVector(Vector3.Clamp(vector, Vector3.Zero, Vector3.One));
                 }
                 else
                 {
                     var label = key.Parameter == "Position" ? UiText.Get("位置") : UiText.Get("欧拉角 (rad)");
-                    if (ImGui.DragFloat3(label, ref vector, .05F)) key.Values = AnimationValueCodec.FromVector(vector);
+                    if (InspectorDragVector3Field(label, null, ref vector, .05F)) key.Values = AnimationValueCodec.FromVector(vector);
                 }
-                return ImGui.IsItemDeactivatedAfterEdit();
+                return ImGui.IsItemDeactivated();
             case "Intensity" or "FieldOfView" or "FocalLength" when v.Length == 1:
                 var (min, max) = key.Parameter switch { "Intensity" => (0, 1000), "FieldOfView" => (20, 120), _ => (1, 500) };
-                ImGui.DragFloat(ClipParameterLabel(key.Parameter), ref v[0], .1F, min, max);
+                InspectorDragFloatField(ClipParameterLabel(key.Parameter), ref v[0], .1F, min, max);
                 v[0] = Math.Clamp(v[0], min, max);
-                return ImGui.IsItemDeactivatedAfterEdit();
+                return ImGui.IsItemDeactivated();
             default:
                 ImGui.TextDisabled(UiText.Get("不支持此关键帧的数值格式"));
                 return false;
@@ -167,15 +173,15 @@ internal sealed partial class ImGuiEditorWindow
     private static bool DrawClipInterpolation(AnimationCurve curve, bool left)
     {
         var mode = (int)curve.Mode;
-        var changed = ImGui.Combo(left ? UiText.Get("左侧过渡") : UiText.Get("右侧过渡"), ref mode,
+        var changed = InspectorCombo(left ? UiText.Get("左侧过渡") : UiText.Get("右侧过渡"), ref mode,
             UiText.Get("阶梯\0线性\0平滑\0贝塞尔\0"));
         curve.Mode = (AnimationInterpolation)mode;
         if (curve.Mode != AnimationInterpolation.Bezier) return changed;
         var tangent = left ? curve.RightTangent : curve.LeftTangent;
-        ImGui.SliderFloat(left ? UiText.Get("左切线") : UiText.Get("右切线"), ref tangent, -4, 4);
+        SliderFloat(left ? UiText.Get("左切线") : UiText.Get("右切线"), ref tangent, -4, 4);
         tangent = Math.Clamp(tangent, -4, 4);
         if (left) curve.RightTangent = tangent; else curve.LeftTangent = tangent;
-        return changed || ImGui.IsItemDeactivatedAfterEdit();
+        return changed || ImGui.IsItemDeactivated();
     }
 
     private void DrawClipCurve(AnimationKeyframe key, KeyAddress address, int length)

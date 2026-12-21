@@ -114,13 +114,15 @@ internal sealed partial class ImGuiEditorWindow
             data = data.WithStyleDefaults((TreeStyle)style);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("切换风格会套用该风格的推荐参数"));
-        BeginInspectorField(UiText.Get("种子"), UiText.Get("同一组参数与种子永远生成同一棵树；换种子会改变枝条与树冠的随机分布。"));
+        var pixels = BeginInspectorField(UiText.Get("种子"), UiText.Get("同一组参数与种子永远生成同一棵树；换种子会改变枝条与树冠的随机分布。"), draggable: true);
         var seed = data.Seed;
         var seedWidth = MathF.Max(ImGui.GetFontSize() * 4F,
             ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(UiText.Get("随机种子")).X -
             ImGui.GetStyle().FramePadding.X * 2F - ImGui.GetStyle().ItemSpacing.X - 2F);
         ImGui.SetNextItemWidth(seedWidth);
-        if (ImGui.DragInt("##TreeSeed", ref seed, .5F, -1_000_000, 1_000_000)) data = data with { Seed = seed };
+        seed += LabelSteps(pixels, .5F);
+        if (ImGui.InputInt("##TreeSeed", ref seed, 0, 0) || seed != data.Seed)
+            data = data with { Seed = Math.Clamp(seed, -1_000_000, 1_000_000) };
         ImGui.SameLine();
         if (ImGui.SmallButton(UiText.Get("随机种子"))) data = data with { Seed = Random.Shared.Next(-1_000_000, 1_000_001) };
     }

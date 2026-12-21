@@ -94,11 +94,11 @@ internal sealed partial class ImGuiEditorWindow
             TileFacing.NegX, TileFacing.PosY, TileFacing.NegY,
         };
         var facingIndex = Math.Max(0, Array.IndexOf(facingOptions, data.Facing));
-        if (ImGui.Combo(UiText.Get("朝向"), ref facingIndex, UiText.Get("朝北（-Z）\0朝南（+Z）\0朝东（+X）\0朝西（-X）\0朝上（+Y）\0朝下（-Y）\0")))
+        if (InspectorCombo(UiText.Get("朝向"), ref facingIndex, UiText.Get("朝北（-Z）\0朝南（+Z）\0朝东（+X）\0朝西（-X）\0朝上（+Y）\0朝下（-Y）\0")))
             data = data with { Facing = facingOptions[facingIndex] };
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("瓷砖正面朝这个方向；组件从这一侧往里找墙，门窗列自动跳过"));
         var fitIndex = (int)data.Fit;
-        if (ImGui.Combo(UiText.Get("贴合方式"), ref fitIndex, UiText.Get("逐列贴合\0整块最前\0整块最后\0")))
+        if (InspectorCombo(UiText.Get("贴合方式"), ref fitIndex, UiText.Get("逐列贴合\0整块最前\0整块最后\0")))
             data = data with { Fit = (TileFitMode)fitIndex };
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("逐列贴合随凹凸起伏；整块贴平让瓷砖保持平整，凹处悬空或凸处嵌入"));
@@ -126,9 +126,9 @@ internal sealed partial class ImGuiEditorWindow
         if (InspectorDragIntField(UiText.Get("缝宽"), UiText.Get("两块瓷砖之间留空的格数，0 表示无缝。"), ref gap, 0, 32))
             data = data with { Gap = gap };
         var stagger = data.Stagger;
-        if (ImGui.Checkbox(UiText.Get("错缝（隔行错半块）"), ref stagger)) data = data with { Stagger = stagger };
+        if (InspectorToggle(UiText.Get("错缝（隔行错半块）"), ref stagger)) data = data with { Stagger = stagger };
         var rotationIndex = (int)data.Rotation;
-        if (ImGui.Combo(UiText.Get("旋转"), ref rotationIndex, UiText.Get("统一\0四向随机\0行列交替\0")))
+        if (InspectorCombo(UiText.Get("旋转"), ref rotationIndex, UiText.Get("统一\0四向随机\0行列交替\0")))
             data = data with { Rotation = (TileRotationMode)rotationIndex };
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("允许旋转时槽位按正方形排布，非正方形瓷砖会被居中放置"));
         var variantCount = data.VariantCount;
@@ -144,7 +144,7 @@ internal sealed partial class ImGuiEditorWindow
         if (InspectorDragIntField(UiText.Get("纵向抖动"), null, ref jitterV, 0, 8))
             data = data with { JitterV = jitterV };
         var edgeIndex = (int)data.Edge;
-        if (ImGui.Combo(UiText.Get("边界"), ref edgeIndex, UiText.Get("裁剪\0跳过整块\0")))
+        if (InspectorCombo(UiText.Get("边界"), ref edgeIndex, UiText.Get("裁剪\0跳过整块\0")))
             data = data with { Edge = (TileEdgeMode)edgeIndex };
 
         bool regenerate = changed || data != original;
