@@ -219,6 +219,13 @@ internal sealed partial class ImGuiEditorWindow
         {
             return;
         }
+        // 切换帧或重建输出时，管线可能暂时保留上一次视口的可读图像。
+        // 只从符合本次明确尺寸的目标回读，未就绪则沿用正常的等待与超时路径。
+        if (_captureWidth > 0 && (_pipeline.OutputWidth != _captureWidth || _pipeline.OutputHeight != _captureHeight))
+        {
+            _captureRendered = false;
+            return;
+        }
         if (_captureRenderSettings is not { } settings) return;
         if (settings.PathTracingEnabled && _pipeline.AccumulatedSamples < _captureSamples) return;
         if (!settings.PathTracingEnabled && settings.SunEnabled &&

@@ -6,6 +6,7 @@
 
 ## 摆姿、建模与布光
 
+- 使用 `editor.captureView` 时可同时指定 width、height。切帧后若管线仍持有不同尺寸的旧视口图像，截图会等待请求尺寸就绪。以 `editor.captureStatus` 返回的 completed 和 metadata 中的宽高为准；超时请核查当前渲染状态。
 - 用 scene.select 选择对象，选择角色任一部件均显示所属完整骨架。用 `rig.display {"name":"夹爪","enabled":false}` 关闭辅助线。切换对象不保留上一条链。
 - 在「机械臂工作台」调用 `rig.inspect {"name":"夹爪"}`。用 `rig.solve {"name":"夹爪","target":[12,10,0],"pole":[-18,40,0]}` 预览坐标，增加 `"commit":true` 应用。选择动画片段后用 `clip.onionSkin {"enabled":true,"gap":2}` 叠加前后帧枢轴。
 - `model.modifiers.set {"name":"待抓工件","items":[{"kind":"array","axis":"Z","count":3,"gap":1},{"kind":"mirror","axis":"X"}]}` 替换堆栈。`model.modifiers.get` 按同一名称查询源与结果。传空 items 清空。
