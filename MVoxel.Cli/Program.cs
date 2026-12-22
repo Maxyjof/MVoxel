@@ -91,7 +91,7 @@ internal static partial class Program
     private static void PrintHelp()
     {
         Console.WriteLine("MVoxel CLI");
-        Console.WriteLine("  --headless <project> [--size 1920x1080] <command>   Private invisible Vulkan editor. Save changes explicitly.");
+        Console.WriteLine("  --headless <project> [--size 1920x1080] [--language en|zh] <command>   Private invisible Vulkan editor. Save changes explicitly.");
         Console.WriteLine("      Use --mcp for a persistent session, or --batch to share one process across steps.");
         PrintToolsHelp();
         PrintCaptureHelp();

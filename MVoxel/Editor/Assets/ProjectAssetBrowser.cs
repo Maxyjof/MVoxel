@@ -715,9 +715,9 @@ internal sealed class ProjectAssetBrowser
 
     private string BuildBreadcrumb(ProjectHandle? project)
     {
-        var root = project is null ? UiText.Get("资产（未打开项目）") : "资产";
-        var path = ProjectAssetCatalog.DisplayPath(_selectedFolder);
-        return path == "资产" ? root : $"{root}  /  {path["资产".Length..].TrimStart(' ', '/', '／')}";
+        return project is null && string.IsNullOrWhiteSpace(_selectedFolder)
+            ? UiText.Get("资产（未打开项目）")
+            : ProjectAssetCatalog.DisplayPath(_selectedFolder);
     }
 
     private static string FilterLabel(ProjectAssetKind? kind) => kind is null ? UiText.Get("筛选：全部") : ProjectAssetCatalog.KindLabel(kind.Value);

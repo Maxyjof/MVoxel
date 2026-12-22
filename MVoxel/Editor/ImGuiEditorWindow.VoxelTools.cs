@@ -4081,6 +4081,9 @@ internal sealed partial class ImGuiEditorWindow
         var path = Path.GetFullPath(Path.Combine(_project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!File.Exists(path)) return false;
 
+        if (ProjectAssetCatalog.Classify(relativePath, false) == ProjectAssetKind.ExportExr)
+            return DrawExportExrInspector(path);
+
         ImGui.Text(UiText.Get("环境贴图"));
         ImGui.Separator();
         ImGui.TextWrapped(Path.GetFileName(path));

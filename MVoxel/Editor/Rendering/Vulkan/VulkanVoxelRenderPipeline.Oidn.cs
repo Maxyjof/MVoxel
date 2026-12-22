@@ -48,6 +48,26 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             return rgb;
         }
 
+        ShowDenoisedExport(rgb);
+        _oidnHistory = current;
+        return rgb;
+    }
+
+    // 只有 CPU 滤波在工作线程运行。导出管线在结果返回前保留原始累积与辅助通道。
+    internal Task<float[]> BeginExportDenoise(int targetSamples)
+    {
+        if (!_accumulationInitialized || _pathRoundOpen || AccumulatedSamples != targetSamples)
+            throw new InvalidOperationException("OIDN requires a complete path-traced image.");
+        int width = checked((int)_outputWidth), height = checked((int)_outputHeight);
+        var source = ReadLinearHdr();
+        return Task.Run(() => OidnDenoiser.Denoise(source, width, height));
+    }
+
+    internal void ShowDenoisedExport(float[] rgb)
+    {
+        if (_api is not { } api || _lastParameters is not { } snapshot ||
+            rgb.LongLength != (long)_outputWidth * _outputHeight * 3)
+            throw new InvalidOperationException("Invalid OIDN export target.");
         var size = checked((ulong)_outputWidth * _outputHeight * 8);
         var (staging, memory) = CreateBuffer(size, BufferUsageFlags.TransferSrcBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
@@ -57,7 +77,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             Check(api.MapMemory(_device, memory, 0, size, 0, &mapped), "Map OIDN output");
             try
             {
-                var pixels = new Span<Half>(mapped, checked(width * height * 4));
+                var pixels = new Span<Half>(mapped, checked((int)(_outputWidth * _outputHeight * 4)));
                 for (int src = 0, dst = 0; src < rgb.Length; src += 3, dst += 4)
                 {
                     pixels[dst] = ToHdr(rgb[src]);
@@ -69,8 +89,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             finally { api.UnmapMemory(_device, memory); }
 
             DisplayOidnResult(api, staging, snapshot);
-            _oidnHistory = current;
-            return rgb;
         }
         finally
         {

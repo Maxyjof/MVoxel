@@ -37,6 +37,7 @@ internal enum ProjectAssetKind
     Image,
     /// <summary>其他</summary>
     Unknown,
+    ExportExr,
 }
 
 /// <summary>
@@ -81,6 +82,7 @@ internal static class ProjectAssetCatalog
         ProjectAssetKind.Script,
         ProjectAssetKind.Document,
         ProjectAssetKind.Image,
+        ProjectAssetKind.ExportExr,
         ProjectAssetKind.Unknown,
     };
 
@@ -192,7 +194,7 @@ internal static class ProjectAssetCatalog
     /// <returns>显示文本</returns>
     internal static string DisplayPath(string relativePath)
     {
-        if (string.IsNullOrWhiteSpace(relativePath)) return "资产";
+        if (string.IsNullOrWhiteSpace(relativePath)) return UiText.Get("资产");
         return UiText.Get("资产 / ") + string.Join(" / ", relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(DisplayFolderName));
     }
@@ -217,6 +219,7 @@ internal static class ProjectAssetCatalog
         ProjectAssetKind.Generator => UiText.Get("生成器"),
         ProjectAssetKind.Script => UiText.Get("脚本"),
         ProjectAssetKind.Document => UiText.Get("文档"),
+        ProjectAssetKind.ExportExr => UiText.Get("多通道 EXR"),
         ProjectAssetKind.Image => UiText.Get("PNG 图像"),
         _ => UiText.Get("其他文件"),
     };
@@ -260,6 +263,8 @@ internal static class ProjectAssetCatalog
             ".palette" or ".pal" => ProjectAssetKind.Palette,
             // 环境资产使用实际可解码的 Radiance HDR / OpenEXR 文件；
             // 不再把不存在解析器的自定义 .mvenvironment 假装成可用格式。
+            ".exr" when string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "Exports",
+                StringComparison.OrdinalIgnoreCase) => ProjectAssetKind.ExportExr,
             ".hdr" or ".exr" => ProjectAssetKind.Environment,
             ".mvrenderpreset" or ".mvrender" => ProjectAssetKind.RenderPreset,
             ".mvgenerator" => ProjectAssetKind.Generator,

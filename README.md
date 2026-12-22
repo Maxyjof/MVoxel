@@ -10,13 +10,15 @@ MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯�
 
 Windows 绿色包请完整解压到可写目录。个人数据位于程序旁的 `MVoxelData`，新工程默认在 `Projects`。升级前请备份这两个目录及另存的项目。
 
+**Windows 0.19.0 · [在编辑器中降噪与导出多通道 EXR](MVoxel/Editor/Guide/Docs/资产与渲染.md#雨夜霓虹降噪与分层合成)**　在「雨夜霓虹商业街」打开「渲染 → 导出 → 图像」，选择当前相机的 PNG 或 EXR，勾选「OIDN 降噪」并设置采样数。在「项目资产 → 导出」选中成图，可在检查器中预览 PNG，或用 EXR 的「预览通道」切换 RGB 和 Denoised，对比同一次采样的原图和降噪图。
+
 **[用 CLI 隐藏编辑器并录制动画](Handbook/automation/CLI.md)**　运行 `MVoxel.Cli.exe --tools` 查看 AI 可调用的工具。用 `--headless 项目目录 --screenshot 界面.png` 抓取完整界面，或用 `--record 动作.mp4 --clip 骨盆` 逐帧录制角色动作。
 
 **0.18.0 · 角色动画与物理烘焙**　打开[星港领航员](MVoxel/Editor/Guide/Docs/人体骨架.md)，选中任一身体部件查看全身骨架，选择骨盆播放下蹲动作。选中左手，打开检查器的「骨骼与变形 → 摆姿」调整手腕目标。绑定、蒙皮和物理工具在同一分区。自己的分件角色可用[人体绑定](MVoxel/Editor/Guide/Docs/人体绑定.md)建立层级，按关节选择刚性或[柔性蒙皮和权重笔刷](MVoxel/Editor/Guide/Docs/权重.md)。在[两节 IK 摆姿](MVoxel/Editor/Guide/Docs/骨骼.md)中给手脚打目标和弯向关键帧。在[全身蒙皮](MVoxel/Editor/Guide/Docs/全身蒙皮.md)中逐格调整骨段权重，保存绑定并烘焙动作副本。原骨架的动作可在动画窗口收藏和重定向。用[物理骨骼](MVoxel/Editor/Guide/Docs/物理骨骼.md)烘焙发束、尾巴与挂饰，用[布料](MVoxel/Editor/Guide/Docs/布料.md)制作旗帜和披风。
 
-**0.17.0 · 布尔建模与动作复用**　用隐藏工具体切孔、取交集或烘焙堆栈。动画支持接触区间和同名层级动作复用。连续镜头可用时域 OIDN，局部编辑可复用部分光照探针。
+**0.17.0 · 布尔建模与动作复用**　用隐藏工具体切孔、取交集或烘焙堆栈。动画支持接触区间和同名层级动作复用。连续镜头可用[时域 OIDN](Handbook/engineering/rendering/OIDN.md#连续运镜的时域降噪)，局部编辑可复用部分光照探针。
 
-　在「机械臂工作台」中用[两节 IK](MVoxel/Editor/Guide/Docs/骨骼.md)给夹爪摆姿，用[修改器](MVoxel/Editor/Guide/Docs/修改器.md)排列工件。动画片段可叠加前后帧关节。用[材质预设](MVoxel/Editor/Guide/Docs/材质预设.md)和[探针布置](MVoxel/Editor/Guide/Docs/探针布置.md)调整场景，在「雨夜霓虹商业街」尝试[离线 OIDN 降噪](Handbook/engineering/rendering/OIDN.md)。[持久渲染队列](Handbook/automation/任务队列.md)支持优先级、常驻处理和重试。
+　在「机械臂工作台」中用[两节 IK](MVoxel/Editor/Guide/Docs/骨骼.md)给夹爪摆姿，用[修改器](MVoxel/Editor/Guide/Docs/修改器.md)排列工件。动画片段可叠加前后帧关节。用[材质预设](MVoxel/Editor/Guide/Docs/材质预设.md)和[探针布置](MVoxel/Editor/Guide/Docs/探针布置.md)调整场景。[持久渲染队列](Handbook/automation/任务队列.md)支持优先级、常驻处理和重试。
 
 **0.15.0 · 自适应采样与镜头续做**　在路径追踪中开启自适应采样，设置至少 256 个样本。[离线清单](Handbook/automation/MCP.md#从未完成的镜头继续)从首次运行起加 `--resume`，中断后可跳过已核对的成图。动画片段可匹配关键帧两侧速率，插件管理可查看依赖版本与启用状态。
 

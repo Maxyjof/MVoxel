@@ -22,6 +22,13 @@ internal static partial class Program
                 throw new ArgumentException("--size expects WxH (320x240 to 8192x8192)");
             args = args[2..];
         }
+        string? language = null;
+        if (args[0] == "--language")
+        {
+            if (args.Length < 3 || args[1] is not ("en" or "zh")) throw new ArgumentException("--language en|zh");
+            language = args[1];
+            args = args[2..];
+        }
         if (args[0] == "--mcp" && args is not (["--mcp"] or ["--mcp", "--compact"]))
             throw new ArgumentException("Expected --mcp [--compact]");
 
@@ -43,6 +50,11 @@ internal static partial class Program
         start.Environment["MVOXEL_PARENT_PID"] = Environment.ProcessId.ToString();
         start.Environment["MVOXEL_WIDTH"] = width.ToString();
         start.Environment["MVOXEL_HEIGHT"] = height.ToString();
+        if (language != null)
+        {
+            var config = Directory.CreateDirectory(Path.Combine(session, "Config"));
+            File.WriteAllText(Path.Combine(config.FullName, "language.txt"), language);
+        }
         using var worker = Process.Start(start) ?? throw new IOException("Cannot start MVoxel");
         worker.StandardInput.Close();
         // Native libraries can print on stdout. Keep the JSON-RPC stream exclusively for CLI responses.

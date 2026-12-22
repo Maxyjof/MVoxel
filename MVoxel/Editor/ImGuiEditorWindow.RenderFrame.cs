@@ -115,6 +115,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         ImGui.SetNextWindowSize(new Vector2(Math.Min(ImGui.GetFontSize() * 26, ImGui.GetIO().DisplaySize.X * .9F), 0F), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSizeConstraints(Vector2.Zero, ImGui.GetIO().DisplaySize * .95f);
         if (!ImGui.Begin(UiText.Get("导出"), ref _showExportDialog, ImGuiWindowFlags.NoCollapse))
         {
             ImGui.End();
@@ -177,6 +178,41 @@ internal sealed partial class ImGuiEditorWindow
             foreach (var (id, label) in new[] { ("png", UiText.Get("当前相机 · PNG")), ("hdr", UiText.Get("当前相机 · HDR")),
                          ("exr", UiText.Get("当前相机 · EXR")), ("all", UiText.Get("全部相机 · PNG")) })
                 if (ImGui.RadioButton(label, settings.ExportDialogFormat == id)) settings.ExportDialogFormat = id;
+
+            if (settings.ExportDialogFormat is "png" or "exr")
+            {
+                ImGui.Separator();
+                var render = settings.ExportRenderSettings;
+                var png = settings.ExportDialogFormat == "png";
+                if (png)
+                {
+                    ImGui.BeginDisabled(settings.ExportDialogOidn);
+                    var path = settings.ExportDialogOidn || render.PathTracingEnabled;
+                    if (ImGui.Checkbox(UiText.Get("启用路径追踪"), ref path)) render.PathTracingEnabled = path;
+                    if (settings.ExportDialogOidn && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        ImGui.SetTooltip(UiText.Get("光追完成后在 CPU 上降噪，跳过快速降噪。"));
+                    ImGui.SameLine();
+                    ImGui.BeginDisabled(!path);
+                    var fast = !settings.ExportDialogOidn && path && render.PathDenoising;
+                    if (ImGui.Checkbox(UiText.Get("快速降噪"), ref fast)) render.PathDenoising = fast;
+                    if ((!path || settings.ExportDialogOidn) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                        ImGui.SetTooltip(settings.ExportDialogOidn ? UiText.Get("光追完成后在 CPU 上降噪，跳过快速降噪。")
+                            : UiText.Get("只在启用路径追踪时产生明显影响"));
+                    ImGui.EndDisabled();
+                    ImGui.EndDisabled();
+                }
+                ImGui.Checkbox(UiText.Get("OIDN 降噪"), ref settings.ExportDialogOidn);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("光追完成后在 CPU 上降噪，跳过快速降噪。"));
+                if (!png || settings.ExportDialogOidn || render.PathTracingEnabled)
+                {
+                    var samples = render.PathMaxAccumulatedSamples;
+                    if (InlineInt(UiText.Get("采样数"), ref samples, 1, 16, 16384))
+                        render.PathMaxAccumulatedSamples = Math.Clamp(samples, 16, 16384);
+                }
+                if (!png) ImGui.TextWrapped(settings.ExportDialogOidn
+                    ? UiText.Get("多通道 EXR · 原始 RGB、辅助通道和 Denoised RGB")
+                    : UiText.Get("多通道 EXR · 原始 RGB 和辅助通道"));
+            }
         }
 
         ImGui.Separator();
@@ -285,21 +321,7 @@ internal sealed partial class ImGuiEditorWindow
             }
             else
             {
-                switch (settings.ExportDialogFormat)
-                {
-                case "hdr":
-                    ExportRenderHdr();
-                    break;
-                case "exr":
-                    ExportRenderExr();
-                    break;
-                case "all":
-                    ExportAllCamerasPng();
-                    break;
-                default:
-                    ExportRenderPng();
-                    break;
-                }
+                SubmitDialogImage();
             }
 
             _showExportDialog = false;
@@ -461,5 +483,19 @@ internal sealed partial class ImGuiEditorWindow
         _accumulationSignature = string.Empty;
         _renderViewNeedsInitialRender = true;
         SaveProjectSettings();
+    }
+
+    private void SubmitDialogImage()
+    {
+        switch (_projectSettings.ExportDialogFormat)
+        {
+            case "all": ExportAllCamerasPng(); break;
+            case "hdr": ExportRenderHdr(); break;
+            case "png":
+            case "exr":
+                var format = _projectSettings.ExportDialogFormat == "exr" ? ExportImageFormat.Exr : ExportImageFormat.Png;
+                ExportPreviewImage(() => QueueCameraImage(format, _projectSettings.ExportDialogOidn));
+                break;
+        }
     }
 }

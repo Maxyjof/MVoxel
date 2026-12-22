@@ -4341,6 +4341,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 job.DeviceGeneration != _gpuState.DeviceGeneration)
             {
                 stage = "绑定导出任务";
+                job.Denoising = null;
                 if (job.DeviceGeneration >= 0 && job.DeviceGeneration != _gpuState.DeviceGeneration)
                 {
                     job.TimelineApplied = false;
@@ -4352,6 +4353,16 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 job.DeviceGeneration = _gpuState.DeviceGeneration;
                 _exportBoundPipeline = pipeline;
                 _exportBoundGeneration = _gpuState.DeviceGeneration;
+            }
+            if (job.Denoising is { } task)
+            {
+                if (!task.IsCompleted) return;
+                stage = UiText.Get("OIDN 降噪");
+                var rgb = task.GetAwaiter().GetResult();
+                if (job.Format == ExportImageFormat.Png) pipeline.ShowDenoisedExport(rgb);
+                stage = UiText.Get("保存导出图像");
+                FinishImageExport(job, pipeline, rgb);
+                return;
             }
             var settings = job.Settings;
             stage = UiText.Get("绑定时间轴帧");
@@ -4432,32 +4443,45 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 ? pipeline.AccumulatedSamples >= settings.PathMaxAccumulatedSamples
                 : !progressiveSunExport || pipeline.RealtimeConvergedFrames >= Math.Max(0, settings.SunAccumulationFrames - 1);
             if (!finished) return;
-            stage = UiText.Get("保存导出图像");
-            Directory.CreateDirectory(Path.GetDirectoryName(job.Path)!);
-            var saved = job.Format switch
+            if (job.Oidn)
             {
-                ExportImageFormat.Hdr => pipeline.SaveDisplayHdr(job.Path),
-                ExportImageFormat.Exr => pipeline.SaveDisplayExr(job.Path),
-                _ => pipeline.SaveDisplayPng(job.Path)
-            };
-            if (saved) _exportQueueStatus.RecordTaskSuccess();
-            else if (_exportQueueStatus.RecordTaskFailure(stage, UiText.Format($"保存失败：{Path.GetFileName(job.Path)}"))) RefreshGpuCompatibilityFields();
-            if (saved)
-                SetStatus(UiText.Format($"图片已导出：{Path.GetFileName(job.Path)}（剩余队列 {_exportQueue.Count}）"));
-            else
-                SetStatus(UiText.Format($"导出失败：{Path.GetFileName(job.Path)}"));
-            CompleteVideoFrame(job, saved);
-            _activeExport = null;
-            if (_activeExport is null && _exportQueue.Count == 0)
-            {
-                // 批量任务全部结束后让渲染视图按自身相机重新收敛
-                _accumulationSignature = string.Empty;
-                _renderViewNeedsInitialRender = true;
+                stage = UiText.Get("OIDN 降噪");
+                job.Denoising = pipeline.BeginExportDenoise(settings.PathMaxAccumulatedSamples);
+                SetStatus(stage);
+                return;
             }
+            stage = UiText.Get("保存导出图像");
+            FinishImageExport(job, pipeline);
         }
         catch (Exception exception)
         {
             HandleExportTaskException(exception, stage);
+        }
+    }
+
+    private void FinishImageExport(ExportJob job, VulkanVoxelRenderPipeline pipeline, float[]? denoised = null)
+    {
+        var stage = UiText.Get("保存导出图像");
+        Directory.CreateDirectory(Path.GetDirectoryName(job.Path)!);
+        var saved = job.Format switch
+        {
+            ExportImageFormat.Hdr => pipeline.SaveDisplayHdr(job.Path),
+            ExportImageFormat.Exr => pipeline.SaveDisplayExr(job.Path, denoised),
+            _ => pipeline.SaveDisplayPng(job.Path)
+        };
+        if (saved) _exportQueueStatus.RecordTaskSuccess();
+        else if (_exportQueueStatus.RecordTaskFailure(stage, UiText.Format($"保存失败：{Path.GetFileName(job.Path)}"))) RefreshGpuCompatibilityFields();
+        if (saved)
+            SetStatus(UiText.Format($"图片已导出：{Path.GetFileName(job.Path)}（剩余队列 {_exportQueue.Count}）"));
+        else
+            SetStatus(UiText.Format($"导出失败：{Path.GetFileName(job.Path)}"));
+        CompleteVideoFrame(job, saved);
+        _activeExport = null;
+        if (_activeExport is null && _exportQueue.Count == 0)
+        {
+            // 批量任务全部结束后让渲染视图按自身相机重新收敛
+            _accumulationSignature = string.Empty;
+            _renderViewNeedsInitialRender = true;
         }
     }
 
@@ -4540,8 +4564,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     }
 
     private void ExportRenderPng() => ExportPreviewImage(QueueRenderPng);
-    private void ExportRenderHdr() => ExportPreviewImage(() => QueueLinearImage(ExportImageFormat.Hdr));
-    private void ExportRenderExr() => ExportPreviewImage(() => QueueLinearImage(ExportImageFormat.Exr));
+    private void ExportRenderHdr() => ExportPreviewImage(() => QueueCameraImage(ExportImageFormat.Hdr));
+    private void ExportRenderExr() => ExportPreviewImage(() => QueueCameraImage(ExportImageFormat.Exr));
     private void ExportAllCamerasPng() => ExportPreviewImage(QueueAllCamerasPng);
 
     private void ExportPreviewImage(Action enqueue)
@@ -4557,36 +4581,22 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         }
     }
 
-    private void QueueRenderPng()
-    {
-        if (_project is null) { SetStatus(UiText.Get("请先打开项目")); return; }
-        var projectPath = _project.RootPath;
-        var fileName = $"渲染-{DateTime.Now:yyyyMMdd-HHmmss}-{++_exportSequence:000}.png";
-        var path = Path.Combine(projectPath, "Assets", "Exports", fileName);
-        var exportSettings = ResolveRenderSettings(GetActiveRenderCameraObject(),
-            _projectSettings.ExportRenderSettings);
-        var gate = EvaluateExportGate(exportSettings, path);
-        if (!gate.CanQueue) { SetStatus(gate.Reason); return; }
-        EnqueueExport(new ExportJob(path, exportSettings) { CameraId = GetActiveRenderCameraObject()?.Id, Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
-        SetStatus(gate.CanRenderNow ? UiText.Format($"已加入导出队列：{fileName}") : UiText.Format($"已加入导出队列：{fileName}；{gate.Reason}"));
-    }
+    private void QueueRenderPng() => QueueCameraImage(ExportImageFormat.Png);
 
-    /// <summary>
-    /// 当前相机的线性导出共用光追设置，EXR 还写入辅助通道。
-    /// </summary>
-    private void QueueLinearImage(ExportImageFormat format)
+    private void QueueCameraImage(ExportImageFormat format, bool oidn = false)
     {
         if (_project is null) { SetStatus(UiText.Get("请先打开项目")); return; }
         var projectPath = _project.RootPath;
-        var fileName = UiText.Format($"渲染-{DateTime.Now:yyyyMMdd-HHmmss}-{++_exportSequence:000}.hdr");
-        if (format == ExportImageFormat.Exr) fileName = Path.ChangeExtension(fileName, ".exr");
+        var extension = format.ToString().ToLowerInvariant();
+        var fileName = $"{UiText.Get("渲染")}-{DateTime.Now:yyyyMMdd-HHmmss}-{++_exportSequence:000}.{extension}";
         var path = Path.Combine(projectPath, "Assets", "Exports", fileName);
         var exportSettings = ResolveRenderSettings(GetActiveRenderCameraObject(),
             _projectSettings.ExportRenderSettings);
-        exportSettings.PathTracingEnabled = true; // HDR 必须有线性累积缓冲。
+        if (oidn || format != ExportImageFormat.Png) exportSettings.PathTracingEnabled = true;
+        if (oidn || format == ExportImageFormat.Exr) exportSettings.PathDenoising = false;
         var gate = EvaluateExportGate(exportSettings, path);
         if (!gate.CanQueue) { SetStatus(gate.Reason); return; }
-        EnqueueExport(new ExportJob(path, exportSettings, format) { CameraId = GetActiveRenderCameraObject()?.Id, Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
+        EnqueueExport(new ExportJob(path, exportSettings, format) { Oidn = oidn, CameraId = GetActiveRenderCameraObject()?.Id, Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
         SetStatus(gate.CanRenderNow ? UiText.Format($"已加入导出队列：{fileName}") : UiText.Format($"已加入导出队列：{fileName}；{gate.Reason}"));
     }
 
@@ -4676,6 +4686,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         internal string Path { get; }
         internal RenderSettings Settings { get; }
         internal ExportImageFormat Format { get; }
+        internal bool Oidn { get; init; }
+        internal Task<float[]>? Denoising { get; set; }
         internal VoxelWorld? World { get; set; }
         internal Task<VulkanVoxelRenderPipeline.PreparedWorkset>? PreparedWorksetTask { get; set; }
         internal Vector2 Size { get; set; }

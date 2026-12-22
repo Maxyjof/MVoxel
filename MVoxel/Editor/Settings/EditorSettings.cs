@@ -260,6 +260,7 @@ public sealed class ProjectSettingsDocument
 
     /// <summary>导出对话框上次使用的格式：png / hdr / exr / all / video</summary>
     public string ExportDialogFormat = "png";
+    public bool ExportDialogOidn;
 
     /// <summary>视频导出使用的时间轴资产相对Assets路径</summary>
     public string ExportDialogTimelineAsset = string.Empty;

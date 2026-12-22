@@ -14,6 +14,7 @@ $cli = ".\MVoxel.Cli.exe"
 
 - 查模板、读磁盘工程、构建场景、运行离线脚本和清单渲染，直接用原命令。用 `--help` 看列表。
 - `--headless <项目目录>` 在后台启动真实编辑器。独立的控制端点、临时配置与日志不会替换桌面窗口的端点和布局。需要 Windows 图形环境和 Vulkan 驱动。界面默认 1920×1080，`--size 宽x高` 放在工程后面，范围 320×240 到 8192×8192。过小的界面可能放不下所有面板。
+- 需要指定截图界面语言时，在工程和可选的尺寸后加 `--language en` 或 `--language zh`，只影响当前隐藏会话。
 - 省略 `--headless` 时，编辑器命令连接已运行的窗口。分目录部署可在前面加 `--editor-directory D:\MVoxel`。
 - 需要多轮查看和调整时，将 MCP 客户端的程序设为 MVoxel.Cli.exe，参数设为 `--headless D:\Scenes\Pilot --mcp`，保持标准输入打开。结束输入会关闭专属进程。调用 `editor.status` 查看 headless、windowVisible、clientWidth、clientHeight 和 projectBusy。
 - 隐藏进程与桌面共享项目文件和已安装插件。避免同时编辑同一项目。场景编辑要在会话结束前调用 `editor.saveProject`。时间轴、动画和模型等按各工具的保存规则处理。[材质修改](材质.md)等直接写盘的操作即时生效。命令失败、进程退出都不会回滚已经写出的文件，建议先用副本。

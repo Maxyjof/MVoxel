@@ -153,6 +153,16 @@ internal sealed partial class ImGuiEditorWindow
         new("environment.preset", UiText.Get("渲染"), UiText.Get("环境预设库"), UiText.Get("导入预设"),
             [Param("action", "string", true, "export / import / apply"), Param("path", "string", true, "*.mvenv"),
              Param("name", "string", false, UiText.Get("预设名称")), Param("cover", "string", false, "PNG")]),
+        new("render.exportDialog", UiText.Get("渲染"), UiText.Get("导出对话框"), "PNG / EXR · OIDN",
+            [Param("format", "string", false, "png / exr"),
+             Param("oidn", "boolean", false, "Intel Open Image Denoise"),
+             Param("pathTracing", "boolean", false, UiText.Get("启用路径追踪")),
+             Param("denoise", "boolean", false, "PNG · GPU"),
+             Param("samples", "integer", false, "16–16384 spp"),
+             Param("width", "integer", false, "16–8192 px"),
+             Param("height", "integer", false, "16–8192 px"),
+             Param("visible", "boolean", false, UiText.Get("是否显示")),
+             Param("submit", "boolean", false, UiText.Get("导出"))]),
         new("render.settings.get", UiText.Get("渲染"), UiText.Get("读取渲染设置"), UiText.Get("读取当前场景的渲染设置"), []),
         new("render.settings.set", UiText.Get("渲染"), UiText.Get("写入渲染设置"), UiText.Get("逐字段修改渲染设置，未给出的字段保持原值"),
             [Param("pathTracing", "boolean", false, UiText.Get("是否开启路径追踪")),
@@ -713,6 +723,7 @@ internal sealed partial class ImGuiEditorWindow
             "model.materials.get" => GetModelMaterials(payload),
             "model.materials.bind" => BindModelMaterial(payload),
             "environment.preset" => ManageEnvironmentPreset(payload),
+            "render.exportDialog" => ControlImageExportDialog(payload),
             "render.settings.get" => DescribeRenderSettings(),
             "render.effectiveSettings" => DescribeEffectiveRenderSettings(),
             "render.settings.set" => ApplyRenderSettings(payload),
@@ -1912,6 +1923,72 @@ internal sealed partial class ImGuiEditorWindow
             if (property.Name != "commandId" && !allowed.Contains(property.Name, StringComparer.Ordinal))
                 throw new ArgumentException(UiText.Format($"不支持参数：{property.Name}，材质参数请用 material.set 修改"));
     }
+
+    private object ControlImageExportDialog(JsonElement args) => RunOnUi(() =>
+    {
+        RequireProject();
+        RequireScene();
+        RequireAutomationArguments(args, "render.exportDialog", "commandId", "format", "oidn", "pathTracing",
+            "denoise", "samples", "width", "height", "visible", "submit");
+        var settings = _projectSettings ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
+        var render = settings.ExportRenderSettings;
+
+        bool? Flag(string name) => !args.TryGetProperty(name, out _) ? null :
+            ReadBoolean(args, name) ?? throw new ArgumentException($"{name}: boolean");
+        int? Number(string name, int max)
+        {
+            if (!args.TryGetProperty(name, out var value)) return null;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var n) || n < 16 || n > max)
+                throw new ArgumentException($"{name}: 16–{max}");
+            return n;
+        }
+
+        var format = ReadString(args, "format");
+        var submit = Flag("submit") ?? false;
+        if ((args.TryGetProperty("format", out _) && format is not ("png" or "exr")) ||
+            (submit && (format ?? settings.ExportDialogFormat) is not ("png" or "exr")))
+            throw new ArgumentException("format: png / exr");
+        var width = Number("width", 8192);
+        var height = Number("height", 8192);
+        if (width.HasValue != height.HasValue) throw new ArgumentException("width + height");
+        var samples = Number("samples", 16384);
+        var visible = Flag("visible");
+        var oidn = Flag("oidn");
+        var pathTracing = Flag("pathTracing");
+        var denoise = Flag("denoise");
+
+        if (format is not null) settings.ExportDialogFormat = format;
+        if (width.HasValue && height.HasValue)
+        {
+            settings.ExportDialogCustomSize = true;
+            settings.ExportDialogWidth = width.Value;
+            settings.ExportDialogHeight = height.Value;
+        }
+        if (samples.HasValue) render.PathMaxAccumulatedSamples = samples.Value;
+        if (pathTracing.HasValue) render.PathTracingEnabled = pathTracing.Value;
+        if (denoise.HasValue) render.PathDenoising = denoise.Value;
+        if (oidn.HasValue) settings.ExportDialogOidn = oidn.Value;
+        if (visible.HasValue) _showExportDialog = visible.Value;
+        string? path = null;
+        if (submit)
+        {
+            int waiting = _exportQueue.Count;
+            SubmitDialogImage();
+            if (_exportQueue.Count <= waiting) throw new InvalidOperationException(_statusText);
+            path = _exportQueue.Last().Path;
+            _showExportDialog = false;
+        }
+        var (size, scale) = ResolveExportCanvas();
+        return new
+        {
+            format = settings.ExportDialogFormat, oidn = settings.ExportDialogOidn,
+            pathTracing = render.PathTracingEnabled, denoise = render.PathDenoising,
+            samples = render.PathMaxAccumulatedSamples, visible = _showExportDialog,
+            width = Math.Max(16, (int)(size.X * scale)), height = Math.Max(16, (int)(size.Y * scale)),
+            path, activePath = _activeExport?.Path, queued = _exportQueue.Count,
+            paused = _exportQueueStatus.Paused, status = _statusText
+        };
+    });
 
     private object DescribeRenderSettings() => DescribeRenderSettings(_renderSettings);
 

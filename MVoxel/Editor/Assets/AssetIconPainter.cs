@@ -85,6 +85,7 @@ internal static class AssetIconPainter
             case ProjectAssetKind.Script:
                 DrawDocument(draw, p, main, shade, outline, kind == ProjectAssetKind.Generator);
                 break;
+            case ProjectAssetKind.ExportExr:
             case ProjectAssetKind.Image:
                 DrawDocument(draw, p, Color.FromArgb(255, 220, 74, 74), shade, outline, false);
                 draw.AddCircleFilled(P(.38F,.43F), size*.07F, ToPackedColor(Color.White));
@@ -133,7 +134,7 @@ internal static class AssetIconPainter
         ProjectAssetKind.Generator => Color.FromArgb(255, 99, 215, 145),
         ProjectAssetKind.Script => Color.FromArgb(255, 132, 196, 246),
         ProjectAssetKind.Document => Color.FromArgb(255, 170, 183, 201),
-        ProjectAssetKind.Image => Color.FromArgb(255, 224, 86, 86),
+        ProjectAssetKind.Image or ProjectAssetKind.ExportExr => Color.FromArgb(255, 224, 86, 86),
         _ => selected ? EditorPalette.Icon : Color.FromArgb(255, 143, 157, 177),
     };
 

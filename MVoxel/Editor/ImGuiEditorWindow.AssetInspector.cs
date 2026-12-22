@@ -18,6 +18,73 @@ internal sealed partial class ImGuiEditorWindow
     private DateTime _assetInspectorWorldStamp;
     private VoxelWorld? _assetInspectorWorld;
 
+    private static readonly string[] ExrLayers = ["RGB", "Denoised", "Albedo", "Normal", "Z", "StdError"];
+    private string _exrLayer = "RGB";
+    private bool _exrHasDenoised;
+    private DateTime _exrStamp;
+    private Task<(int Width, int Height, bool HasDenoised, byte[] Pixels, int PreviewWidth, int PreviewHeight)>? _exrRead;
+
+    private bool DrawExportExrInspector(string path)
+    {
+        ImGui.TextUnformatted(UiText.Get("多通道 EXR"));
+        ImGui.Separator();
+        ImGui.TextWrapped(Path.GetFileName(path));
+        var stamp = File.GetLastWriteTimeUtc(path);
+        var reload = _assetPreviewPath != path || _exrStamp != stamp;
+        if (reload)
+        {
+            _exrLayer = "RGB";
+            _exrHasDenoised = false;
+        }
+        ImGui.TextUnformatted(UiText.Get("预览通道"));
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##ExrPreviewLayer", _exrLayer))
+        {
+            foreach (var layer in ExrLayers)
+            {
+                if (layer == "Denoised" && !_exrHasDenoised) continue;
+                if (!ImGui.Selectable(layer, layer == _exrLayer) || layer == _exrLayer) continue;
+                _exrLayer = layer;
+                reload = true;
+            }
+            ImGui.EndCombo();
+        }
+        if (reload)
+        {
+            if (_assetPreviewTextureId != 0) _imguiRenderer?.UnregisterTexture(_assetPreviewTextureId);
+            _assetPreviewTextureId = 0;
+            _assetPreviewPath = path;
+            _exrStamp = stamp;
+            var layer = _exrLayer;
+            _exrRead = Task.Run(() => Rendering.Vulkan.ExrEncoder.ReadPreview(path, layer));
+        }
+        if (_exrRead is { IsCompleted: true } read)
+        {
+            _exrRead = null;
+            try
+            {
+                var result = read.GetAwaiter().GetResult();
+                _exrHasDenoised = result.HasDenoised;
+                _assetPreviewWidth = result.Width;
+                _assetPreviewHeight = result.Height;
+                _assetPreviewTextureId = _imguiRenderer?.RegisterTexture(result.Pixels, result.PreviewWidth, result.PreviewHeight) ?? 0;
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                MVoxel.Core.MVoxelLog.Warn(e.Message);
+            }
+        }
+        if (_assetPreviewTextureId == 0)
+        {
+            ImGui.TextWrapped(_exrRead is null ? UiText.Get("仅支持预览 MVoxel 导出的多通道 EXR。") : UiText.Get("正在读取通道…"));
+            return true;
+        }
+        ImGui.TextDisabled(UiText.Format($"尺寸  {_assetPreviewWidth} × {_assetPreviewHeight}"));
+        var width = Math.Max(1, ImGui.GetContentRegionAvail().X);
+        ImGui.Image(_assetPreviewTextureId, new Vector2(width, width * _assetPreviewHeight / _assetPreviewWidth));
+        return true;
+    }
+
     private bool TryDrawSelectedAssetInspector()
     {
         if (_project is null || string.IsNullOrWhiteSpace(_assetBrowser.SelectedAssetPath)) return false;

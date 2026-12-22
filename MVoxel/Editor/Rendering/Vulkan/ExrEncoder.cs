@@ -79,6 +79,119 @@ internal static class ExrEncoder
         }
     }
 
+    /// <summary>仅预览本编码器的扫描线文件。只读取预览所用行，避免为每个通道展开全尺寸浮点图。</summary>
+    internal static (int Width, int Height, bool HasDenoised, byte[] Pixels, int PreviewWidth, int PreviewHeight)
+        ReadPreview(string path, string layer)
+    {
+        using var input = File.OpenRead(path);
+        try
+        {
+            // 先在有限前缀中定位尺寸，再逐字节核对标头、完整偏移表和文件长度。
+            Span<byte> prefix = stackalloc byte[(int)Math.Min(1024, input.Length)];
+            input.ReadExactly(prefix);
+            ReadOnlySpan<byte> marker = "dataWindow\0box2i\0"u8;
+            int window = prefix.IndexOf(marker);
+            if (window < 0 || window + marker.Length + 20 > prefix.Length)
+                throw new InvalidDataException("Not an MVoxel scanline EXR.");
+            var bounds = prefix[(window + marker.Length + 12)..];
+            int maxX = BinaryPrimitives.ReadInt32LittleEndian(bounds);
+            int maxY = BinaryPrimitives.ReadInt32LittleEndian(bounds[4..]);
+            if (maxX is < 0 or >= 8192 || maxY is < 0 or >= 8192)
+                throw new InvalidDataException("Unsupported EXR dimensions.");
+            int width = maxX + 1, height = maxY + 1;
+            bool hasDenoised = prefix[..window].IndexOf("Denoised.B\0"u8) >= 0;
+            var channels = hasDenoised ? Channels : Channels.Where(c => c.Source != Plane.Denoised).ToArray();
+            int stride = 8 + width * channels.Sum(c => c.IsFloat ? 4 : 2);
+            using var expected = new MemoryStream();
+            WriteHeader(expected, width, height, channels, stride);
+            var header = new byte[(int)expected.Length];
+            input.Position = 0;
+            input.ReadExactly(header);
+            if (input.Length != header.Length + (long)stride * height ||
+                !header.AsSpan().SequenceEqual(expected.GetBuffer().AsSpan(0, header.Length)))
+                throw new InvalidDataException("Unsupported MVoxel EXR header or offset table.");
+
+            var source = layer switch
+            {
+                "RGB" or "StdError" => Plane.Accumulation,
+                "Denoised" when hasDenoised => Plane.Denoised,
+                "Normal" => Plane.Normal,
+                "Albedo" => Plane.Albedo,
+                "Z" => Plane.Depth,
+                _ => throw new InvalidDataException($"Unknown or unavailable EXR layer: {layer}")
+            };
+            Span<int> offsets = stackalloc int[4];
+            int cursor = 8;
+            foreach (var channel in channels)
+            {
+                if (channel.Source == source) offsets[channel.Component] = cursor;
+                cursor += width * (channel.IsFloat ? 4 : 2);
+            }
+            double scale = Math.Min(1, 1280d / Math.Max(width, height));
+            int w = Math.Max(1, (int)Math.Round(width * scale));
+            int h = Math.Max(1, (int)Math.Round(height * scale));
+            var pixels = new byte[w * h * 4];
+            var row = new byte[stride];
+            float[]? depths = source == Plane.Depth ? new float[w * h] : null;
+            float near = float.MaxValue, far = 0;
+            for (int y = 0; y < h; y++)
+            {
+                int line = (2 * y + 1) * height / (2 * h);
+                input.Position = header.Length + (long)line * stride;
+                input.ReadExactly(row);
+                if (BinaryPrimitives.ReadInt32LittleEndian(row) != line ||
+                    BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(4)) != stride - 8)
+                    throw new InvalidDataException("Invalid EXR scanline.");
+                for (int x = 0; x < w; x++)
+                {
+                    int col = (2 * x + 1) * width / (2 * w);
+                    int index = y * w + x, dst = index * 4;
+                    pixels[dst + 3] = 255;
+                    if (depths != null)
+                    {
+                        float z = BinaryPrimitives.ReadSingleLittleEndian(row.AsSpan(offsets[3] + col * 4));
+                        if (!float.IsFinite(z) || z <= 0) continue;
+                        depths[index] = MathF.Log(1 + z);
+                        near = Math.Min(near, depths[index]);
+                        far = Math.Max(far, depths[index]);
+                        continue;
+                    }
+                    if (layer == "StdError")
+                    {
+                        float error = (float)BinaryPrimitives.ReadHalfLittleEndian(row.AsSpan(offsets[3] + col * 2));
+                        pixels[dst] = pixels[dst + 1] = pixels[dst + 2] = Tone(error * 10);
+                        continue;
+                    }
+                    for (int c = 0; c < 3; c++)
+                    {
+                        float value = source == Plane.Denoised
+                            ? BinaryPrimitives.ReadSingleLittleEndian(row.AsSpan(offsets[c] + col * 4))
+                            : (float)BinaryPrimitives.ReadHalfLittleEndian(row.AsSpan(offsets[c] + col * 2));
+                        pixels[dst + c] = source switch
+                        {
+                            Plane.Normal => Linear(value * .5F + .5F),
+                            Plane.Albedo => Linear(MathF.Pow(Math.Max(0, value), 1F / 2.2F)),
+                            _ => Tone(value)
+                        };
+                    }
+                }
+            }
+            // 深度按可见距离的对数范围归一化，近白远暗；黑色留给未命中像素。
+            if (depths != null)
+                for (int i = 0; i < depths.Length; i++)
+                {
+                    if (depths[i] <= 0) continue;
+                    float t = far > near ? (depths[i] - near) / (far - near) : 0;
+                    pixels[4 * i] = pixels[4 * i + 1] = pixels[4 * i + 2] = Linear(1 - .9F * t);
+                }
+            return (width, height, hasDenoised, pixels, w, h);
+        }
+        catch (EndOfStreamException ex) { throw new InvalidDataException("Truncated EXR.", ex); }
+
+        static byte Linear(float v) => float.IsFinite(v) ? (byte)(Math.Clamp(v, 0F, 1F) * 255 + .5F) : (byte)0;
+        static byte Tone(float v) => v > 0 ? Linear(MathF.Pow(v / (1 + v), 1F / 2.2F)) : (byte)0;
+    }
+
     private static void WriteHeader(Stream output, int width, int height, Channel[] channels, int blockSize)
     {
         using var header = new MemoryStream();

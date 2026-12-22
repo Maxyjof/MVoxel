@@ -27,6 +27,18 @@
 - `material.presets` 列出可用预设。`material.createPreset {"preset":"frosted-glass","path":"Materials/Frost.material"}` 新建磨砂玻璃，路径相对 Assets。
 - 在「探针 GI 中庭」使用 `probe.fit {"padding":3}` 预览覆盖范围和射线数，附加 `"commit":true` 应用。多个探针时指定 id 或 name。
 
+## 编辑器静帧导出
+
+在已打开的项目中用 `editor.exec` 配置当前相机的导出对话框。下面的请求会显示窗口，便于确认出图设置。
+
+```json
+{"commandId":"render.exportDialog","arguments":{"format":"exr","oidn":true,"samples":32,"width":1280,"height":720,"visible":true}}
+```
+
+再次调用同一命令，传入 `{"submit":true}` 即可按当前设置排队。返回的 `path` 是项目 `Assets/Exports` 下的预定路径。用空参数 `{}` 查看当前设置、等待数量 `queued`、正在导出的 `activePath`、暂停标志 `paused` 和状态栏 `status`。提交成功仅表示进入队列，交付前请确认已生成文件。
+
+格式可选 `png` 或 `exr`，采样上限为 16–16384。自定义尺寸需同时提供宽和高，各为 16–8192 像素。其余参数按需修改。要导出未降噪的光追 PNG 作为对照，可传入 `{"format":"png","pathTracing":true,"denoise":false,"oidn":false,"submit":true}`。
+
 ## 多工程无窗口渲染
 
 需要按优先级执行多个清单、重启后继续或保持后台等待时，参阅[持久渲染队列](任务队列.md)。
