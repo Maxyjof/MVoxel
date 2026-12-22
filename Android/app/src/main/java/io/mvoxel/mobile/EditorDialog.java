@@ -20,6 +20,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
+import java.util.Locale;
 
 /** Floating editor panel. Keep the platform dialog's Back, focus and input-method handling. */
 final class EditorDialog extends Dialog {
@@ -70,7 +71,7 @@ final class EditorDialog extends Dialog {
         host = b.owner.getWindow().getDecorView();
         setOwnerActivity(b.owner);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        setTitle(b.title);
+        setTitle(L.t(b.title));
         setCanceledOnTouchOutside(true);
         Window window = getWindow();
         window.setBackgroundDrawable(box(theme.panel, 0, 8));
@@ -105,7 +106,7 @@ final class EditorDialog extends Dialog {
         panel.setClipToOutline(true);
         LinearLayout header = new LinearLayout(getContext());
         header.setBackgroundColor(theme.header);
-        TextView caption = label(b.title);
+        TextView caption = label(L.t(b.title));
         String icon = switch (b.title) {
             case "MVoxel 文件" -> "MVoxel";
             case "出图比例" -> "画幅";
@@ -114,8 +115,8 @@ final class EditorDialog extends Dialog {
         caption.setCompoundDrawables(EditorIcons.icon(getContext(), icon, 18, theme.icon), null, null, null);
         header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton close = new ImageButton(getContext());
-        close.setContentDescription("关闭");
-        close.setTooltipText("关闭");
+        close.setContentDescription(L.t("关闭"));
+        close.setTooltipText(L.t("关闭"));
         close.setImageDrawable(EditorIcons.icon(getContext(), "关闭", 18, theme.text));
         close.setBackground(control(theme.header, 0));
         close.setOnClickListener(v -> cancel());
@@ -132,7 +133,8 @@ final class EditorDialog extends Dialog {
             body = supplied;
         } else {
             ScrollView scroll = new ScrollView(getContext());
-            scroll.addView(b.items != null ? menu(b) : b.view != null ? b.view : label(b.message));
+            scroll.addView(b.items != null ? menu(b) : b.view != null ? b.view :
+                    label(b.message == null ? "" : L.t(b.message)));
             body = scroll;
         }
         int inset = dp(b.items == null ? 9 : 4);
@@ -179,6 +181,8 @@ final class EditorDialog extends Dialog {
         LinearLayout list = new LinearLayout(getContext());
         list.setOrientation(LinearLayout.VERTICAL);
         boolean files = "MVoxel 文件".equals(b.title);
+        // Object names and project filenames belong to the user, even if they match a menu label.
+        boolean userNames = "选择部件".equals(b.title) || "本机工程".equals(b.title);
         for (int i = 0; i < b.items.length; i++) {
             int index = i;
             String name = b.items[i];
@@ -195,7 +199,7 @@ final class EditorDialog extends Dialog {
                 if (i == 2 || i == 6 || i == 9) divider(list);
             }
             boolean selected = i == b.selection;
-            TextView row = label(name);
+            TextView row = label(userNames ? name : L.t(name));
             row.setSelected(selected);
             row.setTextColor(selected ? theme.accent : theme.text);
             row.setCompoundDrawables(EditorIcons.icon(getContext(), icon, 18, selected ? theme.accent : theme.icon),
@@ -211,7 +215,7 @@ final class EditorDialog extends Dialog {
     }
 
     private void action(LinearLayout footer, String title, int which, OnClickListener click) {
-        TextView button = label(title);
+        TextView button = label(L.t(title));
         boolean primary = which == BUTTON_POSITIVE;
         button.setGravity(Gravity.CENTER);
         button.setBackground(control(primary ? theme.selected : theme.header, primary ? theme.accent : theme.border));
@@ -232,9 +236,9 @@ final class EditorDialog extends Dialog {
                     try {
                         int n = Integer.parseInt(text);
                         if (n < -ModelIO.MAX_COORD || n > ModelIO.MAX_COORD)
-                            error = "枢轴坐标须在 ±" + ModelIO.MAX_COORD + " 格以内";
-                    } catch (NumberFormatException bad) { error = "请输入整数坐标"; }
-                } else if (text.isEmpty()) error = "请输入名称";
+                            error = String.format(Locale.ROOT, L.t("枢轴坐标须在 ±%d 格以内"), ModelIO.MAX_COORD);
+                    } catch (NumberFormatException bad) { error = L.t("请输入整数坐标"); }
+                } else if (text.isEmpty()) error = L.t("请输入名称");
                 if (error != null) {
                     input.requestFocus();
                     input.setError(error);

@@ -44,7 +44,7 @@ final class ModelIO {
 
     static List<Cell> read(InputStream in) throws IOException {
         Document doc = readDocument(in);
-        if (!doc.metadata.isEmpty()) throw new IOException("模型含材质定义，请使用保留材质的导入方式");
+        if (!doc.metadata.isEmpty()) throw new IOException(L.t("模型含材质定义，请使用保留材质的导入方式"));
         return doc.cells;
     }
 
@@ -52,11 +52,11 @@ final class ModelIO {
         try {
             return decode(new DataInputStream(new BufferedInputStream(in)));
         } catch (EOFException e) {
-            throw new IOException("模型文件不完整", e);
+            throw new IOException(L.t("模型文件不完整"), e);
         } catch (ArithmeticException e) {
-            throw new IOException("模型坐标超出可表示范围", e);
+            throw new IOException(L.t("模型坐标超出可表示范围"), e);
         } catch (JSONException | IllegalStateException | NumberFormatException e) {
-            throw new IOException("模型材质元数据损坏", e);
+            throw new IOException(L.t("模型材质元数据损坏"), e);
         }
     }
 
@@ -194,7 +194,7 @@ final class ModelIO {
     }
 
     private static void require(boolean condition, String message) throws IOException {
-        if (!condition) throw new IOException(message);
+        if (!condition) throw new IOException(L.t(message));
     }
 
     static void write(OutputStream out, List<Cell> cells) throws IOException {
@@ -242,7 +242,7 @@ final class ModelIO {
             data = encode(meta).getBytes(StandardCharsets.UTF_8);
             require(data.length <= MAX_METADATA, "移动端支持最多 8 MiB 材质元数据");
         } catch (JSONException | IllegalStateException | NumberFormatException e) {
-            throw new IOException("模型材质元数据损坏", e);
+            throw new IOException(L.t("模型材质元数据损坏"), e);
         }
         long base = HEADER + (long) INDEX * index.size();
         DataOutputStream out = new DataOutputStream(new BufferedOutputStream(stream));
@@ -320,7 +320,7 @@ final class ModelIO {
                     meta.remove(key);
                 }
                 case "bakedLod" -> meta.remove(key); // 几何可能已改变，旧烘焙缓存不能复用。
-                default -> throw new IOException("暂不支持此模型元数据字段：" + key);
+                default -> throw new IOException(L.t("暂不支持此模型元数据字段：") + key);
             }
         }
         JSONObject bindings = meta.optJSONObject("bindings");

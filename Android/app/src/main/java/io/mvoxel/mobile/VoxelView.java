@@ -61,8 +61,13 @@ final class VoxelView extends View {
         updateMetrics();
         setClickable(true);
         setFocusable(true);
-        setContentDescription("三维体素视口，单指操作，双指平移和缩放");
         fit();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        // Rebuilding the editor after a language change keeps this viewport instance.
+        setContentDescription(L.t("三维体素视口，单指操作，双指平移和缩放"));
     }
 
     private void updateMetrics() {
@@ -191,7 +196,7 @@ final class VoxelView extends View {
 
     /** Clean off-screen rendering at the requested aspect ratio, independent of display density. */
     Bitmap render(int width, int height) {
-        if (width <= 0 || height <= 0) throw new IllegalArgumentException("无效的输出尺寸");
+        if (width <= 0 || height <= 0) throw new IllegalArgumentException(L.t("无效的输出尺寸"));
         updateMesh();
         Projection p = projection(width,height);
         int[] data = new int[width*height];

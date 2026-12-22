@@ -30,11 +30,11 @@ final class AnimationExporter {
     static void write(File cache, JSONObject session, int width, int height, OutputStream out)
             throws IOException, JSONException {
         if (width < 2 || height < 2 || ((width | height) & 1) != 0 || (long)width * height > 4_194_304)
-            throw new IOException("视频需要偶数宽高，且不超过 4194304 像素");
+            throw new IOException(L.t("视频需要偶数宽高，且不超过 4194304 像素"));
         Studio scene = new Studio();
         scene.restore(session.getJSONObject("studio"));
         JSONArray camera = session.getJSONArray("camera");
-        if (camera.length() != 15) throw new IOException("相机数据无效");
+        if (camera.length() != 15) throw new IOException(L.t("相机数据无效"));
         double scale = .92 * Math.min(width / camera.getDouble(5), height / camera.getDouble(6))
                 * camera.getDouble(2);
         VoxelSurface.Projection projection = new VoxelSurface.Projection(width, height,
@@ -50,7 +50,7 @@ final class AnimationExporter {
             encode(file, scene, projection);
             Files.copy(file.toPath(), out);
         } finally {
-            if (!file.delete()) android.util.Log.w("MVoxel", "无法删除临时视频 " + file.getName());
+            if (!file.delete()) android.util.Log.w("MVoxel", L.t("无法删除临时视频") + " " + file.getName());
         }
     }
 
@@ -63,7 +63,7 @@ final class AnimationExporter {
         format.setInteger(MediaFormat.KEY_BIT_RATE, Math.max(1_000_000, p.w * p.h * 5));
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         String name = new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format);
-        if (name == null) throw new IOException("设备不支持当前尺寸的 H.264 编码，请换一个画幅");
+        if (name == null) throw new IOException(L.t("设备不支持当前尺寸的 H.264 编码，请换一个画幅"));
         MediaCodec codec = MediaCodec.createByCodecName(name);
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
@@ -90,8 +90,8 @@ final class AnimationExporter {
         // Alternate feeding and draining. Blocking on a full input queue can deadlock
         // when the codec needs us to return an output buffer before continuing.
         while (true) {
-            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("已取消导出");
-            if (SystemClock.elapsedRealtime() - progress > 30000) throw new IOException("视频编码器响应超时");
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException(L.t("已取消导出"));
+            if (SystemClock.elapsedRealtime() - progress > 30000) throw new IOException(L.t("视频编码器响应超时"));
             int slot = input <= FRAMES ? codec.dequeueInputBuffer(5000) : -1;
             if (slot >= 0) {
                 long pts = input * 1_000_000L / FPS;
@@ -105,7 +105,7 @@ final class AnimationExporter {
                     // The encoder owns the image until queueInputBuffer. Respect the
                     // plane layout it supplies, including interleaved U/V and row padding.
                     Image image = codec.getInputImage(slot);
-                    if (image == null) throw new IOException("编码器没有提供可写入的视频帧");
+                    if (image == null) throw new IOException(L.t("编码器没有提供可写入的视频帧"));
                     fillImage(image, pixels, p.w, p.h, luma);
                     codec.queueInputBuffer(slot, 0, pixels.length * 3 / 2, pts, 0);
                 }
@@ -114,14 +114,14 @@ final class AnimationExporter {
             }
             int index = codec.dequeueOutputBuffer(info, slot < 0 ? 10000 : 0);
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                if (track >= 0) throw new IOException("编码过程中视频格式发生了变化");
+                if (track >= 0) throw new IOException(L.t("编码过程中视频格式发生了变化"));
                 track = muxer.addTrack(codec.getOutputFormat());
                 muxer.start();
             } else if (index >= 0) {
                 try {
                     if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                         ByteBuffer bytes = codec.getOutputBuffer(index);
-                        if (track < 0 || bytes == null) throw new IOException("视频编码器输出无效");
+                        if (track < 0 || bytes == null) throw new IOException(L.t("视频编码器输出无效"));
                         muxer.writeSampleData(track, bytes, info);
                         written++;
                     }
@@ -129,7 +129,7 @@ final class AnimationExporter {
                     codec.releaseOutputBuffer(index, false);
                 }
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                    if (written != FRAMES) throw new IOException("视频帧数不完整");
+                    if (written != FRAMES) throw new IOException(L.t("视频帧数不完整"));
                     return;
                 }
                 progress = SystemClock.elapsedRealtime();
@@ -143,7 +143,7 @@ final class AnimationExporter {
             throws IOException {
         Image.Plane[] planes = image.getPlanes();
         if (planes.length != 3 || planes[0].getPixelStride() != 1)
-            throw new IOException("编码器不支持 YUV 4:2:0 输入");
+            throw new IOException(L.t("编码器不支持 YUV 4:2:0 输入"));
         ByteBuffer y = planes[0].getBuffer().slice();
         ByteBuffer u = planes[1].getBuffer().slice();
         ByteBuffer v = planes[2].getBuffer().slice();

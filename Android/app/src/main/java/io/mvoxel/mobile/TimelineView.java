@@ -17,7 +17,7 @@ import android.widget.SeekBar;
 
 import java.util.function.IntConsumer;
 
-/** Touch ruler and real part tracks, using the editor's 柔和浅色 palette. */
+/** Touch ruler and part tracks, styled with the active editor palette. */
 final class TimelineView extends View {
     private static final int LAST = 60;
     private final int HEADER, BORDER, ACCENT, TEXT, MUTED, SELECT, INPUT, CURSOR, ROW;
@@ -49,7 +49,7 @@ final class TimelineView extends View {
         this.selectPart = selectPart;
         setClickable(true);
         setFocusable(true);
-        setContentDescription("动画时间轴，拖动定位帧，点轨道名称切换部件");
+        setContentDescription(L.t("动画时间轴，拖动定位帧，点轨道名称切换部件"));
     }
 
     private void layoutTracks(String[] names) {
@@ -103,11 +103,18 @@ final class TimelineView extends View {
         c.drawColor(INPUT);
         box(c,0,0,w,ruler,HEADER);
         paint.setTextSize(font*.92f);
-        if (labelWidth > 38*d) {
-            text(c,"轨道",8*d,ruler*.48f,TEXT,Paint.Align.LEFT);
-            if (labelWidth > 104*d) text(c,"30 FPS",labelWidth-9*d,ruler*.48f,MUTED,Paint.Align.RIGHT);
+        String heading = L.t("轨道");
+        float headingWidth = paint.measureText(heading);
+        if (labelWidth >= headingWidth + 16*d) {
+            text(c,heading,8*d,ruler*.48f,TEXT,Paint.Align.LEFT);
+            if (labelWidth >= headingWidth + paint.measureText("30 FPS") + 30*d)
+                text(c,"30 FPS",labelWidth-9*d,ruler*.48f,MUTED,Paint.Align.RIGHT);
         }
 
+        String prefix = L.t("旋转") + " · ";
+        float available = Math.max(0,labelWidth-18*d);
+        paint.setTextSize(font);
+        float prefixWidth = paint.measureText(prefix);
         for (int i = 0; i < rows; i++) {
             int part = tracks[offset+i];
             float y = ruler + i*rowHeight;
@@ -116,13 +123,17 @@ final class TimelineView extends View {
                 box(c,labelWidth,y,w,y+rowHeight,ROW);
             }
             box(c,2*d,y+3*d,5*d,y+rowHeight-3*d,COLORS[part%COLORS.length]);
-            paint.setTextSize(font);
-            String name = labelWidth > 138*d ? "旋转 · " + names[part] : names[part];
-            name = TextUtils.ellipsize(name,paint,Math.max(0,labelWidth-18*d),TextUtils.TruncateAt.END).toString();
+            // Prefer the full part name to a repeated channel prefix in narrow layouts.
+            String name = names[part];
+            if (labelWidth > 138*d && prefixWidth + paint.measureText(name) <= available)
+                name = prefix + name;
+            else
+                name = TextUtils.ellipsize(name,paint,available,TextUtils.TruncateAt.END).toString();
             text(c,name,10*d,y+rowHeight/2,TEXT,Paint.Align.LEFT);
             box(c,0,y+rowHeight-line,w,y+rowHeight,HEADER);
         }
-        if (rows == 0) text(c,"未选择",8*d,(ruler+h)/2,MUTED,Paint.Align.LEFT);
+        if (rows == 0) text(c,TextUtils.ellipsize(L.t("未选择"),paint,available,
+            TextUtils.TruncateAt.END).toString(),8*d,(ruler+h)/2,MUTED,Paint.Align.LEFT);
         box(c,0,ruler-line,w,ruler,BORDER);
         box(c,labelWidth-line,0,labelWidth,h,BORDER);
         if (rows < count && rows > 1) {

@@ -6,7 +6,7 @@
 
 MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯色体素和材质属性构建场景，并提供场景编辑、实时渲染、项目模板、插件和命令行工具。
 
-**[Android 手机与平板 0.18.0](Android/README.md)**　同一应用支持触屏建模、分件动画、移动工程、PNG 出图和 MP4 导出。用原生 .mvmodel 文件与桌面交换单个模型。
+**[Android 手机与平板 0.19.0](Android/README.md)**　[English guide](Android/README.en.md) · 支持中英文切换、触屏建模、分件动画、移动工程、PNG 出图和 MP4 导出。用原生 .mvmodel 文件与桌面交换单个模型。
 
 Windows 绿色包请完整解压到可写目录。个人数据位于程序旁的 `MVoxelData`，新工程默认在 `Projects`。升级前请备份这两个目录及另存的项目。
 

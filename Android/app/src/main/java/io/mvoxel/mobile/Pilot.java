@@ -19,7 +19,7 @@ final class Pilot {
     }
 
     private int part(String name, int parent, int x, int y, int z) {
-        return current = studio.addPart(name, parent, x, y, z);
+        return current = studio.addTemplatePart(name, parent, x, y, z);
     }
 
     private void box(int x1, int y1, int z1, int x2, int y2, int z2, int rgb) {

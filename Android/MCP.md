@@ -10,6 +10,8 @@
 adb shell am broadcast -p io.mvoxel.mobile -a io.mvoxel.mobile.MCP --es command status
 ```
 
+控件定位使用当前语言的名称。可用 status 获取 controls 列表。英文界面示例为 `click --es text Animate` 和 `input --es text Frame --es value 15`。简体中文界面示例如下。
+
 保留上面的命令前缀，用下表内容替换最后一个 status。坐标在 0 到 1 之间，原点位于视口左上，横向向右、纵向向下。添加 `--ez window true` 可让 tap 或 swipe 相对整个应用窗口定位。
 
 | 操作 | 命令尾部 |

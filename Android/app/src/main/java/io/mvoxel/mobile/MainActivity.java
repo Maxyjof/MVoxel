@@ -58,6 +58,7 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+        applyLanguage();
         useTheme(EditorTheme.find(getSharedPreferences("editor",MODE_PRIVATE).getString("theme","")));
         root=line(false,BG);
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -95,8 +96,23 @@ public final class MainActivity extends Activity {
         getSharedPreferences("editor",MODE_PRIVATE).edit().putString("theme",next.title).apply();
         useTheme(next);themeOpen=false;rebuild();
     }
+    private void applyLanguage(){
+        String choice=getSharedPreferences("editor",MODE_PRIVATE).getString("language","system");
+        L.english="en".equals(choice)||("system".equals(choice)&&
+                !"zh".equals(getResources().getConfiguration().getLocales().get(0).getLanguage()));
+    }
+    private void languages(){
+        String[] tags={"system","zh","en"};
+        String chosen=getSharedPreferences("editor",MODE_PRIVATE).getString("language","system");
+        dialog().setTitle("语言").setSelection(java.util.Arrays.asList(tags).indexOf(chosen))
+            .setItems(new String[]{"跟随系统","简体中文","English"},(d,i)->{
+                getSharedPreferences("editor",MODE_PRIVATE).edit().putString("language",tags[i]).apply();
+                applyLanguage();themeOpen=false;rebuild();
+            }).show();
+    }
     private void themes(){
         LinearLayout options=line(true,BAR);
+        options.addView(button("语言",false,this::languages));
         for(EditorTheme item:EditorTheme.values()){
             TextView b=button(item.title,item==theme,()->chooseTheme(item));
             b.setTextSize(width<490?13:14);
@@ -131,7 +147,7 @@ public final class MainActivity extends Activity {
         rebuild();
     }
     @Override public void onConfigurationChanged(Configuration c){
-        super.onConfigurationChanged(c); width=0;root.post(this::resize);
+        super.onConfigurationChanged(c); applyLanguage();width=0;root.post(this::resize);
     }
     private LinearLayout line(boolean horizontal,int color){
         LinearLayout l=new LinearLayout(this);
@@ -144,7 +160,7 @@ public final class MainActivity extends Activity {
         l.addView(v,new LinearLayout.LayoutParams(h?0:-1,h?-1:0,1));
     }
     private TextView label(String str,int sp,int color){
-        TextView t=new TextView(this); t.setText(str);t.setTextSize(sp);t.setTextColor(color);
+        TextView t=new TextView(this); t.setText(L.t(str));t.setTextSize(sp);t.setTextColor(color);
         t.setGravity(Gravity.CENTER);t.setPadding(dp(7),0,dp(7),0);t.setMinHeight(dp(40));return t;
     }
     private GradientDrawable tile(int color){
@@ -170,10 +186,10 @@ public final class MainActivity extends Activity {
     }
     private TextView symbol(String name,boolean active,Runnable action){
         TextView b=button("",active,action);
-        b.setContentDescription(name);b.setTooltipText(name);
+        b.setContentDescription(L.t(name));b.setTooltipText(L.t(name));
         b.setPadding(0,0,0,0);
         android.graphics.drawable.Drawable glyph=EditorIcons.icon(this,name,22,active?BLUE:TEXT);
-        if(glyph==null){b.setText(name);return b;}
+        if(glyph==null){b.setText(L.t(name));return b;}
         // Center a single glyph independently of text layout and display density.
         android.graphics.drawable.LayerDrawable stack=new android.graphics.drawable.LayerDrawable(
             new android.graphics.drawable.Drawable[]{b.getBackground(),glyph});
@@ -182,8 +198,8 @@ public final class MainActivity extends Activity {
     }
     private TextView tab(String title,boolean selected,Runnable action){
         TextView b=button(title,selected,action);
-        b.setTextSize(wide?14:12);
-        icon(b,title,topTabs?18:20,selected?BLUE:MUTED,!topTabs);
+        b.setTextSize(L.english&&topTabs&&width<880?12:wide?14:12);
+        if(!L.english||!topTabs||width>=880)icon(b,title,topTabs?18:20,selected?BLUE:MUTED,!topTabs);
         b.setPadding(dp(4),dp(4),dp(4),dp(4));
         if(selected){
             b.setTypeface(Typeface.DEFAULT_BOLD);
@@ -215,8 +231,8 @@ public final class MainActivity extends Activity {
             if(topTabs)row.addView(b,dp(width>=880?92:72),-1);else grow(row,b);
         }
         TextView b=button("属性",false,()->{panel=!panel;rebuild();});
-        b.setTextSize(wide?14:12);b.setTextColor(panel?BLUE:TEXT);
-        b.setPadding(dp(4),dp(4),dp(4),dp(4));icon(b,"属性",topTabs?18:20,panel?BLUE:MUTED,!topTabs);
+        b.setTextSize(L.english&&topTabs&&width<880?12:wide?14:12);b.setTextColor(panel?BLUE:TEXT);
+        b.setPadding(dp(4),dp(4),dp(4),dp(4));if(!L.english||!topTabs||width>=880)icon(b,"属性",topTabs?18:20,panel?BLUE:MUTED,!topTabs);
         if(topTabs)row.addView(b,dp(width>=880?90:72),-1);else grow(row,b);
     }
     private void rebuild(){
@@ -228,8 +244,8 @@ public final class MainActivity extends Activity {
         LinearLayout top=line(true,HEADER);
         TextView brand=button("MVoxel",false,this::files);
         brand.setTypeface(Typeface.DEFAULT_BOLD);brand.setTextColor(BLUE);brand.setTextSize(16);
-        icon(brand,"MVoxel",24,BLUE,false);brand.setContentDescription("MVoxel 文件");top.addView(brand);
-        if(width>=360)top.addView(button("文件",false,this::files));
+        icon(brand,"MVoxel",24,BLUE,false);brand.setContentDescription(L.t("MVoxel 文件"));top.addView(brand);
+        if(width>=(L.english?375:360))top.addView(button("文件",false,this::files));
         if(width<310)brand.setText("");
         if(topTabs)addTabs(top);
         grow(top,new View(this));
@@ -237,7 +253,7 @@ public final class MainActivity extends Activity {
         redo=symbol("重做",false,()->{stop();s.redo();edited();});
         top.addView(undo);top.addView(redo);
         TextView settings=symbol("设置",themeOpen,()->{themeOpen=!themeOpen;rebuild();});
-        settings.setContentDescription("主题");settings.setTooltipText("主题");top.addView(settings);
+        settings.setContentDescription(L.t("主题"));settings.setTooltipText(L.t("主题"));top.addView(settings);
         top.addView(symbol("保存",false,()->{stop();create(PROJECT);}));
         root.addView(top,-1,dp(48));separator(root,false);
         if(themeOpen)themes();
@@ -252,7 +268,7 @@ public final class MainActivity extends Activity {
             TextView treeTitle=heading("层级");icon(treeTitle,"层级",17,BLUE,false);grow(title,treeTitle);
             title.addView(symbol("添加子件",false,this::addPart));
             dock.addView(title,-1,dp(48));separator(dock,false);
-            filter=input();filter.setHint("搜索对象");
+            filter=input();filter.setHint(L.t("搜索对象"));
             filter.setMinHeight(dp(36));
             filter.setPadding(dp(9),0,dp(6),0);
             icon(filter,"搜索",16,MUTED,false);
@@ -289,7 +305,7 @@ public final class MainActivity extends Activity {
             String[] names={"选择","添加","擦除","上色","取色","环绕"};
             for(int i=1;i<names.length;i++)tool(tools,names[i],i);
             swatch=button("●",false,this::palette);swatch.setTextSize(26);swatch.setTextColor(s.color);
-            swatch.setContentDescription("画笔颜色");tools.addView(swatch);
+            swatch.setContentDescription(L.t("画笔颜色"));tools.addView(swatch);
         }else if(mode==2){
             tool(tools,"摆姿",0);tool(tools,"环绕",5);
             quick(tools,"部件",this::parts);
@@ -332,7 +348,7 @@ public final class MainActivity extends Activity {
                 play=button("播放",false,this::toggle);time.addView(play);
                 time.addView(symbol("打键",false,this::insertKey));
                 time.addView(symbol("删键",false,this::deleteKey));
-                grow(time,label(width>=360&&!wide?"30 FPS":"",12,MUTED));frame=label("",13,BLUE);frame.setSingleLine();time.addView(frame);
+                grow(time,label(width>=(L.english?430:360)&&!wide?"30 FPS":"",12,MUTED));frame=label("",13,BLUE);frame.setSingleLine();time.addView(frame);
                 root.addView(time,-1,dp(48));
             }else{
                 play=button("播放",false,this::toggle);time.addView(play);
@@ -365,9 +381,9 @@ public final class MainActivity extends Activity {
         String query=filter==null?"":filter.getText().toString().trim();
         String[] parts=s.parts();
         for(int i=0;i<parts.length;i++){
-            if(!query.isEmpty()&&!parts[i].contains(query))continue;
+            if(!query.isEmpty()&&!parts[i].toLowerCase(java.util.Locale.ROOT).contains(query.toLowerCase(java.util.Locale.ROOT)))continue;
             int p=i;
-            TextView b=button(parts[i],s.selected==i,()->{stop();s.select(p);edited();});
+            TextView b=button("",s.selected==i,()->{stop();s.select(p);edited();});b.setText(parts[i]);
             b.setMinHeight(dp(42));b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
             int depth=0;for(int j=s.parent(i);j>=0&&depth<5;j=s.parent(j))depth++;
             icon(b,"部件",16,BLUE,false);
@@ -377,7 +393,7 @@ public final class MainActivity extends Activity {
     }
     private void properties(InspectorControls fields){
         partLabel=button("选择部件",false,this::parts);
-        partLabel.setContentDescription("选择部件");
+        partLabel.setContentDescription(L.t("选择部件"));
         fields.combo("部件",partLabel,true);
         if(mode==1){
             fields.section("体素笔刷");
@@ -429,8 +445,8 @@ public final class MainActivity extends Activity {
         view.invalidate();
         if(info==null)return;
         if(swatch!=null)swatch.setTextColor(s.color);
-        String selection=s.selected<0?"未选择":s.parts()[s.selected];
-        info.setText(selection+"   ·   "+s.cells().size()+" 格");
+        String selection=s.selected<0?L.t("未选择"):s.parts()[s.selected];
+        info.setText(selection+"   ·   "+s.cells().size()+L.t(" 格"));
         if(shownPart!=s.selected){
             shownPart=s.selected;
             refreshTree();
@@ -447,8 +463,8 @@ public final class MainActivity extends Activity {
             if(frame!=null)frame.setText(s.frame+" / 60");
             timeline.invalidate();
             String title=playing?"暂停":"播放";
-            if(!title.contentEquals(play.getText())||play.getCompoundDrawables()[0]==null){
-                play.setText(title);icon(play,title,18,BLUE,false);
+            if(!L.t(title).contentEquals(play.getText())||play.getCompoundDrawables()[0]==null){
+                play.setText(L.t(title));icon(play,title,18,BLUE,false);
             }
         }
         undo.setEnabled(s.canUndo());redo.setEnabled(s.canRedo());
@@ -485,7 +501,7 @@ public final class MainActivity extends Activity {
     }
     private void addPart(){
         if(s.selected<0){toast("请先选择父部件");return;}
-        EditText name=input();name.setContentDescription("部件名称");name.setHint("例如 · 头盔");name.setSingleLine();
+        EditText name=input();name.setContentDescription(L.t("部件名称"));name.setHint(L.t("例如 · 头盔"));name.setSingleLine();
         dialog().setTitle("添加子部件").setView(name)
             .setNegativeButton("取消",null).setPositiveButton("添加",(d,k)->{
                 String n=name.getText().toString().trim();
@@ -528,8 +544,8 @@ public final class MainActivity extends Activity {
                 }).show()).show();
     }
     private void copyLocal(){
-        EditText name=input();name.setContentDescription("工程名称");name.setSingleLine();
-        name.setText("作品 "+new java.text.SimpleDateFormat("MMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date()));
+        EditText name=input();name.setContentDescription(L.t("工程名称"));name.setSingleLine();
+        name.setText(L.t("作品 ")+new java.text.SimpleDateFormat("MMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date()));
         dialog().setTitle("保存到本机 · 另存副本").setView(name)
             .setNegativeButton("取消",null).setPositiveButton("保存",(d,i)->{
                 String n=name.getText().toString().trim();
@@ -688,8 +704,8 @@ public final class MainActivity extends Activity {
             });
         }catch(Exception error){failure(error);}
     }
-    private void failure(Exception error){ui.post(()->toast("操作失败 · "+error.getMessage()));}
-    private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
+    private void failure(Exception error){ui.post(()->toast(L.t("操作失败 · ")+L.error(error.getMessage())));}
+    private void toast(String msg){Toast.makeText(this,L.t(msg),Toast.LENGTH_LONG).show();}
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(opening)return true;
         if(event.getActionMasked()==MotionEvent.ACTION_DOWN && getCurrentFocus() instanceof InspectorControls.NumberBox box){

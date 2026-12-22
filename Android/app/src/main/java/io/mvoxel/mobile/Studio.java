@@ -42,13 +42,15 @@ final class Studio {
 
     private static final class Part {
         final String name;
+        final boolean builtIn;
         final int parent;
         Pos pivot;
         final Map<Pos, Cell> rest = new LinkedHashMap<>();
         final TreeMap<Integer, Integer> keys = new TreeMap<>();
         double x, y, cos, sin;
 
-        Part(String name, int parent, Pos pivot) {
+        Part(String name, int parent, Pos pivot, boolean builtIn) {
+            this.builtIn = builtIn;
             this.name = name;
             this.parent = parent;
             this.pivot = pivot;
@@ -149,7 +151,10 @@ final class Studio {
 
     String[] parts() {
         String[] names = new String[rig.size()];
-        for (int i = 0; i < names.length; i++) names[i] = rig.get(i).name;
+        for (int i = 0; i < names.length; i++) {
+            Part part = rig.get(i);
+            names[i] = part.builtIn ? L.t(part.name) : part.name;
+        }
         return names;
     }
 
@@ -167,7 +172,7 @@ final class Studio {
         endStroke(false);
         if (selected < 0) return;
         Pos target = new Pos(x, y, z);
-        if (!target.valid()) throw new IllegalArgumentException("枢轴坐标须在 ±8000000 格以内");
+        if (!target.valid()) throw new IllegalArgumentException(L.t("枢轴坐标须在 ±8000000 格以内"));
         Pos prior = rig.get(selected).pivot;
         if (prior.equals(target)) return;
         Command c = new Command(selected, frame, new PivotEdit(prior, target));
@@ -221,10 +226,10 @@ final class Studio {
         Pos at = attachment(rig.get(selected));
         if (at == null) return -1;
         String label = name == null ? "" : name.trim();
-        if (label.isEmpty()) label = "部件 " + (rig.size() + 1);
+        if (label.isEmpty()) label = L.t("部件") + " " + (rig.size() + 1);
         if (label.codePointCount(0, label.length()) > 64)
             label = label.substring(0, label.offsetByCodePoints(0, 64));
-        Part child = new Part(label, selected, at);
+        Part child = new Part(label, selected, at, false);
         int rgba = (color >>> 24) != 0 ? color : 0xff39dcca;
         child.rest.put(at, new Cell(at.x, at.y, at.z, rgba, 0, 0));
         Command c = new Command(rig.size(), frame, new ChildEdit(child));
@@ -473,8 +478,8 @@ final class Studio {
         changed();
     }
 
-    int addPart(String name, int parent, int x, int y, int z) {
-        rig.add(new Part(name, parent, new Pos(x, y, z)));
+    int addTemplatePart(String name, int parent, int x, int y, int z) {
+        rig.add(new Part(name, parent, new Pos(x, y, z), true));
         return rig.size() - 1;
     }
 
@@ -490,7 +495,7 @@ final class Studio {
             Pilot.build(this, true);
             selected = 3;
         } else {
-            addPart("模型", -1, 0, template == 1 ? 4 : 0, 0);
+            addTemplatePart("模型", -1, 0, template == 1 ? 4 : 0, 0);
             if (template == 1) {
                 for (int x = -4; x <= 4; x++)
                     for (int y = 0; y <= 8; y++)
@@ -518,29 +523,29 @@ final class Studio {
     }
 
     private static void checkMetadata(String text) throws JSONException {
-        if (text == null) throw new JSONException("缺少材质表");
+        if (text == null) throw new JSONException(L.t("缺少材质表"));
         if (text.isEmpty()) return;
         if (text.getBytes(StandardCharsets.UTF_8).length > 8 * 1024 * 1024)
-            throw new JSONException("材质表过大");
+            throw new JSONException(L.t("材质表过大"));
         try {
             ModelIO.materialTable(text);
         } catch (IOException | NumberFormatException | IllegalStateException ex) {
-            throw new JSONException("材质表损坏");
+            throw new JSONException(L.t("材质表损坏"));
         }
     }
 
     void load(List<Cell> cells) {
-        if (cells.size() > MAX_CELLS) throw new IllegalArgumentException("移动端最多可编辑 100000 格");
+        if (cells.size() > MAX_CELLS) throw new IllegalArgumentException(L.t("移动端最多可编辑 100000 格"));
         int x0 = MAX_COORD, x1 = -MAX_COORD, y0 = x0, y1 = x1, z0 = x0, z1 = x1;
         for (Cell c : cells) {
-            if (!valid(c)) throw new IllegalArgumentException("模型中有不支持的格子");
+            if (!valid(c)) throw new IllegalArgumentException(L.t("模型中有不支持的格子"));
             x0 = Math.min(x0, c.x()); x1 = Math.max(x1, c.x());
             y0 = Math.min(y0, c.y()); y1 = Math.max(y1, c.y());
             z0 = Math.min(z0, c.z()); z1 = Math.max(z1, c.z());
         }
-        Part flat = new Part("模型", -1, new Pos((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+        Part flat = new Part("模型", -1, new Pos((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), true);
         for (Cell c : cells)
-            if (flat.rest.put(pos(c), c) != null) throw new IllegalArgumentException("模型中有重复格子");
+            if (flat.rest.put(pos(c), c) != null) throw new IllegalArgumentException(L.t("模型中有重复格子"));
         clear();
         rig.add(flat);
         count = cells.size();
@@ -592,7 +597,7 @@ final class Studio {
     private Studio(boolean empty) {}
 
     private static int range(int n, int low, int high) throws JSONException {
-        if (n < low || n > high) throw new JSONException("移动工程参数超出范围");
+        if (n < low || n > high) throw new JSONException(L.t("移动工程参数超出范围"));
         return n;
     }
 
@@ -602,40 +607,53 @@ final class Studio {
         if (version == 2) {
             JSONArray parts = data.getJSONArray("parts");
             range(parts.length(), 1, MAX_PARTS);
+            // The existing project format stores names verbatim. Only the original, fixed
+            // pilot hierarchy and single-model root are UI labels. Never translate names
+            // of appended user parts, even if they match a joint or menu label.
+            Studio pilot = new Studio(true);
+            Pilot.build(pilot, false);
+            boolean template = parts.length() >= pilot.rig.size();
+            for (int i = 0; template && i < pilot.rig.size(); i++) {
+                JSONObject saved = parts.getJSONObject(i);
+                Part expected = pilot.rig.get(i);
+                template = expected.name.equals(saved.getString("name")) && expected.parent == saved.getInt("parent");
+            }
             for (int i = 0; i < parts.length(); i++) {
                 JSONObject part = parts.getJSONObject(i);
                 String name = part.getString("name");
                 if (name.trim().isEmpty() || name.codePointCount(0, name.length()) > 64)
-                    throw new JSONException("部件名称无效");
+                    throw new JSONException(L.t("部件名称无效"));
                 // A parent must be earlier than its children. This also rules out cycles.
                 int parent = range(part.getInt("parent"), i == 0 ? -1 : 0, i - 1);
                 JSONArray p = part.getJSONArray("pivot");
-                next.addPart(name, parent, range(p.getInt(0), -MAX_COORD, MAX_COORD),
+                Pos pivot = new Pos(range(p.getInt(0), -MAX_COORD, MAX_COORD),
                     range(p.getInt(1), -MAX_COORD, MAX_COORD), range(p.getInt(2), -MAX_COORD, MAX_COORD));
+                boolean builtIn = (template && i < pilot.rig.size()) || (i == 0 && "模型".equals(name));
+                next.rig.add(new Part(name, parent, pivot, builtIn));
             }
-        } else if (version != 1) throw new JSONException("移动工程版本不支持");
+        } else if (version != 1) throw new JSONException(L.t("移动工程版本不支持"));
         else if (data.getBoolean("pilot")) Pilot.build(next, false);
         else {
             JSONArray p = data.getJSONArray("pivot");
-            next.addPart("模型", -1, range(p.getInt(0), -MAX_COORD, MAX_COORD),
+            next.addTemplatePart("模型", -1, range(p.getInt(0), -MAX_COORD, MAX_COORD),
                 range(p.getInt(1), -MAX_COORD, MAX_COORD), range(p.getInt(2), -MAX_COORD, MAX_COORD));
         }
         int lastPart = next.rig.size() - 1;
         String raw = data.getString("bindCells");
-        if (raw.length() > 4 * ((MAX_CELLS * BYTES + 2) / 3)) throw new JSONException("移动工程过大");
+        if (raw.length() > 4 * ((MAX_CELLS * BYTES + 2) / 3)) throw new JSONException(L.t("移动工程过大"));
         ByteBuffer bytes;
         try {
             bytes = ByteBuffer.wrap(Base64.decode(raw, Base64.NO_WRAP));
         } catch (IllegalArgumentException ex) {
-            throw new JSONException("体素编码损坏");
+            throw new JSONException(L.t("体素编码损坏"));
         }
         if (bytes.remaining() % BYTES != 0 || bytes.remaining() / BYTES > MAX_CELLS)
-            throw new JSONException("体素数据长度不正确");
+            throw new JSONException(L.t("体素数据长度不正确"));
         while (bytes.hasRemaining()) {
             int i = range(bytes.get() & 255, 0, lastPart);
             Cell c = new Cell(bytes.getInt(), bytes.getInt(), bytes.getInt(), bytes.getInt(),
                 bytes.getShort() & 65535, bytes.get() & 255);
-            if (!valid(c) || next.rig.get(i).rest.containsKey(pos(c))) throw new JSONException("体素重叠或无效");
+            if (!valid(c) || next.rig.get(i).rest.containsKey(pos(c))) throw new JSONException(L.t("体素重叠或无效"));
             next.seed(i, c);
         }
         JSONArray keys = data.getJSONArray("keys");
@@ -643,7 +661,7 @@ final class Studio {
             JSONArray k = keys.getJSONArray(i);
             Part part = next.rig.get(range(k.getInt(0), 0, lastPart));
             if (part.keys.put(range(k.getInt(1), 0, LAST), range(k.getInt(2), -150, 150)) != null)
-                throw new JSONException("关键帧重复");
+                throw new JSONException(L.t("关键帧重复"));
         }
         int selection = range(data.getInt("selected"), -1, lastPart);
         int playhead = range(data.getInt("frame"), 0, LAST);

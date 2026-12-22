@@ -10,6 +10,7 @@ import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.IntConsumer;
 
@@ -76,7 +77,7 @@ final class InspectorControls {
     private TextView caption(String title){
         TextView t=new TextView(context);
         t.setTextSize(14);t.setTextColor(theme.muted);
-        t.setText(title);t.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+        t.setText(L.t(title));t.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
         return t;
     }
     private void surface(TextView b,int color){
@@ -142,7 +143,10 @@ final class InspectorControls {
     }
     private void row(TextView label,View value,int minWidth,boolean compact){
         int column=compact?dp(40):Math.round(Math.max(6.5f*font, Math.min(12*font,available*.4f)));
-        boolean stack=available-column<minWidth || label.getPaint().measureText(label.getText().toString())+dp(5)>column;
+        int captionWidth=(int)Math.ceil(label.getPaint().measureText(label.getText().toString()))
+            +label.getCompoundPaddingLeft()+label.getCompoundPaddingRight()+dp(5);
+        column=Math.max(column,captionWidth);
+        boolean stack=available-column<minWidth;
         LinearLayout row=layout(stack);
         label.setMinHeight(dp(stack?28:40));
         row.addView(label,stack?-1:column,-2);
@@ -168,13 +172,23 @@ final class InspectorControls {
         row(name,b,Math.round(font*8),false);
     }
     void actions(TextView...buttons){
-        LinearLayout row=layout(false);
+        int share=(available-dp(6)*(buttons.length-1))/buttons.length;
+        boolean stack=false;
+        for(TextView b:buttons){
+            surface(b,theme.header);
+            b.setSingleLine(false);
+            b.setEllipsize(null);
+            if(buttons.length>1 && b.getPaint().measureText(b.getText().toString())
+                +b.getCompoundPaddingLeft()+b.getCompoundPaddingRight()>share)stack=true;
+        }
+        LinearLayout row=layout(stack);
         row.setMinimumHeight(dp(40));
         for(int i=0;i<buttons.length;i++){
             TextView b=buttons[i];
-            surface(b,theme.header);
-            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);
-            if(i>0)params.leftMargin=dp(6);
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(stack?-1:0,-2,stack?0:1);
+            if(i>0){
+                if(stack)params.topMargin=dp(4);else params.leftMargin=dp(6);
+            }
             row.addView(b,params);
         }
         group.addView(row,-1,-2);
@@ -183,7 +197,7 @@ final class InspectorControls {
     void toggle(String title,boolean checked,Runnable change){
         TextView label=caption(title);
         CheckBox check=new CheckBox(context);
-        check.setContentDescription(title);check.setChecked(checked);
+        check.setContentDescription(L.t(title));check.setChecked(checked);
         check.setButtonDrawable((Drawable)null);
         check.setBackground(null);check.setMinHeight(dp(40));
         GradientDrawable box=frame(context,theme.input,theme.border);
@@ -221,7 +235,7 @@ final class InspectorControls {
                     if(event.getAction()!=KeyEvent.ACTION_UP||event.isCanceled())return true;
                 }else if(id!=EditorInfo.IME_ACTION_DONE)return false;
                 try{Integer.parseInt(getText().toString());}
-                catch(NumberFormatException invalid){setError("请输入整数");selectAll();return true;}
+                catch(NumberFormatException invalid){setError(L.t("请输入整数"));selectAll();return true;}
                 finish();return true;
             });
             setOnFocusChangeListener((v,focused)->{
@@ -230,7 +244,7 @@ final class InspectorControls {
                 setError(null);
                 int target=value;
                 try{target=Integer.parseInt(getText().toString());}
-                catch(NumberFormatException invalid){Toast.makeText(getContext(),"请输入整数",Toast.LENGTH_SHORT).show();}
+                catch(NumberFormatException invalid){Toast.makeText(getContext(),L.t("请输入整数"),Toast.LENGTH_SHORT).show();}
                 apply(target);
                 display();
             });
@@ -290,7 +304,7 @@ final class InspectorControls {
         }
     }
     NumberBox number(String name,int min,int max,IntConsumer change){
-        NumberBox box=new NumberBox(name,min,max,change);
+        NumberBox box=new NumberBox(L.t(name),min,max,change);
         TextView caption=caption(name);
         box.bindDrag(caption);
         LinearLayout controls=layout(false);
@@ -307,7 +321,7 @@ final class InspectorControls {
             }
         };
         box.track=track;
-        track.setContentDescription(name+"滑条");
+        track.setContentDescription(String.format(Locale.ROOT,L.t("%s滑条"),L.t(name)));
         track.setMin(min);track.setMax(max);track.setKeyProgressIncrement(1);
         track.setBackground(null);track.setThumb(null);
         int inset=Math.round(font*.42f)+dp(2);
@@ -341,7 +355,7 @@ final class InspectorControls {
                 controls.addView(line,-1,-2);
             }
             line.addView(letter,axisWidth,-2);
-            boxes[i]=new NumberBox("枢轴 "+axis,-ModelIO.MAX_COORD,ModelIO.MAX_COORD,n->change.accept(index,n));
+            boxes[i]=new NumberBox(L.t("枢轴")+" "+axis,-ModelIO.MAX_COORD,ModelIO.MAX_COORD,n->change.accept(index,n));
             line.addView(boxes[i],new LinearLayout.LayoutParams(0,-2,1));
         }
         row(caption("枢轴"),controls,stack?cell+axisWidth:3*(cell+axisWidth),true);
