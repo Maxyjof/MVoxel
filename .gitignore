@@ -91,3 +91,7 @@ coverage-report/
 /MVoxel绿色版-*.zip
 /MVoxel-portable-*.zip
 /portable/
+
+# Local agent instructions
+AGENTS.md
+**/AGENTS.md
