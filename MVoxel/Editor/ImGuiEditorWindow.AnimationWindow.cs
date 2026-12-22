@@ -400,6 +400,16 @@ internal sealed partial class ImGuiEditorWindow
             }
             _clipSettingsSource = null;
         }
+        var canComplete = !root.Locked && _clipKeys.Keys.Any(address => address.Frame == 0 &&
+            !_clipKeys.ContainsKey(new KeyAddress(address.Track, clip.LengthFrames)));
+        if (ImGui.MenuItem(UiText.Get("复制首帧到末帧（仅补缺）"), null, false, canComplete))
+        {
+            var count = 0;
+            if (EditAnimationClip(root, animation, copy => count = CompleteLoopPose(copy)))
+                SetStatus(UiText.Get("已补齐末帧关键帧") + " × " + count);
+        }
+        if (!canComplete && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(UiText.Get(root.Locked ? "对象已锁定" : "没有需要补齐的末帧键"));
         if (_clipFrames.Length > 0 && _clipFrames[^1] > clip.LengthFrames)
         {
             ImGui.TextWrapped(UiText.Format($"已保留范围外的关键帧，最后一键位于第 {_clipFrames[^1]} 帧。"));

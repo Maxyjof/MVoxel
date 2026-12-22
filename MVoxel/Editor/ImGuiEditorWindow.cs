@@ -4370,7 +4370,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             frame = frame with { WeatherTime = job.WeatherTime, WaterTime = job.WaterTime, WaterDuration = job.WaterDuration };
             stage = UiText.Get("采样导出画面");
             var submitted = settings.PathTracingEnabled
-                ? pipeline.RenderPathView(settings, frame, width, height)
+                ? pipeline.RenderPathView(settings, frame, width, height, displayInterval: settings.PathMaxAccumulatedSamples)
                 : pipeline.RenderSceneView(settings, frame, width, height);
             if (!submitted) throw new InvalidOperationException(UiText.Get("导出渲染提交失败"));
             _gpuState.Export.MarkDrawable(_gpuState.DeviceGeneration);

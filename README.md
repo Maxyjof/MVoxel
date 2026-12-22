@@ -6,7 +6,9 @@
 
 MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯色体素和材质属性构建场景，并提供场景编辑、实时渲染、项目模板、插件和命令行工具。
 
-**0.12.0 · 角色组装与离线建模**　把手脚拖到身体下，转动身体即可带动整组体素部件。用 [CLI](Handbook/automation/MCP.md) 从 JSON 直接生成可编辑工程。后台空闲窗口降低刷新频率，收到 MCP 命令时唤醒。
+**0.13.0 · 光追降噪与循环动画**　光追保留高采样累积余量，按局部误差过滤噪点。动画片段可一键补齐缺失的末帧。[离线脚本与插件诊断](Handbook/automation/MCP.md) 可直接读取已保存的项目。
+
+**角色组装与离线建模**　把手脚拖到身体下，转动身体即可带动整组体素部件。用 [CLI](Handbook/automation/MCP.md) 从 JSON 直接生成可编辑工程。后台空闲窗口降低刷新频率，收到 MCP 命令时唤醒。
 
 | [![七号泊位，机甲给维修工递上一只小黄鸭](Showcase/itch/Dock-07.jpg)](Showcase/itch/Dock-07.jpg) | [![红伞下的客人走向雨夜的味噌面馆](Showcase/itch/Midnight-Miso.jpg)](Showcase/itch/Midnight-Miso.jpg) |
 | :---: | :---: |

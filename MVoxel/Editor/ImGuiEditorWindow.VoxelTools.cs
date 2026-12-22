@@ -2766,7 +2766,8 @@ internal sealed partial class ImGuiEditorWindow
                 var performanceMark = PerformanceMark();
                 var renderWatch = System.Diagnostics.Stopwatch.StartNew();
                 stage = UiText.Get("提交渲染预览");
-                var submitted = pipeline.RenderPathView(renderSettings, state, width, height);
+                var submitted = pipeline.RenderPathView(renderSettings, state, width, height,
+                    displayInterval: _capturePath is null || _captureSamples < 16 ? 1 : 16);
                 renderWatch.Stop();
                 pathSubmitMs = pathFrameWatch.Elapsed.TotalMilliseconds;
                 if (!submitted)

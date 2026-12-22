@@ -1,0 +1,26 @@
+name: 渲染问题 / Rendering issue
+description: 光追噪点、闪烁、画面异常或卡顿 / Noise, flicker, artifacts or stalls
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: MVoxel 版本、系统、显卡与驱动 / Version, OS, GPU and driver
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤和预期效果 / Steps and expected result
+      description: 请说明发生在导航、静止视口、截图还是动画导出。 / Indicate navigation, still viewport, capture or animation export.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: 渲染设置 / Render settings
+      description: 分辨率、渲染方式、实际完成采样数、降噪强度、景深及光源 / Resolution, mode, completed samples, denoise strength, depth of field and lighting
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 截图或最小场景 / Screenshots or minimal scene
+      description: 可附同机位降噪开关对比。请先移除私人信息和无权公开的素材。 / Compare denoising on and off. Remove private information and restricted assets before posting.

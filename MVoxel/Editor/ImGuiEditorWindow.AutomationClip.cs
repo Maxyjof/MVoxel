@@ -32,6 +32,7 @@ internal sealed partial class ImGuiEditorWindow
             Command("update", "更新动画片段", "修改已绑定的片段或组件，缩短时保留范围外关键帧",
                 [.. TargetIdOrName, .. duration, Param("speed", "number", false, "-8–8"),
                  Param("loop", "boolean", false, UiText.Get("循环")), Param("recording", "boolean", false, UiText.Get("录制模式"))]),
+            Command("completeLoop", "复制首帧到末帧（仅补缺）", "只补有首帧且缺少末帧的轨道，保留已有末帧键", [.. TargetIdOrName]),
             Command("keys", "批量编辑关键帧", "按数组顺序编辑，省略 targetId 时操作根对象；set 可覆盖同帧键",
                 [.. TargetIdOrName, Param("edits", "object[]", true,
                     "{op?:set|capture|curve|move|copy|remove, targetId?, parameter, frame, values?, toFrame?, mode?:Step|Linear|Smooth|Bezier, side?:Left|Right|Both, tangent?}")]),
@@ -175,6 +176,8 @@ internal sealed partial class ImGuiEditorWindow
             var speed = ReadNumber(args, "speed") ?? animation.Speed;
             if (speed is < -8 or > 8) throw new ArgumentOutOfRangeException("speed");
             if (id == "clip.update" && editFile) SetCommandClipDuration(copy, args);
+            if (id == "clip.completeLoop" && CompleteLoopPose(copy) == 0)
+                return DescribeCommandClip(root, animation, clip);
             CommitClipCommand(() =>
             {
                 if (id == "clip.keys") ApplyCommandClipKeys(root, copy, args.GetProperty("edits"));

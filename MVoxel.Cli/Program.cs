@@ -77,6 +77,10 @@ internal static partial class Program
     {
         Console.WriteLine("MVoxel CLI");
         Console.WriteLine("  --mcp");
+        Console.WriteLine("  --run-script <project> <file.js|file.lua> [scene.mvox]");
+        Console.WriteLine("      Run a single read-only script on a saved scene and print the result as JSON.");
+        Console.WriteLine("  --plugin-diagnostics <project> --json");
+        Console.WriteLine("      Report enabled plugins and dependency issues as JSON.");
         Console.WriteLine("  --build-scene <scene.json|-> <new-project-directory>");
         Console.WriteLine("      Build an editable native project offline from named voxel parts. No editor required.");
         Console.WriteLine(UiText.Get("      启动 MCP stdio 服务"));
@@ -145,6 +149,14 @@ internal static partial class Program
     {
         switch (args[0].ToLowerInvariant())
         {
+            case "--run-script" when args.Length is 3 or 4:
+                return RunOfflineScript(args[1], args[2], args.Length == 4 ? args[3] : ProjectLayout.DefaultScenePath);
+            case "--plugin-diagnostics" when args.Length == 3 && args[2] == "--json":
+            {
+                var diagnostics = PluginManager.Diagnose(ProjectLayout.Open(args[1], ensureDirectories: false));
+                Console.WriteLine(JsonSerializer.Serialize(diagnostics, JsonOptions));
+                return 0;
+            }
             case "--build-scene" when args.Length == 3:
                 return BuildOfflineScene(args[1], args[2]);
             case "--project-info" when args.Length == 2:

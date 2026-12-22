@@ -4,6 +4,32 @@
 
 完整模式用 `tools/list` 获取工具及参数。客户端工具数量受限时加 `--compact`，用 `editor.commands` 查询，再通过 `editor.exec` 调用。例如查询 `{"prefix":"clip.","limit":10,"offset":0}`，再调用 `{"commandId":"clip.list","arguments":{}}`。可按 category 分类或用 query 搜索编号、标题和描述。离线 project.info 读取磁盘项目，当前编辑器的同名命令从 editor.exec 进入。
 
+## 批量出图前检查工程
+
+离线命令直接读取磁盘，无需启动编辑器。把以下脚本分别保存为 UTF-8 文本。用你的工程目录替换 Robot。
+
+- stats.js 打印工程规模，便于给镜头归档。
+
+```js
+console.log(mvoxel.projectName, mvoxel.sceneObjectCount, mvoxel.voxelCount)
+```
+
+- stats.lua 同时列出启用的插件数量。
+
+```lua
+print(mvoxel.projectName, mvoxel.sceneObjectCount, mvoxel.voxelCount, mvoxel.enabledPluginCount)
+```
+
+```powershell
+.\MVoxel.Cli.exe --run-script Robot stats.js
+.\MVoxel.Cli.exe --run-script Robot stats.lua Scenes/主场景.mvox
+.\MVoxel.Cli.exe --plugin-diagnostics Robot --json
+```
+
+场景路径相对 Assets，省略时读取默认主场景。脚本使用单次只读环境，执行限时 5 秒，选中数为零。体素数按模型组件求和，重叠位置不去重。结果中的 success 表示执行是否成功，lines 是日志。插件诊断返回 JSON 数组，不加载插件代码。
+
+已打开的动画可用 MCP 调用 `clip.completeLoop`，参数如 `{"name":"Pip"}`。先用 `clip.get` 确认绑定和长度。只为第 0 帧有键、末帧缺键的轨道复制完整姿势键，写入片段资产。撤销前用 `editor.pendingDialog` 核对文件覆盖提示。
+
 ## 不启动窗口，用 CLI 组装原生场景
 
 把以下内容保存为 UTF-8 的 arm.json，运行 `MVoxel.Cli.exe --build-scene arm.json Robot`。也可用 `-` 代替输入文件，从标准输入读取 JSON。目标必须是新目录。命令直接写入可编辑的主场景，返回项目路径、对象数和体素数。打开 Robot 可继续摆姿势。

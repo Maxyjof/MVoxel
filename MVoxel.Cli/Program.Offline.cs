@@ -8,6 +8,29 @@ namespace MVoxel.Cli;
 
 internal static partial class Program
 {
+    private static int RunOfflineScript(string folder, string script, string sceneAsset)
+    {
+        var project = ProjectLayout.Open(folder, ensureDirectories: false);
+        var language = Path.GetExtension(script).ToLowerInvariant() switch
+        {
+            ".js" => "JavaScript", ".lua" => "Lua",
+            _ => throw new ArgumentException("Expected a .js or .lua script")
+        };
+        var scenePath = Path.GetFullPath(sceneAsset, project.AssetsPath);
+        if (!scenePath.StartsWith(project.AssetsPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || !scenePath.EndsWith(".mvox", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a scene under Assets, e.g. Scenes/Main.mvox");
+        var source = File.ReadAllText(script);
+        var scene = SceneSerializer.Load(scenePath);
+        var count = scene.Objects.SelectMany(o => o.Components).Where(SceneComponentTypes.IsVoxelModel)
+            .Sum(c => (long)SceneComponentTypes.ReadVoxelModel(c).VoxelCount);
+        var result = OneShotScriptRunner.Execute(new OneShotScriptRequest(Path.GetFullPath(script),
+            language, source, TimeSpan.FromSeconds(5), project.Manifest.Name, project.RootPath,
+            scene.Objects.Count, count, 0, PluginManager.ListEnabled(project).Count));
+        Console.WriteLine(JsonSerializer.Serialize(result, JsonOptions));
+        return result.Success ? 0 : 1;
+    }
+
     // 逐部件编码为原生内嵌数据，不建立窗口、GPU 工作集、撤销历史或运行时合成世界。
     private static int BuildOfflineScene(string source, string destination)
     {

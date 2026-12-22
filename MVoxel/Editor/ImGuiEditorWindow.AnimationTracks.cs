@@ -15,6 +15,21 @@ internal sealed partial class ImGuiEditorWindow
         internal static KeyAddress Of(AnimationKeyframe key) =>
             new(new(key.ObjectId, key.ComponentType, key.Parameter), key.Frame);
     }
+    // 只补第 0 帧存在、末帧缺失的轨道。复制完整键以保留精确格坐标、快照引用和两侧曲线。
+    private static int CompleteLoopPose(AnimationClip clip)
+    {
+        var occupied = clip.Keyframes.Where(k => k.Frame == clip.LengthFrames)
+            .Select(k => KeyAddress.Of(k).Track).ToHashSet();
+        // 与轨道视图相同，遇到同帧重复键时采用最后一个。
+        var missing = clip.Keyframes.AsEnumerable().Reverse()
+            .Where(k => k.Frame == 0 && occupied.Add(KeyAddress.Of(k).Track)).ToArray();
+        if (missing.Length == 0) return 0;
+        var copies = JsonSerializer.Deserialize<AnimationKeyframe[]>(JsonSerializer.Serialize(missing))!;
+        foreach (var key in copies) key.Frame = clip.LengthFrames;
+        clip.Keyframes.AddRange(copies);
+        return copies.Length;
+    }
+
     private sealed record ClipRow(ClipTrackId Track, int[] Frames);
     private readonly HashSet<KeyAddress> _clipSelection = [];
     private readonly Dictionary<KeyAddress, AnimationKeyframe> _clipKeys = [];

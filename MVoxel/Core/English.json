@@ -1,4 +1,8 @@
 {
+  "复制首帧到末帧（仅补缺）": "Copy first pose to missing end keys",
+  "没有需要补齐的末帧键": "No missing end keys",
+  "已补齐末帧关键帧": "End keys added",
+  "只补有首帧且缺少末帧的轨道，保留已有末帧键": "Copy frame zero to the last frame on tracks without an end key. Preserve existing keys.",
   "天幕": "Backdrop",
   "启用天幕": "Enable backdrop",
   "晴昼": "Daylight",

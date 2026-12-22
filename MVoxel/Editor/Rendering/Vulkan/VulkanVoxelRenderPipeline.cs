@@ -1876,7 +1876,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// 尝试绘制 Vulkan 渐进式路径追踪视图
     /// </summary>
     internal bool RenderPathView(RenderSettings settings, in VoxelRenderParameters.FrameState frameState,
-        int widthPixels, int heightPixels)
+        int widthPixels, int heightPixels, int displayInterval = 1)
     {
         // 渲染视图同样优先走硬件 ray query：软件 BVH 在主射线上是数量级的差距。
         // 设备不支持或已被判定需要回退时退回软件，着色与光照完全一致
@@ -1895,7 +1895,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 硬件加速只替换 TraceShadow 的求交后端，完整着色、光源、自发光、
         // 相机效果与三种太阳方案都走同一份 Compute 着色器，因此这里不再有
         // “基础颜色专用”分支，也就不会因为切到硬件而漏掉任何效果
-        return DispatchCompute(settings, frameState, widthPixels, heightPixels, pathMode: true);
+        return DispatchCompute(settings, frameState, widthPixels, heightPixels, pathMode: true, displayInterval: displayInterval);
     }
 
     /// <summary>
@@ -3063,7 +3063,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <param name="heightPixels">输出高度</param>
     /// <returns>是否成功完成计算绘制</returns>
     private bool DispatchCompute(RenderSettings settings, in VoxelRenderParameters.FrameState frameState,
-        int widthPixels, int heightPixels, bool pathMode)
+        int widthPixels, int heightPixels, bool pathMode, int displayInterval = 1)
     {
         LastDispatchCount = 0;
         LastWorkgroupCount = 0;
@@ -3187,8 +3187,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         else
         {
-            roundComplete = DispatchPathRoundStrips(api, parameters, widthPixels, heightPixels,
-                Math.Max(1, settings.PathSamplesPerFrame));
+            // 实时 GI 和路径追踪互斥。光追借用历史写图保存量化残差，返回实时模式必须清空。
+            _realtimeHistoryInvalid = true;
+            var batch = Math.Clamp(settings.PathMaxAccumulatedSamples - AccumulatedSamples,
+                1, Math.Max(1, settings.PathSamplesPerFrame));
+            parameters[VoxelRenderParameters.SamplesPerFrame] = batch;
+            roundComplete = DispatchPathRoundStrips(api, parameters, widthPixels, heightPixels, batch, displayInterval > 1);
         }
         if (logFirstAmdDispatch)
         {
@@ -3201,7 +3205,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         bool denoiseActive = pathMode && settings.PathDenoising && settings.PathDenoiseStrength > 0F;
         bool fxaaActive = !pathMode && !frameState.ScenePreview && settings.RealtimeAntiAliasingPattern == 2 && settings.FxaaStrength > 0F;
         var finishPassDispatched = false;
-        if (roundComplete && (realtimeFinish || bloomActive || denoiseActive || selectionActive || fxaaActive))
+        // 批量出图只在完整轮更新预览，末轮始终完成全部后处理。普通视口每轮刷新。
+        var endSample = _pathRoundAccumulatedBase + _pathRoundSamplesPerPixel;
+        var refresh = roundComplete && (!pathMode || displayInterval <= 1 || _pathRoundAccumulatedBase == 0 ||
+            _displayRefreshPending || endSample >= settings.PathMaxAccumulatedSamples ||
+            endSample / displayInterval != _pathRoundAccumulatedBase / displayInterval);
+        if (refresh && (realtimeFinish || bloomActive || denoiseActive || selectionActive || fxaaActive))
         {
             void DispatchFinalPass(int modeSlot, float modeValue)
             {
@@ -3259,7 +3268,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 这一轮新增的样本必须经过色调映射才能看到，否则画面会停在上一条完整轮的结果上。
         // 相机导航时每帧都会重置累积，采样轮永远完不成，必须允许用当前部分样本刷新显示，
         // 否则拖动过程中画面会完全冻结
-        if (pathMode && roundComplete && !finishPassDispatched)
+        if (pathMode && refresh && !finishPassDispatched)
         {
             DispatchDisplayPass(api, parameters, widthPixels, heightPixels);
         }
@@ -3359,7 +3368,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <param name="samplesPerPixel">新一轮每像素样本数</param>
     /// <returns>本轮是否已经在这一帧跑完</returns>
     private bool DispatchPathRoundStrips(Vk api, float[] currentParameters,
-        int widthPixels, int heightPixels, int samplesPerPixel)
+        int widthPixels, int heightPixels, int samplesPerPixel, bool deferredDisplay)
     {
         if (!_pathRoundOpen)
         {
@@ -3393,6 +3402,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 整批只需一个槽、一次参数写入、一次图像同步和一个 dispatch。
         long stripSamples = (long)_pathRoundWidth * _pathRoundStripHeight * _pathRoundSamplesPerPixel;
         var budget = Math.Max(1, PathStripsPerFrameBudget);
+        // 固定机位截图合并相邻横条。视频专用预算、AMD 自适应和手动限制优先。
+        if (deferredDisplay && !_context!.IsAmdDevice && !_fixedPathBatch && budget == PathStripsPerFrame)
+            budget *= 2;
         bool tune = _context!.IsAmdDevice && !_context.IsRadeonVII && !_fixedPathBatch &&
             budget == PathStripsPerFrame && GpuProfilingEnabled && GpuTimingSupported &&
             _pathRoundTotalStrips > 1;
@@ -3417,6 +3429,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         TransitionAccumulationToGeneral(commandBuffer);
         TransitionGuideToGeneral(commandBuffer);
+        TransitionRealtimeHistoryToGeneral(commandBuffer, pathResidual: true);
         BindComputeTile(commandBuffer, _ringSets[slot], 0, stripY);
         var groupsX = ((uint)_pathRoundWidth + 7U) / 8U;
         var groupsY = ((uint)rowsThisBatch + 7U) / 8U;
@@ -3761,7 +3774,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _accumulationInitialized = true;
     }
 
-    private void TransitionRealtimeHistoryToGeneral(CommandBuffer commandBuffer)
+    private void TransitionRealtimeHistoryToGeneral(CommandBuffer commandBuffer, bool pathResidual = false)
     {
         var readIsA = _realtimeHistoryReadIsA;
         ImageMemoryBarrier barrierA = new()
@@ -3783,6 +3796,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         barrierB.SrcAccessMask = _realtimeHistoryBInitialized
             ? AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.TransferWriteBit : 0;
         barrierB.DstAccessMask = readIsA ? AccessFlags.ShaderWriteBit : AccessFlags.ShaderReadBit;
+        if (pathResidual)
+        {
+            // 不交换描述符。当前轮的每个像素只访问自己的残差。
+            if (readIsA) barrierB.DstAccessMask |= AccessFlags.ShaderReadBit;
+            else barrierA.DstAccessMask |= AccessFlags.ShaderReadBit;
+        }
         ImageMemoryBarrier* historyBarriers = stackalloc ImageMemoryBarrier[2] { barrierA, barrierB };
         _api!.CmdPipelineBarrier(commandBuffer,
             (_realtimeHistoryAInitialized || _realtimeHistoryBInitialized)
@@ -4669,7 +4688,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         layout(set = 0, binding = 4, rgba16f) uniform coherent image2D accumulationImage;
         layout(set = 0, binding = 8, rgba32f) uniform coherent image2D guideImage;
         layout(set = 0, binding = 11, rgba16f) uniform readonly image2D realtimeHistoryRead;
-        layout(set = 0, binding = 12, rgba16f) uniform writeonly image2D realtimeHistoryWrite;
+        layout(set = 0, binding = 12, rgba16f) uniform image2D realtimeHistoryWrite;
         #ifdef P_HW_RT
         // 只有硬件光追变体声明该绑定；软件变体的描述符布局里它是未使用的槽位
         layout(set = 0, binding = 13) uniform accelerationStructureEXT shadowTopLevel;
@@ -7434,6 +7453,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             float noise = denoiseColorTile[ci].a;
             vec3 filtered = vec3(0.0);
             float weightSum = 0.0;
+            float centerWeight = 0.0;
             float centerLuma = dot(center, vec3(0.2126, 0.7152, 0.0722));
             vec4 centerGuide = denoiseGuideTile[local.y * DenoiseTileSize + local.x];
             for (int oy = -2; oy <= 2; oy++)
@@ -7442,7 +7462,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 {
                     int tileIndex = (local.y + oy) * DenoiseTileSize + (local.x + ox);
                     vec3 neighbor = denoiseColorTile[tileIndex].rgb;
-                    float spatial = exp(-float(ox * ox + oy * oy) / 3.5);
+                    float spatial = exp(-float(ox * ox + oy * oy) / (path ? 5.0 : 3.5));
                     float neighborLuma = dot(neighbor, vec3(0.2126, 0.7152, 0.0722));
                     float edge = exp(-abs(neighborLuma - centerLuma) * 10.0);
                     vec4 neighborGuide = denoiseGuideTile[tileIndex];
@@ -7452,12 +7472,16 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         vec3 delta = denoiseAlbedoTile[ci] - denoiseAlbedoTile[tileIndex];
                         float other = denoiseColorTile[tileIndex].a;
                         float sigma = sqrt(noise * noise + other * other);
-                        float scale = 0.002 + 0.03 * min(centerLuma, neighborLuma) + 2.0 * sigma;
-                        float diff = (neighborLuma - centerLuma) / scale;
-                        edge = exp(-0.5 * diff * diff - 100.0 * dot(delta, delta));
+                        float scale = 0.001 + 0.012 * min(centerLuma, neighborLuma) + 2.0 * sigma;
+                        // 先扣除估计误差，再比较亮度与色度，保护同色材质上的彩色光影边界。
+                        vec3 rgbDiff = (neighbor - center) / scale;
+                        float diff = max(abs(neighborLuma - centerLuma) - sigma, 0.0) / scale;
+                        edge = exp(-0.5 * diff * diff - 100.0 * dot(delta, delta)
+                            - 0.06 * min(dot(rgbDiff, rgbDiff), 64.0) * (1.0 - smoothstep(0.2, 0.8, noise / scale)));
                         // 异常高方差样本可向稳定邻居取色，但不向平滑表面扩散。
-                        edge *= min(1.0, (noise + 0.01 + centerLuma * 0.1) /
-                            (other + 0.01 + neighborLuma * 0.1));
+                        float floorError = 0.0005 + min(centerLuma, neighborLuma) * 0.005;
+                        float reliability = (noise + floorError) / (other + floorError);
+                        edge *= clamp(reliability, 0.04, 1.0);
                     }
                     if (centerGuide.w > 0.0)
                     {
@@ -7473,12 +7497,21 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         edge = mix(edge, exp(-0.5 * d * d), 0.7 * smoothstep(0.6, 3.0, coc));
                     }
                     float weight = spatial * edge;
+                    if (ox == 0 && oy == 0) centerWeight = weight;
                     filtered += neighbor * weight;
                     weightSum += weight;
                 }
             }
+            // 孤立高方差亮点不能靠自己的中心权重留在图上。仅在邻居充分支持时降低中心票数。
+            if (path && weightSum > 3.0)
+            {
+                float relativeError = noise / max(centerLuma, 0.003);
+                float discount = smoothstep(0.25, 0.85, relativeError) * 0.9 * centerWeight;
+                filtered -= center * discount;
+                weightSum -= discount;
+            }
             vec3 color = weightSum > 0.0 ? filtered / weightSum : center;
-            return mix(center, color, path ? 1.0 - pow(1.0 - strength, 3.0) : strength);
+            return mix(center, max(color, vec3(0.0)), path ? 1.0 - pow(1.0 - strength, 3.0) : strength);
         }
 
         // 使用独立的 HDR 累积图作为只读输入，避免在同一个派发中读写输出图造成竞争。
@@ -7822,11 +7855,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (pathMode)
             {
                 imageStore(guideImage, pixel, guide);
-                vec4 previous = imageLoad(accumulationImage, pixel);
+                // 只在第二轮开始读补偿项。首轮覆盖历史，旧场景的值不能参与运算。
+                vec4 previous = vec4(0.0);
+                if (accumulatedSamples > 0)
+                    previous = imageLoad(accumulationImage, pixel) + imageLoad(realtimeHistoryWrite, pixel);
                 float totalSamples = float(accumulatedSamples + samples);
-                color = totalSamples > 0.0
-                    ? (previous.rgb * float(accumulatedSamples) + sampleColor * float(samples)) / totalSamples
-                    : sampleColor;
+                color = previous.rgb + (sampleColor - previous.rgb) * (float(samples) / totalSamples);
                 // 合并批内与批间方差。复用 HDR 的 alpha 存均值标准误，RGB 仍为未滤波辐射度。
                 float n = float(accumulatedSamples);
                 float delta = dot(sampleColor - previous.rgb, lumaWeights);
@@ -7834,7 +7868,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     + delta * delta * n * float(samples) / totalSamples;
                 float error = totalSamples > 1.0 ? sqrt(m2 / (totalSamples * (totalSamples - 1.0)))
                     : 0.5 * dot(color, lumaWeights) + 0.02;
-                imageStore(accumulationImage, pixel, vec4(color, min(error, 65504.0)));
+                // 显式拆成高低两个 half，防止 2048+ 样本时小增量被反复舍掉。
+                // 低位只在下一轮累积时读取；后处理和 HDR 读回继续使用已正确舍入的高位。
+                vec4 mean = clamp(vec4(color, error), vec4(-65504.0), vec4(65504.0));
+                vec4 rounded = vec4(unpackHalf2x16(packHalf2x16(mean.xy)),
+                                    unpackHalf2x16(packHalf2x16(mean.zw)));
+                imageStore(accumulationImage, pixel, rounded);
+                imageStore(realtimeHistoryWrite, pixel, mean - rounded);
                 // 采样阶段只写累积图与导引图：显示图由每轮结束后的显示通道统一写。
                 // 跨帧分块时一轮会分几帧提交，若这里顺手写显示图，
                 // 已处理横条会和上一轮残留的横条混在同一张图上，收敛过程中出现横向色带
