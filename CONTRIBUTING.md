@@ -9,7 +9,7 @@
 - 操作系统版本、显卡型号与驱动版本
 - MVoxel 版本号（程序“帮助 → 关于”中查看）
 - 复现步骤、预期结果与实际结果
-- 相关日志请查看绿色包旁的 `MVoxelData/log` 与 `MVoxelData/old_log`，提交前删除隐私信息
+- 相关日志请查看绿色包旁的 `MVoxelData/Logs/log` 与 `MVoxelData/Logs/old_log`，提交前删除隐私信息
 - 能说明问题的截图或最小项目文件
 
 涉及崩溃的问题，请把日志与 `.dmp` 文件一并附上。

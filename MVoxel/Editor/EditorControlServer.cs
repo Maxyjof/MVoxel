@@ -42,7 +42,7 @@ internal sealed class EditorControlServer : IDisposable
     {
         try
         {
-            AtomicFile.WriteText(AppPaths.EditorEndpointPath, _pipeName);
+            AtomicFile.WriteText(AppPaths.EditorEndpointPath, _pipeName, backupExtension: null);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

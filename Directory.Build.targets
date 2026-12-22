@@ -1,0 +1,13 @@
+<Project>
+  <!-- 仅在打包时生成正式的 .NET 入口，托管程序集和本地运行时共用 Runtime。 -->
+  <Target Name="CreateMVoxelPortableHost" AfterTargets="Publish"
+          DependsOnTargets="_GetAppHostPaths;_GetAppHostCreationConfiguration"
+          Condition="'$(MVoxelPortableHost)' == 'true'">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(PublishDir)$(AssemblyName).portable.exe"
+                   AppBinaryName="Runtime\$(AssemblyName)$(TargetExt)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="$(_UseWindowsGraphicalUserInterface)"
+                   DotNetSearchLocations="AppLocal" />
+  </Target>
+</Project>

@@ -8,7 +8,9 @@ MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯�
 
 绿色包请完整解压到可写目录。个人数据位于程序旁的 `MVoxelData`，新工程默认在 `Projects`。升级前请备份这两个目录及另存的项目。
 
-**0.14.0 · 无窗口批量出图与玻璃修复**　用 [CLI 渲染清单](Handbook/automation/MCP.md) 处理多个工程，查询离线任务的采样和显存等待状态。查看[光追玻璃](Handbook/engineering/rendering/光追玻璃.md)和[实时间接光](Handbook/engineering/rendering/实时间接光.md)。
+**0.14.1 · 便携目录整理**　启动入口留在顶层，运行库与内置资源集中在 Runtime。参阅[目录说明与升级步骤](Handbook/releases/版本与发布.md#便携目录)。
+
+**无窗口批量出图与玻璃修复**　用 [CLI 渲染清单](Handbook/automation/MCP.md) 处理多个工程，查询离线任务的采样和显存等待状态。查看[光追玻璃](Handbook/engineering/rendering/光追玻璃.md)和[实时间接光](Handbook/engineering/rendering/实时间接光.md)。
 
 **光追降噪与循环动画**　光追保留高采样累积余量，按局部误差过滤噪点。动画片段可一键补齐缺失的末帧。[离线脚本与插件诊断](Handbook/automation/MCP.md) 可直接读取已保存的项目。
 

@@ -9,7 +9,8 @@ $build = Join-Path $repo '构建'
 $latest = Join-Path $build '最新版'
 $archiveDir = Join-Path $build '绿色版'
 $stage = Join-Path $build '.stage'
-$package = Join-Path $stage 'MVoxel'
+$bundle = Join-Path $stage 'MVoxel'
+$package = Join-Path $bundle 'Runtime'
 $props = [xml][IO.File]::ReadAllText((Join-Path $repo 'Directory.Build.props'))
 $version = [string]$props.Project.PropertyGroup.Version
 $versionPattern = '(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}'
@@ -46,17 +47,21 @@ try {
     New-Item -ItemType Directory -Path $stage | Out-Null
     & dotnet publish $project --configuration Release --runtime win-x64 --self-contained true `
         -p:NuGetAudit=false -p:NoWarn=NU1900 `
-        -p:DebugType=None -p:DebugSymbols=false --output $package
+        -p:DebugType=None -p:DebugSymbols=false -p:MVoxelPortableHost=true --output $package
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
     # MCP 客户端与编辑器共用自包含运行时，单独发布后只合并 CLI 的入口文件。
     $cliPublish = Join-Path $stage 'cli'
     & dotnet publish (Join-Path $repo 'MVoxel.Cli\MVoxel.Cli.csproj') -c Release -r win-x64 --self-contained true `
-        -p:NuGetAudit=false -p:DebugType=None -p:DebugSymbols=false --output $cliPublish
+        -p:NuGetAudit=false -p:DebugType=None -p:DebugSymbols=false -p:MVoxelPortableHost=true --output $cliPublish
     if ($LASTEXITCODE -ne 0) { throw "MCP publish failed with exit code $LASTEXITCODE." }
-    foreach ($extension in @('exe', 'dll', 'runtimeconfig.json', 'deps.json')) {
+    foreach ($extension in @('portable.exe', 'dll', 'runtimeconfig.json', 'deps.json')) {
         Copy-Item -LiteralPath (Join-Path $cliPublish "MVoxel.Cli.$extension") -Destination $package -ErrorAction Stop
     }
-    $exe = Join-Path $package 'MVoxel.exe'
+    foreach ($appName in @('MVoxel', 'MVoxel.Cli')) {
+        Move-Item -LiteralPath (Join-Path $package "$appName.portable.exe") -Destination (Join-Path $bundle "$appName.exe")
+    }
+    Remove-Item -LiteralPath (Join-Path $package 'MVoxel.exe')
+    $exe = Join-Path $bundle 'MVoxel.exe'
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ne $version) {
         throw "发布程序的产品版本与 $version 不一致。"
     }
@@ -114,14 +119,14 @@ try {
 MVoxel v$version Windows x64 绿色版
 
 请先解压整个文件夹，再双击 MVoxel.exe；请保留文件夹内的全部文件，不要只单独拖出 exe。
-程序已自带 .NET 运行时，不需要安装 .NET。
+Runtime 存放运行库、着色器、字体和内置资源，不要拆开。程序自带 .NET 运行时。
 运行需要支持 Vulkan 的显卡和驱动，驱动过旧时请先更新显卡驱动。
-请解压到有写入权限的目录。配置、插件、缓存、日志、恢复数据和离线任务状态保存在程序旁的 MVoxelData，默认新建工程位于旁边的 Projects。升级或移动前备份这两个目录和另存的项目。旧版本的用户数据不会自动删除或合并。
+请解压到有写入权限的目录。配置、插件、缓存、日志、恢复数据和离线任务状态保存在程序旁的 MVoxelData，默认新建工程位于旁边的 Projects。升级或移动前备份这两个目录和另存的项目。日志位于 MVoxelData/Logs。关闭程序后可清理 MVoxelData/Cache 和 Temp，不要删除 Recovery 或 Config。旧版本的用户数据不会自动删除或合并。
 "@
-    [IO.File]::WriteAllText((Join-Path $package '使用说明.txt'), ($readme -replace "`n", "`r`n"),
+    [IO.File]::WriteAllText((Join-Path $bundle '使用说明.txt'), ($readme -replace "`n", "`r`n"),
         [Text.UTF8Encoding]::new($false))
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($package, $archiveTemporary, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($bundle, $archiveTemporary, [System.IO.Compression.CompressionLevel]::Optimal, $false)
     # 确认压缩包可打开且启动文件完整，再更新最新版并轮换旧包。
     $zip = [System.IO.Compression.ZipFile]::OpenRead($archiveTemporary)
     try {
@@ -137,7 +142,7 @@ MVoxel v$version Windows x64 绿色版
     }
     # 只从干净的发布目录压缩，避免把用户的便携数据带入 ZIP。更新时保留用户额外文件。
     New-Item -ItemType Directory -Path $latest -Force | Out-Null
-    Get-ChildItem -LiteralPath $package -Force | Copy-Item -Destination $latest -Recurse -Force
+    Get-ChildItem -LiteralPath $bundle -Force | Copy-Item -Destination $latest -Recurse -Force
     Write-Host "直接启动：$latest\MVoxel.exe"
     if (Test-Path -LiteralPath $archive -PathType Leaf) {
         [IO.File]::Replace($archiveTemporary, $archive, (Join-Path $stage 'previous.zip'))

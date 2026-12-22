@@ -47,7 +47,8 @@ internal static class UiDiagnostics
     /// </summary>
     internal static unsafe void Configure()
     {
-        if (Enabled) ImGui.GetIO().NativePtr->IniFilename = null;
+        // 布局统一由编辑器保存到 Config，避免 ImGui 向工作目录重复写入 imgui.ini。
+        ImGui.GetIO().NativePtr->IniFilename = null;
     }
 
     /// <summary>

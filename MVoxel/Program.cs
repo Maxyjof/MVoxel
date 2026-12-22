@@ -30,7 +30,8 @@ internal static class Program
             for (int i = 0; i < args.Length; i++)
                 if (!args[i].StartsWith('-')) args[i] = Path.GetFullPath(args[i]);
             AppPaths.ConfigureProcessTemp();
-            Directory.SetCurrentDirectory(AppPaths.DataDirectory);
+            Directory.CreateDirectory(AppPaths.LogDirectory);
+            Directory.SetCurrentDirectory(AppPaths.LogDirectory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
