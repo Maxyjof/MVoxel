@@ -143,7 +143,10 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (ClipButton(UiText.Get("动作库"))) ImGui.OpenPopup("##actionLibrary");
         var font = ImGui.GetFontSize();
-        var maxSize = ImGui.GetIO().DisplaySize * .85f;
+        // 选择动作后映射表会增加弹窗高度，始终以工作区中心定位，避免下缘超出窗口。
+        var viewport = ImGui.GetMainViewport();
+        var maxSize = viewport.WorkSize * .85f;
+        ImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * .5f, ImGuiCond.Always, new Vector2(.5f));
         ImGui.SetNextWindowSizeConstraints(Vector2.Zero, maxSize);
         if (!ImGui.BeginPopup("##actionLibrary"))
         {
