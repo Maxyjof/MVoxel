@@ -265,6 +265,14 @@ public static partial class SceneComponentTypes
         Data = JsonSerializer.SerializeToElement(new { model, voxelCount, template, part }, JsonOptions),
     };
 
+    /// <summary>直接创建内嵌世界坐标体素的模型组件，供离线场景组装使用。</summary>
+    public static ComponentRecord CreateEmbeddedModel(MVoxel.Voxels.VoxelWorld world)
+    {
+        var component = CreateVoxelModel(string.Empty, 0, string.Empty, string.Empty);
+        EmbeddedVoxelData.Write(component, world);
+        return component;
+    }
+
     /// <summary>
     /// 读取体素模型组件的资源引用信息
     /// </summary>

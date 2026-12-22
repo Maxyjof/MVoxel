@@ -1155,9 +1155,7 @@ internal sealed partial class ImGuiEditorWindow
             if (parent is null) throw new InvalidOperationException(UiText.Format($"找不到父对象：{parentId}"));
         }
 
-        new SceneGraph(scene).SetParent(target.Id, parent);
-        MarkSceneDocumentDirty();
-        _pipeline?.ResetAccumulation();
+        ReparentObject(target, parent);
         return new { id = target.Id.ToString(), parentId = target.ParentId?.ToString() };
     });
 
@@ -1633,8 +1631,9 @@ internal sealed partial class ImGuiEditorWindow
             if (!allowed.Contains(property.Name, StringComparer.Ordinal)) throw new ArgumentException(UiText.Format($"不支持的时间轴参数：{property.Name}"));
     }
 
-    private string ResolveTimelinePath(string relativePath)
+    private string ResolveTimelinePath(string? relativePath)
     {
+        if (string.IsNullOrWhiteSpace(relativePath)) throw new ArgumentException("Provide path relative to Assets, e.g. Timelines/Walk.mvtimeline.json");
         var project = RequireProject();
         if (!relativePath.EndsWith(".mvtimeline.json", StringComparison.OrdinalIgnoreCase)) relativePath += ".mvtimeline.json";
         var fullPath = Path.GetFullPath(Path.Combine(project.AssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
@@ -1683,6 +1682,8 @@ internal sealed partial class ImGuiEditorWindow
     {
         //仅允许资产标识和名称，不能通过创建接口注入材质参数
         RequireMaterialArguments(arguments, "path", "name");
+        if (ReadString(arguments, "path")?.Replace('\\', '/').StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) == true)
+            throw new ArgumentException("Use an Assets-relative path such as Materials/Glow.material, without the Assets/ prefix.");
         var path = RequireMaterialPath(arguments);
         if (File.Exists(path)) throw new InvalidOperationException(UiText.Get("材质资产已存在，不允许覆盖；材质参数请在材质检查器中编辑"));
         var name = ReadString(arguments, "name");

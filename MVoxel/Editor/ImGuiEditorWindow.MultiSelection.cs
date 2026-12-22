@@ -97,11 +97,15 @@ internal sealed partial class ImGuiEditorWindow
                 (item, value) => WriteMultiPosition(item, 2, value));
         }
 
-        DrawMultiRow(UiText.Get("旋转 X"), objects, static item => ReadMultiRotationDegrees(item).X,
+        var descendants = objects.Length > 1 && objects.Any(item => item.ParentId != null)
+            ? objects.Where(item => item.Components.Any(SceneComponentTypes.IsVoxelModel))
+                .SelectMany(ModelDescendants).Select(item => item.Id).ToHashSet() : null;
+        var rotationRoots = descendants is null ? objects : objects.Where(item => !descendants.Contains(item.Id)).ToArray();
+        DrawMultiRow(UiText.Get("旋转 X"), rotationRoots, static item => ReadMultiRotationDegrees(item).X,
             (item, value) => WriteMultiRotation(item, 0, value));
-        DrawMultiRow(UiText.Get("旋转 Y"), objects, static item => ReadMultiRotationDegrees(item).Y,
+        DrawMultiRow(UiText.Get("旋转 Y"), rotationRoots, static item => ReadMultiRotationDegrees(item).Y,
             (item, value) => WriteMultiRotation(item, 1, value));
-        DrawMultiRow(UiText.Get("旋转 Z"), objects, static item => ReadMultiRotationDegrees(item).Z,
+        DrawMultiRow(UiText.Get("旋转 Z"), rotationRoots, static item => ReadMultiRotationDegrees(item).Z,
             (item, value) => WriteMultiRotation(item, 2, value));
 
         DrawMultiRow(UiText.Get("缩放 X"), objects, static item => ReadMultiScale(item).X,

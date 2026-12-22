@@ -91,13 +91,23 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
+        var previous = RotationFromDegrees(ReadModelRotation(sceneObject));
+        var children = ModelDescendants(sceneObject);
+        var edits = new List<RotationEdit>(children.Count);
+        if (children.Count > 0)
+        {
+            var point = GetGizmoPivot(sceneObject);
+            pivot ??= new Vector3(point.X, point.Y, point.Z);
+            var delta = Quaternion.Normalize(rotation * Quaternion.Inverse(previous));
+            if (!PrepareChildRotations(children, delta, pivot.Value, edits)) return;
+        }
         var baseWorld = PrepareRotationSource(sceneObject, component, origin, world);
         if (baseWorld is null) return;
 
         // 绕枢轴旋转时，先把结果从“绕模型中心”平移到“绕枢轴”，
         // 并按旋转后包围盒的最小角重新锚定，保证拖动圆环的支点在旋转前后保持不动
         var anchor = pivot is { } pivotWorld
-            ? ResolveRotationAnchor(baseWorld, origin, rotation, pivotWorld)
+            ? ResolvePlacedAnchor(baseWorld, origin, previous, rotation, pivotWorld)
             : origin;
 
         if (!ModelRotationRule.TryResample(baseWorld, rotation, anchor, out var rotated, out var error))
@@ -123,6 +133,14 @@ internal sealed partial class ImGuiEditorWindow
             RotationY = euler.Y,
             RotationZ = euler.Z,
         };
+        // 所有采样成功后才写入，历史事务收集本次全部部件。只合成一次场景。
+        _deferRotationRebuild = true;
+        try
+        {
+            foreach (var edit in edits)
+                ReplaceObjectVoxels(edit.Item, edit.World, edit.Position, modelAfter: edit.Model);
+        }
+        finally { _deferRotationRebuild = false; }
         if (!ReplaceObjectVoxels(sceneObject, rotated, position, rotationAfter,
                 scale: (data.ScaleX, data.ScaleY, data.ScaleZ), modelAfter: modelAfter))
         {
@@ -160,6 +178,19 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         return scaled;
+    }
+
+    // 父级转动或重新摆放后，基准文件仍在原位。把当前放置偏移随旋转增量一起变换。
+    private static VoxelCoord64 ResolvePlacedAnchor(VoxelWorld source, VoxelCoord64 origin,
+        Quaternion previous, Quaternion target, Vector3 pivot)
+    {
+        var oldAnchor = ResolveRotationAnchor(source, origin, previous, pivot);
+        var anchor = ResolveRotationAnchor(source, origin, target, pivot);
+        var offset = origin - oldAnchor;
+        if (offset == VoxelCoord64.Zero) return anchor;
+        var shift = Vector3.Transform(new Vector3(offset.X, offset.Y, offset.Z),
+            Quaternion.Normalize(target * Quaternion.Inverse(previous)));
+        return anchor + new VoxelCoord64((long)MathF.Round(shift.X), (long)MathF.Round(shift.Y), (long)MathF.Round(shift.Z));
     }
 
     /// <summary>
@@ -297,6 +328,15 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
+        if (_rotatingSubtreePreview)
+        {
+            // 整个子树共享一个动态实例，不必在拖动过程中反复采样每个关节。
+            _sceneGizmoGridDragRotation = Quaternion.Normalize(RotationFromDegrees(degrees) *
+                Quaternion.Inverse(RotationFromDegrees(_gizmoRotationStartDegrees)));
+            _sceneGizmoGridDragPivot = _gizmoRotationPreviewPivot;
+            _pipeline?.ResetAccumulation();
+            return;
+        }
         var now = Environment.TickCount64;
         // 开启吸附时按吸附步长重采样，限定 1 度就 1 度一档、限定 15 度就 15 度一档；
         // 关闭吸附才用预览档位，用残差让画面连续
@@ -311,7 +351,7 @@ internal sealed partial class ImGuiEditorWindow
         if (resample)
         {
             var rotation = RotationFromDegrees(quantized);
-            var anchor = ResolveRotationAnchor(_gizmoRotationSource, _gizmoRotationOrigin, rotation,
+            var anchor = ResolvePlacedAnchor(_gizmoRotationSource, _gizmoRotationOrigin, RotationFromDegrees(_gizmoRotationStartDegrees), rotation,
                 _gizmoRotationPreviewPivot);
             if (!ModelRotationRule.TryResample(_gizmoRotationSource, _gizmoRotationLookup, rotation, anchor,
                     out var rotated, out var error))
@@ -477,9 +517,9 @@ internal sealed partial class ImGuiEditorWindow
         var matrix = System.Numerics.Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(rotation));
         var forward = Vector3.Normalize(new Vector3(matrix.M31, matrix.M32, matrix.M33));
         var pitch = MathF.Asin(Math.Clamp(-forward.Y, -1F, 1F));
-        var yaw = MathF.Atan2(forward.X, forward.Z);
-        var up = Vector3.Normalize(new Vector3(matrix.M21, matrix.M22, matrix.M23));
-        var roll = MathF.Asin(Math.Clamp(up.Y, -1F, 1F));
+        var singular = MathF.Abs(forward.Y) >= 0.9999999F;
+        var yaw = singular ? MathF.Atan2(-matrix.M13, matrix.M11) : MathF.Atan2(forward.X, forward.Z);
+        var roll = singular ? 0F : MathF.Atan2(matrix.M12, matrix.M22);
         const float toDegrees = 180F / MathF.PI;
         return new Vector3(pitch * toDegrees, yaw * toDegrees, roll * toDegrees);
     }

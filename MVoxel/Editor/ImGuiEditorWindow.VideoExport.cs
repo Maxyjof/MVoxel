@@ -218,6 +218,16 @@ internal sealed partial class ImGuiEditorWindow
                         SetStatus(UiText.Get("准备期间场景发生变化，已中止视频导出，请重新导出"));
                         return;
                     }
+                    // 在首帧渲染前确认可写，避免长时间采样后才发现目标目录无权限。
+                    try { Directory.CreateDirectory(batch.FramesDirectory); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        info.Phase = "failed";
+                        info.Message = ex.Message;
+                        info.UpdatedAt = NowMilliseconds();
+                        SetStatus(UiText.Format($"无法开始视频导出：{ex.Message}"));
+                        return;
+                    }
                     info.Phase = "rendering";
                     info.Message = UiText.Get("正在渲染视频帧");
                     info.UpdatedAt = NowMilliseconds();

@@ -577,7 +577,7 @@ public sealed class TransformComponent
     }
 
     /// <summary>
-    /// 层级约束：格变换父级只能携带自由变换子级以外的组合按模式规则判定
+    /// 层级约束：自由变换父级只能携带自由变换子级，格变换父级支持两种子级
     /// 该规则防止自由物体（相机）成为体素模型的父级后破坏整数对齐
     /// </summary>
     /// <param name="child">候选子对象的变换组件</param>

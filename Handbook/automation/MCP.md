@@ -4,6 +4,24 @@
 
 完整模式用 `tools/list` 获取工具及参数。客户端工具数量受限时加 `--compact`，用 `editor.commands` 查询，再通过 `editor.exec` 调用。例如查询 `{"prefix":"clip.","limit":10,"offset":0}`，再调用 `{"commandId":"clip.list","arguments":{}}`。可按 category 分类或用 query 搜索编号、标题和描述。离线 project.info 读取磁盘项目，当前编辑器的同名命令从 editor.exec 进入。
 
+## 不启动窗口，用 CLI 组装原生场景
+
+把以下内容保存为 UTF-8 的 arm.json，运行 `MVoxel.Cli.exe --build-scene arm.json Robot`。也可用 `-` 代替输入文件，从标准输入读取 JSON。目标必须是新目录。命令直接写入可编辑的主场景，返回项目路径、对象数和体素数。打开 Robot 可继续摆姿势。
+
+```json
+{"objects":[
+  {"name":"Body","pivot":[0,2,0],"cells":[{"at":[-2,0,-1],"to":[2,4,1],"rgba":[34,110,150]}]},
+  {"name":"Arm","parent":"Body","pivot":[3,3,0],"cells":[{"at":[3,0,0],"to":[3,3,0],"rgba":[248,175,48]}]},
+  {"name":"Hand","parent":"Arm","pivot":[3,0,0],"cells":[{"at":[3,-1,0],"rgba":[249,233,196]}]}
+]}
+```
+
+每个对象名称唯一，父对象排在子对象之前。pivot 是枢轴所在的格子，默认原点。at、to 是整数世界坐标，包含两端，省略 to 只写一格。后写覆盖先写。rgba 接受 RGB 或 RGBA 字节，可选 slot 和 flags 保存材质槽号及标记。材质资产需另行绑定。
+
+批量准备可直接用 --create-project、--import-mesh、--build-scene、--scene-info 和 --project-info。需要正在编辑的场景、撤销、交互或出图时再连接 MCP。后台空闲窗口会等待命令，导出和播放继续正常运行。
+
+用 scene.setParent 设置父对象，scene.setModelRotation 传入绝对欧拉角和可选的世界坐标 pivot。旋转父模型时子孙体素模型跟随此次角度变化。timeline.get 需要 path。material.create 的 path 从 Assets 内开始，如 Materials/Glow.material，省略 Assets/ 前缀。
+
 ## 交换体素文件与 Minecraft 结构
 
 - `project.importVox {"path":"D:/Models/sample.vox"}` 在项目里新建场景并切换，返回模型资产路径和 animationKeys。同名 .vox 会备份并更新已有同名模型。需要保留独立实例时，用 `project.createFromVox` 指定 vox 和空目录 folder。

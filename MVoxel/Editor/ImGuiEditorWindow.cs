@@ -611,6 +611,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private const double MaxFrameRate = 300.0;
     /// <summary>下一帧的目标时间戳，用累计方式避免节流漂移</summary>
     private long _frameLimitNextTicks;
+    private long _interactiveUntilMs;
 
     /// <summary>
     /// 把主循环节流到最高帧率。垂直同步关闭后 OpenTK 的循环不再受限，
@@ -619,6 +620,28 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private void LimitFrameRate()
     {
         var frequency = System.Diagnostics.Stopwatch.Frequency;
+        // 空闲后台按需唤醒。动画、导出、截图和模拟输入仍按正常帧率运行。
+        var nowMs = Environment.TickCount64;
+        var io = ImGui.GetIO();
+        if (_injectingEditorInput || IsFocused && (KeyboardState.IsAnyKeyDown || MouseState.IsAnyButtonDown ||
+            io.MouseDelta != Vector2.Zero || io.MouseWheel != 0 || io.MouseWheelH != 0))
+            _interactiveUntilMs = nowMs + 750;
+        var idle = !IsFocused || nowMs >= _interactiveUntilMs;
+        if (idle && !_injectingEditorInput && _inputFrames.Count == 0 && !_sceneGizmoDragging &&
+            !_clipPlaying && !_timelineWeatherPlaying && _activeExport is null &&
+            _exportQueue.Count == 0 && _exportSnapshot is null && _capturePath is null &&
+            !_projectOperation.IsRunning && _pendingActions.IsEmpty && _controlServer is { } server)
+        {
+            // 前台静止时保留交互响应。路径追踪仍在累积时沿用正常预算。
+            var accumulating = IsFocused && _renderViewportDrawn && _pipeline is not null &&
+                _renderSettings.PathTracingEnabled && _pipeline.AccumulatedSamples < _renderSettings.PathMaxAccumulatedSamples;
+            if (!accumulating)
+            {
+                _frameLimitNextTicks = 0;
+                server.WaitForRequest(WindowState == WindowState.Minimized ? 200 : IsFocused ? 16 : 80);
+                return;
+            }
+        }
         var budgetTicks = (long)(frequency / MaxFrameRate);
         if (budgetTicks <= 0) return;
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1961,7 +1984,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         {
             var objects = _sceneDocument?.Objects ?? new List<SceneObject>();
             if (_revealHierarchySelection is not null) ImGui.SetNextItemOpen(true, ImGuiCond.Always);
-            if (ImGui.TreeNodeEx($"{(_sceneDocumentDirty ? "*" : "")}{ActiveEditingName}###ActiveScene_{_sceneDocument?.SceneId}", ImGuiTreeNodeFlags.DefaultOpen))
+            var sceneOpen = ImGui.TreeNodeEx($"{(_sceneDocumentDirty ? "*" : "")}{ActiveEditingName}###ActiveScene_{_sceneDocument?.SceneId}", ImGuiTreeNodeFlags.DefaultOpen);
+            HierarchyDropTarget(null);
+            if (sceneOpen)
             {
                 if (objects.Count == 0)
                 {
@@ -2054,6 +2079,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             _revealHierarchySelection = null;
         }
         var rowClicked = ImGui.IsItemClicked();
+        HierarchyDragSource(sceneObject);
+        HierarchyDropTarget(sceneObject.Id);
         var treeCursor = ImGui.GetCursorScreenPos();
         var rightEdge = ImGui.GetWindowPos().X + ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X -
                         (ImGui.GetScrollMaxY() > 0F ? ImGui.GetStyle().ScrollbarSize : 0F) - ImGui.GetScrollX();
@@ -2064,6 +2091,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var rowSelectableClicked = ImGui.InvisibleButton($"##SceneObjectRow_{sceneObject.Id}",
             new Vector2(Math.Max(1F, rowWidth - 48F), rowHeight));
         var rowSelectableHovered = ImGui.IsItemHovered();
+        HierarchyDragSource(sceneObject);
+        HierarchyDropTarget(sceneObject.Id);
         ImGui.SetCursorScreenPos(treeCursor);
 
         var fullRowMax = new Vector2(rowMin.X + rowWidth, rowTop + rowHeight);

@@ -19,6 +19,10 @@ internal sealed class EditorControlServer : IDisposable
     private sealed record PendingRequest(JsonElement Request, TaskCompletionSource<object?> Completion);
     private readonly CancellationTokenSource _cancellation = new();
     private Task? _worker;
+    private readonly AutoResetEvent _requestReady = new(false);
+
+    // 后台窗口休眠时，管道命令无需等到下一次低频刷新。
+    internal void WaitForRequest(int milliseconds) => _requestReady.WaitOne(milliseconds);
     private readonly ConcurrentQueue<PendingRequest> _pendingRequests = new();
 
 
@@ -80,6 +84,7 @@ internal sealed class EditorControlServer : IDisposable
                     using var document = JsonDocument.Parse(line, RequestJsonOptions);
                     var completion = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
                     _pendingRequests.Enqueue(new PendingRequest(document.RootElement.Clone(), completion));
+                    _requestReady.Set();
                     object? result;
                     try { result = await completion.Task.WaitAsync(TimeSpan.FromSeconds(30), _cancellation.Token); }
                     catch (TimeoutException)
@@ -123,6 +128,7 @@ internal sealed class EditorControlServer : IDisposable
         while (_pendingRequests.TryDequeue(out var pending))
             pending.Completion.TrySetCanceled();
         try { _worker?.Wait(TimeSpan.FromSeconds(1)); } catch (Exception) { }
+        if (_worker is null || _worker.IsCompleted) _requestReady.Dispose();
         _cancellation.Dispose();
         if (_worker is null) return;
         try

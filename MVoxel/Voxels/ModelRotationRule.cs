@@ -59,6 +59,30 @@ public static class ModelRotationRule
             return false;
         }
 
+        // 正交旋转只交换或反转整数轴。直接遍历非空格，避免混合奇偶边长在半格边界丢失体素。
+        var matrix = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(rotation));
+        static int Sign(float n) => n > .5F ? 1 : n < -.5F ? -1 : 0;
+        static bool Aligned(float n) => MathF.Abs(n - Sign(n)) < 1e-6F;
+        if (Aligned(matrix.M11) && Aligned(matrix.M12) && Aligned(matrix.M13) &&
+            Aligned(matrix.M21) && Aligned(matrix.M22) && Aligned(matrix.M23) &&
+            Aligned(matrix.M31) && Aligned(matrix.M32) && Aligned(matrix.M33))
+        {
+            var x = new VoxelCoord64(Sign(matrix.M11), Sign(matrix.M12), Sign(matrix.M13));
+            var y = new VoxelCoord64(Sign(matrix.M21), Sign(matrix.M22), Sign(matrix.M23));
+            var z = new VoxelCoord64(Sign(matrix.M31), Sign(matrix.M32), Sign(matrix.M33));
+            static long Axis(long n, long min, long max, VoxelCoord64 direction) =>
+                direction.X + direction.Y + direction.Z < 0 ? n - max : n - min;
+            foreach (var (point, value) in source.EnumerateOccupied())
+            {
+                var a = Axis(point.X, minimum.X, maximum.X, x);
+                var b = Axis(point.Y, minimum.Y, maximum.Y, y);
+                var c = Axis(point.Z, minimum.Z, maximum.Z, z);
+                result.Set(anchor + new VoxelCoord64(a*x.X + b*y.X + c*z.X,
+                    a*x.Y + b*y.Y + c*z.Y, a*x.Z + b*y.Z + c*z.Z), value);
+            }
+            return true;
+        }
+
         var center = new Vector3(
             (minimum.X + maximum.X + 1) * .5F,
             (minimum.Y + maximum.Y + 1) * .5F,

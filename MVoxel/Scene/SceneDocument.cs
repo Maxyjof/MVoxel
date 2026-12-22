@@ -484,7 +484,7 @@ public sealed class SceneGraph
             parent = Find(parentId.Value) ?? throw new KeyNotFoundException($"Parent does not exist: {parentId}");
             if (!parent.Transform.CanBeParentOf(child.Transform))
             {
-                throw new InvalidOperationException("Grid transform objects can only contain free-transform children.");
+                throw new InvalidOperationException("Free transform objects can only contain free-transform children.");
             }
 
             for (var current = parent; current is not null; current = current.ParentId is null ? null : Find(current.ParentId.Value))

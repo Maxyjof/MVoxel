@@ -180,7 +180,7 @@ internal sealed class ObjectVoxelStore
     /// <summary>
     /// 根据层级树与对象组件生成可见模型的合成次序
     /// </summary>
-    private static List<ObjectVoxelRenderEntry> GetVisibleEntries(SceneDocument scene, uint cameraMask, bool useSceneVisibility)
+    internal static List<ObjectVoxelRenderEntry> GetVisibleEntries(SceneDocument scene, uint cameraMask, bool useSceneVisibility)
     {
         ArgumentNullException.ThrowIfNull(scene);
         var byParent = scene.Objects.Where(item => item.ParentId is not null)

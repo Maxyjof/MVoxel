@@ -4169,6 +4169,7 @@
   "缩放基准元数据损坏（{0}），已保留原文件：{1}": "Scale reference metadata corrupted ({0}), original file preserved: {1}",
   "缩放失败：{0}": "Scale Failed: {0}",
   "缩放工具": "Scale Tool",
+  "旋转模型": "Rotate Model",
   "缩放模型": "Scale Model",
   "缩放结果无法应用到对象": "Scale Result Cannot Be Applied to Object",
   "缩放结果超过单次处理上限，请降低倍率": "Scaling result exceeds single-process limit; please reduce scale",

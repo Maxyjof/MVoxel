@@ -77,6 +77,8 @@ internal static partial class Program
     {
         Console.WriteLine("MVoxel CLI");
         Console.WriteLine("  --mcp");
+        Console.WriteLine("  --build-scene <scene.json|-> <new-project-directory>");
+        Console.WriteLine("      Build an editable native project offline from named voxel parts. No editor required.");
         Console.WriteLine(UiText.Get("      启动 MCP stdio 服务"));
         Console.WriteLine(UiText.Get("  --editor-directory <MVoxel.exe 所在目录>"));
         Console.WriteLine(UiText.Get("      CLI 与编辑器分目录部署时显式指定控制端点位置，可与 --mcp 或编辑器命令组合"));
@@ -143,6 +145,8 @@ internal static partial class Program
     {
         switch (args[0].ToLowerInvariant())
         {
+            case "--build-scene" when args.Length == 3:
+                return BuildOfflineScene(args[1], args[2]);
             case "--project-info" when args.Length == 2:
             {
                 var project = ProjectLayout.Open(args[1]);
@@ -246,7 +250,7 @@ internal static partial class Program
                 var templateId = ProjectTemplateId.Empty;
                 if (args.Length == 4 && !Enum.TryParse(args[3], true, out templateId))
                     throw new ArgumentException(UiText.Format($"未知项目模板：{args[3]}"));
-                var project = ProjectLayout.Create(args[1], args.Length == 3 ? args[2] : null);
+                var project = ProjectLayout.Create(args[1], args.Length >= 3 ? args[2] : null);
                 ProjectTemplateCatalog.Populate(project, templateId);
                 Console.WriteLine(UiText.Format($"已创建项目：{project.Manifest.Name}"));
                 Console.WriteLine(UiText.Format($"模板：{ProjectTemplateCatalog.Get(templateId).Name}"));
@@ -855,7 +859,7 @@ internal static partial class Program
         new { name = "editor.showPanelMenu", description = UiText.Get("打开检查器停靠面板的窗口创建菜单"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.showWindowMenu", description = UiText.Get("在编辑器中打开窗口分类菜单"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.captureWindow", description = UiText.Get("从 Vulkan 帧捕获编辑器画面（不含系统标题栏），不受窗口遮挡影响；使用 editor.captureStatus 查询"), inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },
-        new { name = "editor.captureView", description = UiText.Get("保存渲染PNG；默认路径追踪，pathTracing=false 使用实时渲染，captureStatus返回采样元数据，已有文件不会覆盖"), inputSchema = new { type = "object", properties = new { path = new { type = "string" }, cameraName = new { type = "string", description = UiText.Get("可选的场景相机名称，名称必须唯一") }, width = new { type = "integer", minimum = 16, maximum = 8192 }, height = new { type = "integer", minimum = 16, maximum = 8192 }, samples = new { type = "integer", minimum = 1, maximum = 16384, description = UiText.Get("路径追踪累积样本数，默认128") }, pathTracing = new { type = "boolean", description = UiText.Get("是否使用路径追踪，默认 true") }, sunShadowMethod = new { type = "string", @enum = new[] { "Progressive", "Reconstructed", "ShadowMap" } }, rain = new { type = "number", minimum = 0, maximum = 1 }, snow = new { type = "number", minimum = 0, maximum = 1 }, heatHaze = new { type = "number", minimum = 0, maximum = 1 }, storm = new { type = "number", minimum = 0, maximum = 1 }, lightning = new { type = "number", minimum = 0, maximum = 4 }, weatherSeed = new { type = "integer", minimum = 0, maximum = 65535 }, weatherViewDistance = new { type = "number", minimum = 1, maximum = 256 }, weatherTime = new { type = "number", minimum = 0, maximum = 1000000, description = UiText.Get("固定天气时刻（秒）；省略时使用当前时间轴帧") }, timelinePath = new { type = "string", description = UiText.Get("相对 Assets 的 .mvtimeline.json；给出后按时间轴采样对象轨道") }, timelineFrame = new { type = "integer", minimum = 0, maximum = 10000000, description = UiText.Get("按该帧应用对象与天气轨道；指定了 timelinePath 时省略为 0") }, waterFiltering = new { type = "number", minimum = 0, maximum = 2 }, hardwareAcceleration = new { type = "boolean" }, timeoutSeconds = new { type = "integer", minimum = 1, maximum = 600 }, directSampling = new { type = "boolean" }, lightTree = new { type = "boolean" }, denoise = new { type = "boolean" }, position = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 }, target = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 } }, required = new[] { "path" } } },
+        new { name = "editor.captureView", description = UiText.Get("保存渲染PNG；默认路径追踪，pathTracing=false 使用实时渲染，captureStatus返回采样元数据，已有文件不会覆盖"), inputSchema = new { type = "object", properties = new { path = new { type = "string" }, cameraName = new { type = "string", description = UiText.Get("可选的场景相机名称，名称必须唯一") }, width = new { type = "integer", minimum = 16, maximum = 8192 }, height = new { type = "integer", minimum = 16, maximum = 8192 }, samples = new { type = "integer", minimum = 1, maximum = 16384, description = UiText.Get("路径追踪累积样本数，默认128") }, pathTracing = new { type = "boolean", description = UiText.Get("是否使用路径追踪，默认 true") }, sunShadowMethod = new { type = "string", @enum = new[] { "Progressive", "Reconstructed", "ShadowMap" } }, rain = new { type = "number", minimum = 0, maximum = 1 }, snow = new { type = "number", minimum = 0, maximum = 1 }, heatHaze = new { type = "number", minimum = 0, maximum = 1 }, storm = new { type = "number", minimum = 0, maximum = 1 }, lightning = new { type = "number", minimum = 0, maximum = 4 }, weatherSeed = new { type = "integer", minimum = 0, maximum = 65535 }, weatherViewDistance = new { type = "number", minimum = 1, maximum = 256 }, weatherTime = new { type = "number", minimum = 0, maximum = 1000000, description = UiText.Get("固定天气时刻（秒）；省略时使用当前时间轴帧") }, timelinePath = new { type = "string", description = UiText.Get("相对 Assets 的 .mvtimeline.json；给出后按时间轴采样对象轨道") }, timelineFrame = new { type = "integer", minimum = 0, maximum = 10000000, description = UiText.Get("按该帧应用对象与天气轨道；指定了 timelinePath 时省略为 0") }, waterFiltering = new { type = "number", minimum = 0, maximum = 2 }, hardwareAcceleration = new { type = "boolean" }, timeoutSeconds = new { type = "integer", minimum = 1, maximum = 7200 }, directSampling = new { type = "boolean" }, lightTree = new { type = "boolean" }, denoise = new { type = "boolean" }, position = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 }, target = new { type = "array", items = new { type = "number" }, minItems = 3, maxItems = 3 } }, required = new[] { "path" } } },
         new { name = "editor.selectObject", description = UiText.Get("选中场景对象，供界面验证使用"), inputSchema = new { type = "object", properties = new { id = new { type = "string", description = UiText.Get("对象标识，优先使用") }, name = new { type = "string", description = UiText.Get("对象名称，id 缺省时按名称精确匹配") } } } },
         new
         {

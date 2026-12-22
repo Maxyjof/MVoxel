@@ -1538,6 +1538,7 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private void PrepareGridDragInstanceWorlds(SceneObject sceneObject)
     {
+        _rotatingSubtreePreview = false;
         _dragInstanceObjectId = StableId.Empty;
         _dragInstanceStaticWorld = null;
         _dragInstanceObjectWorld = null;
@@ -1560,6 +1561,25 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
         RefreshRuntimeMaterialTable();
+        if (_sceneGizmoDragRotation && sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel))
+        {
+            var ids = ModelDescendants(sceneObject).Select(item => item.Id).ToHashSet();
+            if (ids.Count != 0)
+            {
+                ids.Add(sceneObject.Id);
+                var entries = ObjectVoxelStore.GetVisibleEntries(_sceneDocument, uint.MaxValue, true);
+                var moving = _objectVoxels.Compose(entries.Where(entry => ids.Contains(entry.ObjectId)),
+                    remap: RemapRuntimeMaterial);
+                if (!_scenePipeline.CanUseDragPreview(moving.OccupiedVoxelCount)) return;
+                _dragInstanceObjectWorld = moving;
+                _dragInstanceStaticWorld = _objectVoxels.Compose(entries.Where(entry => !ids.Contains(entry.ObjectId)),
+                    remap: RemapRuntimeMaterial);
+                _dragInstanceStaticPrepared = null;
+                _dragInstanceObjectId = sceneObject.Id;
+                _rotatingSubtreePreview = true;
+                return;
+            }
+        }
         // 只缓存最贵的“对象世界副本”：静态世界取决于组合世界版本，每次拖动后都会变，
         // 但它通常很小（单对象场景下为空），每次重新合成即可
         var objectCacheHit = _dragInstanceCacheObjectWorld is not null &&
@@ -2129,6 +2149,13 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>按世界轴把模型绕自身包围盒中心旋转 90 度</summary>
     private void RotateModelObjectBy90(SceneObject sceneObject, int axisIndex)
     {
+        if (sceneObject.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel) is { } model &&
+            ModelDescendants(sceneObject).Count > 0)
+        {
+            var target = AddAxisRotation(ReadModelRotation(sceneObject), axisIndex, MathF.PI / 2);
+            ApplyModelRotation(sceneObject, model, RotationFromDegrees(target), target);
+            return;
+        }
         // 曲线对象的体素由曲线推算，直接转体素会在下次重建时被覆盖，改为旋转曲线点后重建
         if (sceneObject.Components.Any(SceneComponentTypes.IsCurveRenderer) &&
             !sceneObject.Components.Any(SceneComponentTypes.IsVoxelModel))

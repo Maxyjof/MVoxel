@@ -586,7 +586,7 @@ internal sealed partial class ImGuiEditorWindow
         var previousScale = SceneComponentTypes.ReadVoxelModel(component);
         var changes = world.EnumerateOccupied().ToDictionary(cell => cell.Coordinate, _ => default(VoxelValue));
         foreach (var cell in replacement.EnumerateOccupied()) changes[cell.Coordinate] = cell.Value;
-        _voxelHistory.Execute(new VoxelStrokeCommand(UiText.Get("缩放模型"), world,
+        _voxelHistory.Execute(new VoxelStrokeCommand(modelAfter is not null || scale is null ? UiText.Get("旋转模型") : UiText.Get("缩放模型"), world,
             changes.Select(cell => (cell.Key, cell.Value)), ObjectEditCallback(sceneObject.Id, forward =>
             {
                 sceneObject.Transform.SetGrid(forward ? after : before);

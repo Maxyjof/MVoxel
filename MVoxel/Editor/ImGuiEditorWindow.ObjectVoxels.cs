@@ -256,6 +256,7 @@ internal sealed partial class ImGuiEditorWindow
                 Model = string.Empty, SourceSegment = string.Empty, SourceOrigin = null, VoxelCount = _objectVoxels.GetOrCreate(id).OccupiedVoxelCount,
             });
             transform?.Invoke(forward);
+            if (_deferRotationRebuild) return;
             if (changedCells is not null && TryApplyIncrementalObjectEdit(id, changedCells)) return;
             RebuildObjectVoxelWorld();
         };
