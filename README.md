@@ -67,6 +67,21 @@ On Windows x64, extract the entire ZIP and run `MVoxel.exe`. Select **English** 
 | 05 | [编排双人表演](https://itch.io/t/7853618/mvoxel-05-a-conversation-in-six-frames-of-silence) | 错开两个跳跃片段，在六帧停顿里加入反应，再导出视频 |
 | 06 | [把摄影棚搬到海边](https://itch.io/t/7853620/a-sunset-in-voxels-two-ways-to-make-an-ocean-in-mvoxel) | 对比连续波面与方块浪，设置日落和远雾 |
 | 07 | [导入自己的角色](https://itch.io/t/7853630/bring-a-magicavoxel-vox-character-into-mvoxel-what-survives-a-round-trip) | 检查 MagicaVoxel `.vox` 形状动画，回读静态导出件 |
+| 08 | [搭一栋海边小屋](https://itch.io/t/7858900/mvoxel-08-build-a-seaside-cabin-with-a-centered-roof) | 从奇数宽地板搭出对称屋顶 |
+| 09 | [用切面查看室内](https://itch.io/t/7858902/mvoxel-09-look-inside-your-cabin-with-slice-view) | 切开屋顶后调整窗框，退出切面看全貌 |
+| 10 | [小屋家具布局](https://itch.io/t/7858903/mvoxel-10-furnish-a-tiny-cabin-and-keep-the-doorway-clear) | 安排桌椅与书架，给门口留出通道 |
+| 11 | [金属、玻璃与灯](https://itch.io/t/7858904/mvoxel-11-make-metal-glass-and-a-lamp-with-three-equal-cubes) | 同一机位比较粗糙度、透光和发光 |
+| 12 | [点亮夜景](https://itch.io/t/7858908/mvoxel-12-light-the-way-home-with-moonlight-and-lanterns) | 给暖色窗灯配冷色月光 |
+| 13 | [从一棵树到一片林](https://itch.io/t/7858909/mvoxel-13-turn-one-tree-into-a-grove-with-array-fill) | 用阵列和种子打破重复 |
+| 14 | [雪山与方块海](https://itch.io/t/7858911/mvoxel-14-shape-an-island-with-block-waves-water-and-snow) | 调海岸线、雪线和方块浪 |
+| 15 | [导入 Minecraft 存档](https://itch.io/t/7858912/mvoxel-15-import-a-minecraft-java-world-and-hide-one-tree) | 选择区块并单独隐藏一棵树 |
+| 16 | [沿弯路排灯笼](https://itch.io/t/7860069/mvoxel-16-curve-an-island-path-and-line-it-with-lanterns) | 平滑贝塞尔曲线，沿路径布置四盏灯 |
+| 17 | [同一机位四种天气](https://itch.io/t/7860156/mvoxel-17-four-kinds-of-weather-one-island-and-a-fixed-camera) | 固定相机比较晴、雾、雨、雪 |
+| 18 | [七秒看日出日落](https://itch.io/t/7860560/mvoxel-18-fit-sunrise-and-sunset-into-seven-seconds) | 把昼夜变化绑定到时间轴并导出视频 |
+| 19 | [给 Pip 装手脚](https://itch.io/t/7860640/mvoxel-19-give-pip-a-wave-with-a-shoulder-pivot) | 拖放建立父子层级，绕肩膀挥手 |
+| 20 | [第一次走路](https://itch.io/t/7860686/mvoxel-20-animate-pips-first-walk-cycle-in-four-poses) | 用四个姿势和位置轨制作循环步态 |
+
+第 19 课从 0.12.0 开始支持层级拖放。先给 Pip 装上四肢，再用第 20 课的四个姿势制作走路循环。
 
 ## 文档
 
