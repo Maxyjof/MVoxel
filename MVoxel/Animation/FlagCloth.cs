@@ -9,6 +9,90 @@ internal static class FlagCloth
 {
     private readonly record struct Link(int A, int B, float Length, float Stiffness);
 
+    internal sealed class Contacts(bool selfCollision, bool surfaceCollision)
+    {
+        internal bool Self { get; } = selfCollision;
+        internal bool Surface { get; } = surfaceCollision;
+        internal int SelfContacts, SurfaceContacts;
+        private int _remainingPairs = 12_000_000;
+
+        internal void CheckBudget(int cells, int frames, Pose[]? poses)
+        {
+            if (!Self && !Surface) return;
+            // 转身使用 18 个子步，是平移的 6 倍。先检查总工作量，避免提交后才发现过大。
+            int cost = frames;
+            if (poses != null)
+                for (int i = 1; i < poses.Length; i++)
+                    if (poses[i].Rotation != poses[i - 1].Rotation) cost += 5;
+            if (cells * cost > 65536)
+                throw new InvalidOperationException(UiText.Get("精细碰撞超过预算，请缩短片段、减少转身或缩小布片。"));
+        }
+
+        internal void CountPair()
+        {
+            if (--_remainingPairs < 0)
+                throw new InvalidOperationException(UiText.Get("自碰撞局部过密，请减小折叠幅度或缩短片段。"));
+        }
+    }
+
+    // 每次投影重建均匀网格。每个格用数组串联，按质点编号固定遍历，避免逐子步分配大量小集合。
+    private sealed class LayerGrid(int count, int width, Contacts contacts)
+    {
+        private const float Thickness = 1.08f;
+        private readonly Dictionary<(int, int, int), int> _heads = new(count);
+        private readonly int[] _next = new int[count];
+        private readonly Vector3[] _push = new Vector3[count];
+        private readonly int[] _hits = new int[count];
+
+        internal void Separate(Vector3[] points, Vector3[] start, float[] radii)
+        {
+            _heads.Clear();
+            Array.Clear(_push);
+            Array.Clear(_hits);
+            for (int i = 0; i < points.Length; i++)
+            {
+                var p = points[i];
+                int cx = Bucket(p.X), cy = Bucket(p.Y), cz = Bucket(p.Z);
+                // 桶宽为两倍厚度，查询区间在每轴最多涉及两个桶。
+                int x0 = Bucket(p.X - Thickness), x1 = Bucket(p.X + Thickness);
+                int y0 = Bucket(p.Y - Thickness), y1 = Bucket(p.Y + Thickness);
+                int z0 = Bucket(p.Z - Thickness), z1 = Bucket(p.Z + Thickness);
+                for (int z = z0; z <= z1; z++)
+                for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (!_heads.TryGetValue((x, y, z), out var head)) continue;
+                    for (int j = head; j >= 0; j = _next[j])
+                    {
+                        contacts.CountPair();
+                        if (Math.Abs(i / width - j / width) <= 1 && Math.Abs(i % width - j % width) <= 1)
+                            continue; // 同一面片中的结构邻居由抗拉、抗剪约束处理。
+                        if (radii[i] == 0 && radii[j] == 0) continue;
+                        var delta = p - points[j];
+                        var length2 = delta.LengthSquared();
+                        if (length2 >= Thickness * Thickness) continue;
+                        // 两层已互换方向时按子步起点的法线推回原侧；完全重合时也有确定的分离方向。
+                        var old = start[i] - start[j];
+                        var normal = length2 < 1e-10f || Vector3.Dot(old, delta) < 0 ? old : delta;
+                        normal = normal.LengthSquared() < 1e-10f ? Vector3.UnitZ : Vector3.Normalize(normal);
+                        var push = normal * (Thickness - Vector3.Dot(normal, delta));
+                        if (radii[i] > 0 && radii[j] > 0) push *= .5f;
+                        if (radii[i] > 0) { _push[i] += push; _hits[i]++; }
+                        if (radii[j] > 0) { _push[j] -= push; _hits[j]++; }
+                        contacts.SelfContacts++;
+                    }
+                }
+                var key = (cx, cy, cz);
+                _next[i] = _heads.GetValueOrDefault(key, -1);
+                _heads[key] = i;
+            }
+            for (int i = 0; i < points.Length; i++)
+                if (_hits[i] > 0) points[i] += _push[i] / _hits[i];
+
+            static int Bucket(float value) => (int)MathF.Floor(value / (2 * Thickness));
+        }
+    }
+
     // 所有位置都相对于初始布片左上角。相对首帧的旋转绕根枢轴进行。
     internal readonly record struct Pose(Vector3 Pivot, Vector3 Offset, Quaternion Rotation)
     {
@@ -22,7 +106,8 @@ internal static class FlagCloth
     }
 
     internal static IEnumerable<VoxelWorld> Bake(VoxelWorld source, int frames, float wind, float gravity, long? floor,
-        bool cape = false, VoxelWorld? collider = null, Pose[]? poses = null, bool colliderFollowsRoot = false)
+        bool cape = false, VoxelWorld? collider = null, Pose[]? poses = null, bool colliderFollowsRoot = false,
+        Contacts? contacts = null)
     {
         if (!source.TryGetBounds(out var min, out var max)) throw new ArgumentException(nameof(source));
         var width = checked((int)(max.X - min.X + 1));
@@ -64,6 +149,9 @@ internal static class FlagCloth
 
         var previous = (Vector3[])pos.Clone();
         var safe = collider is not null ? (Vector3[])pos.Clone() : null;
+        var layers = contacts?.Self == true ? new LayerGrid(pos.Length, width, contacts) : null;
+        bool surface = collider != null && contacts?.Surface == true;
+        var start = layers != null || surface ? new Vector3[pos.Length] : null;
         var constraints = links.ToArray();
         var distances = new Dictionary<VoxelCoord64, float>(pos.Length);
         var body = Pose.Identity;
@@ -81,6 +169,7 @@ internal static class FlagCloth
             {
                 float time = frame / 30f + step * dt;
                 var before = body;
+                if (start != null) pos.CopyTo(start, 0);
                 if (poses != null)
                 {
                     // 仅挂点直接随动。自由质点沿用世界坐标中的前一子步速度，由布面约束传递拉力。
@@ -133,6 +222,12 @@ internal static class FlagCloth
                         if (moveA) pos[link.A] += correction;
                         if (moveB) pos[link.B] -= correction;
                     }
+                    if (pass is 2 or 5)
+                    {
+                        layers?.Separate(pos, start!, radii);
+                        if (surface)
+                            SurfaceContact(width, pos, start!, radii, collider!, origin, before, body, contacts!);
+                    }
                     for (int i = 0; i < pos.Length; i++)
                     {
                         // 限制质点与最近挂点的最大距离，避免迭代次数有限时长布下垂拉长。
@@ -151,6 +246,61 @@ internal static class FlagCloth
                 }
             }
             yield return Rasterize(origin, width, height, pos, colors, distances, collider, body);
+        }
+    }
+
+    // 每条边只访问一次，面中心使用四点等权插值。在障碍局部空间扫掠，按可动节点数分配位移。
+    // 后续仍执行挂点、地面及逐点碰撞约束，防止修正一条边时把端点推入另一面。
+    private static void SurfaceContact(int width, Vector3[] pos, Vector3[] start, float[] radii,
+        VoxelWorld collider, VoxelCoord64 origin, Pose before, Pose body, Contacts contacts)
+    {
+        for (int i = 0; i < pos.Length; i++)
+        {
+            bool left = i % width != 0;
+            if (left) Sweep(i, i - 1);
+            if (i < width) continue;
+            Sweep(i, i - width);
+            if (left) Sweep(i, i - 1, i - width, i - width - 1);
+        }
+
+        void Sweep(int a, int b, int c = -1, int d = -1)
+        {
+            bool quad = c >= 0;
+            int movable = (radii[a] > 0 ? 1 : 0) + (radii[b] > 0 ? 1 : 0);
+            if (quad) movable += (radii[c] > 0 ? 1 : 0) + (radii[d] > 0 ? 1 : 0);
+            if (movable == 0) return;
+            int count = quad ? 4 : 2;
+            var p = before.Inverse((start[a] + start[b] + (quad ? start[c] + start[d] : Vector3.Zero)) / count);
+            var q = body.Inverse((pos[a] + pos[b] + (quad ? pos[c] + pos[d] : Vector3.Zero)) / count);
+            var accepted = Slide(collider, origin, p, q);
+            // 迭代间其他约束可能把采样点夹回实体。尝试从最近的外露面退出。
+            var cell = Cell(accepted);
+            if (collider.TryGet(WorldCell(origin, cell), out _))
+            {
+                float best = float.PositiveInfinity;
+                var outside = accepted;
+                for (int axis = 0; axis < 3; axis++)
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    var neighbor = cell;
+                    neighbor[axis] += sign;
+                    if (collider.TryGet(WorldCell(origin, neighbor), out _)) continue;
+                    float face = cell[axis] + .501f * sign;
+                    float distance = MathF.Abs(face - accepted[axis]);
+                    if (distance >= best) continue;
+                    best = distance;
+                    outside = accepted;
+                    outside[axis] = face;
+                }
+                accepted = outside;
+            }
+            if (accepted == q) return;
+            var push = Vector3.Transform(accepted - q, body.Rotation) * ((float)count / movable);
+            if (radii[a] > 0) pos[a] += push;
+            if (radii[b] > 0) pos[b] += push;
+            if (quad && radii[c] > 0) pos[c] += push;
+            if (quad && radii[d] > 0) pos[d] += push;
+            contacts.SurfaceContacts++;
         }
     }
 

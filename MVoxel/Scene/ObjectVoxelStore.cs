@@ -488,7 +488,14 @@ internal sealed class ObjectVoxelStore
                     owners[sourceChunks[index].Coordinate] = objectId;
             }
 
-            if (world.OccupiedVoxelCount < ParallelComposeThreshold)
+            // 快照已包含所有目标区块，达到并行阈值即可停止，不再为此遍历整张世界字典。
+            var remaining = ParallelComposeThreshold;
+            foreach (var source in sourceChunks)
+            {
+                remaining -= source.Chunk.OccupiedCount;
+                if (remaining <= 0) break;
+            }
+            if (remaining > 0)
             {
                 foreach (var source in sourceChunks) ComposeChunk(chunks, source, objectId, remap, cancellation);
                 continue;
@@ -524,7 +531,18 @@ internal sealed class ObjectVoxelStore
     {
         cancellation.ThrowIfCancellationRequested();
         if (source.Chunk.OccupiedCount == 0) return;
-        var target = chunks.GetOrAdd(source.Coordinate, _ => new SparseVoxelChunk());
+        if (!chunks.TryGetValue(source.Coordinate, out var target))
+        {
+            // 对象顺序合成，每个对象内同一区块只有一个写者。首个对象可整块独立复制，
+            // 后续重叠对象仍逐格覆盖；材质映射存在时仍须对每格调用一次。
+            if (remap is null)
+            {
+                chunks[source.Coordinate] = source.Chunk.Clone();
+                return;
+            }
+            target = new SparseVoxelChunk(source.Chunk.OccupiedCount);
+            chunks[source.Coordinate] = target;
+        }
         foreach (var (index, value) in source.Chunk.Snapshot)
             target.SetIndex(index, remap is null ? value : remap(objectId, value));
     }

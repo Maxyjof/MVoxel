@@ -56,6 +56,7 @@ internal sealed partial class ImGuiEditorWindow
         try
         {
             PrepareAnimationPreview(originalScene, originalWorlds, previewClip, timeline, frame);
+            if (!strict) UpdatePreviewProbes();
             preparing = false;
             _timelinePreviewError = string.Empty;
             return render();

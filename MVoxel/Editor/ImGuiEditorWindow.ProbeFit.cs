@@ -207,6 +207,7 @@ internal sealed partial class ImGuiEditorWindow
             id = target.Id.ToString(), name = target.Name, sourceId = source?.Id.ToString(), padding, changed,
             wouldChange = plan.Previous != next,
             lastBake,
+            previewBake = PreviewProbeStatus(target.Id),
             previousSize = new[] { plan.Previous.SizeX, plan.Previous.SizeY, plan.Previous.SizeZ },
             size = new[] { next.SizeX, next.SizeY, next.SizeZ },
             offset = new[] { next.OffsetX, next.OffsetY, next.OffsetZ },

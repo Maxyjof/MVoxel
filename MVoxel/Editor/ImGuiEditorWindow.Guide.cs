@@ -18,8 +18,8 @@ internal sealed partial class ImGuiEditorWindow
     private bool _guideReference;
     private string? _guideAnchor;
     private bool _guideScrollTop;
-    private static readonly string[] GuidePageNames = [UiText.Get("快速入门"), UiText.Get("视角与绘制"), UiText.Get("对象与图层"), UiText.Get("资产与渲染"), UiText.Get("动画"), UiText.Get("脚本生成器"), UiText.Get("插件开发"), UiText.Get("MagicaVoxel 迁移"), UiText.Get("撤销与重做"), UiText.Get("骨骼"), UiText.Get("修改器"), UiText.Get("材质预设"), UiText.Get("探针布置"), UiText.Get("人体骨架"), UiText.Get("人体绑定"), UiText.Get("布料"), UiText.Get("物理骨骼"), UiText.Get("权重")];
-    private static readonly string[] GuideFiles = ["快速入门.md", "视角与绘制.md", "对象与图层.md", "资产与渲染.md", "动画.md", "脚本生成器.md", "插件开发.md", "MagicaVoxel迁移.md", "撤销与重做.md", "骨骼.md", "修改器.md", "材质预设.md", "探针布置.md", "人体骨架.md", "人体绑定.md", "布料.md", "物理骨骼.md", "权重.md"];
+    private static readonly string[] GuidePageNames = [UiText.Get("快速入门"), UiText.Get("视角与绘制"), UiText.Get("对象与图层"), UiText.Get("资产与渲染"), UiText.Get("动画"), UiText.Get("脚本生成器"), UiText.Get("插件开发"), UiText.Get("MagicaVoxel 迁移"), UiText.Get("撤销与重做"), UiText.Get("骨骼"), UiText.Get("修改器"), UiText.Get("材质预设"), UiText.Get("探针布置"), UiText.Get("人体骨架"), UiText.Get("人体绑定"), UiText.Get("布料"), UiText.Get("物理骨骼"), UiText.Get("权重"), UiText.Get("全身蒙皮")];
+    private static readonly string[] GuideFiles = ["快速入门.md", "视角与绘制.md", "对象与图层.md", "资产与渲染.md", "动画.md", "脚本生成器.md", "插件开发.md", "MagicaVoxel迁移.md", "撤销与重做.md", "骨骼.md", "修改器.md", "材质预设.md", "探针布置.md", "人体骨架.md", "人体绑定.md", "布料.md", "物理骨骼.md", "权重.md", "全身蒙皮.md"];
 
     private void OpenGuide(int page)
     {

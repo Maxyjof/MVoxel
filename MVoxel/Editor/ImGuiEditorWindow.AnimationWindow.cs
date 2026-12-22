@@ -77,6 +77,7 @@ internal sealed partial class ImGuiEditorWindow
                     root.Components.Add(SceneComponentTypes.CreateAnimation(data));
                     BindClip(root, data, path);
                 }
+                DrawActionLibrary(root, null);
                 if (ClipButton(UiText.Get("使用已有片段"))) ImGui.OpenPopup("##existingClip");
                 if (ImGui.BeginPopup("##existingClip"))
                 {
@@ -156,6 +157,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         var width = ImGui.GetContentRegionAvail().X;
         DrawClipChooser(root, animation);
+        DrawActionLibrary(root, animation);
         if (LoadAnimationClip(animation.ClipAsset) is not { } clip)
         {
             if (!string.IsNullOrWhiteSpace(_clipAsset) && ClipButton(UiText.Get("新建片段"))) CreateBoundClip(root, animation);

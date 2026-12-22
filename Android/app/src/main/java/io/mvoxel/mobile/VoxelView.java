@@ -1,0 +1,590 @@
+package io.mvoxel.mobile;
+
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import java.util.List;
+
+import io.mvoxel.mobile.VoxelSurface.Projection;
+
+/** A single touch target for phones and tablets. Coordinates here are physical pixels. */
+final class VoxelView extends View {
+    private final Studio studio;
+    private final Runnable changed;
+    private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float density;
+    private int slop;
+    boolean penOnly, pressure;
+    private int penId = -1, strokeTool, brushRadius;
+    private boolean navigationOnly;
+    private VoxelSurface mesh;
+    private Projection drawn;
+    private Bitmap layer;
+    private int[] pixels, hits;
+    private int revision;
+    private boolean dirty = true;
+    private double yaw, pitch, centerX, centerY, centerZ, panX, panY, zoom;
+    private double spanX, spanY;
+    private int floor;
+
+    private boolean stroke, multi, drag, active;
+    private boolean poseMode, posing, angleSlider;
+    private int posePart = -1, originalPart, originalAngle;
+    private double pivotX, pivotY, lastBearing, dragDegrees;
+    private float downX, downY, prevX, prevY;
+    private double distance;
+    private Projection strokeView;
+    private List<Cell> strokeCells;
+    private int previousHit;
+    private final int[] cursor = new int[3];
+    private boolean showCursor;
+
+    VoxelView(Context context, Studio studio, Runnable changed) {
+        super(context);
+        this.studio = studio;
+        this.changed = changed;
+        updateMetrics();
+        setClickable(true);
+        setFocusable(true);
+        setContentDescription("三维体素视口，单指操作，双指平移和缩放");
+        fit();
+    }
+
+    private void updateMetrics() {
+        density = getResources().getDisplayMetrics().density;
+        slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+    }
+
+    @Override protected void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        cancelGesture();
+        updateMetrics();
+        refresh();
+    }
+
+    void fit() {
+        cancelGesture();
+        yaw = .37;
+        pitch = .29;
+        zoom = 1;
+        panX = panY = 0;
+        List<Cell> cells = studio.cells();
+        if (cells.isEmpty()) {
+            centerX = centerZ = 0;
+            centerY = 1;
+            spanX = spanY = 15;
+            floor = 0;
+        } else {
+            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+            for (Cell c : cells) {
+                minX = Math.min(minX, c.x()); maxX = Math.max(maxX, c.x());
+                minY = Math.min(minY, c.y()); maxY = Math.max(maxY, c.y());
+                minZ = Math.min(minZ, c.z()); maxZ = Math.max(maxZ, c.z());
+            }
+            centerX = (minX + (double)maxX)*.5;
+            centerY = (minY + (double)maxY)*.5;
+            centerZ = (minZ + (double)maxZ)*.5;
+            floor = minY;
+            // A fixed frame of reference keeps the camera still during poses and edits.
+            double x = (double)maxX-minX+1, y = (double)maxY-minY+1, z = (double)maxZ-minZ+1;
+            spanX = Math.max(8, Math.hypot(x,z));
+            spanY = Math.max(8, y * Math.cos(pitch) + spanX * Math.sin(pitch));
+            if (!studio.bones().isEmpty()) spanX = Math.max(spanX, y*1.12);
+        }
+        mesh = null;
+        refresh();
+    }
+
+    // Retain the residuals of large integer centres across Android state restoration.
+    float[] camera() {
+        return new float[]{(float)yaw,(float)pitch,(float)zoom,(float)panX,(float)panY,
+            (float)spanX,(float)spanY,(float)centerX,(float)centerY,(float)centerZ,
+            (float)(centerX-(float)centerX),(float)(centerY-(float)centerY),(float)(centerZ-(float)centerZ),
+            floor >> 16, floor & 65535};
+    }
+
+    void camera(float[] values) {
+        if (values == null || values.length != 15) return;
+        for (float f : values) if (!Float.isFinite(f)) return;
+        if (values[2] <= 0 || values[5] < 1 || values[6] < 1) return;
+        cancelGesture();
+        yaw = values[0]; pitch = values[1]; zoom = values[2];
+        panX = values[3]; panY = values[4];
+        spanX = values[5]; spanY = values[6];
+        centerX = (double)values[7] + values[10];
+        centerY = (double)values[8] + values[11];
+        centerZ = (double)values[9] + values[12];
+        floor = ((int)values[13] << 16) | (int)values[14];
+        refresh();
+    }
+
+    private Projection projection(int w, int h) {
+        double scale = .86 * Math.min(w/spanX, h/spanY) * zoom;
+        return new Projection(w,h,yaw,pitch,scale,centerX,centerY,centerZ,panX,panY);
+    }
+
+    private void refresh() {
+        dirty = true;
+        invalidate();
+    }
+
+    private void updateMesh() {
+        if (mesh == null || revision != studio.revision) {
+            mesh = new VoxelSurface(studio.cells());
+            revision = studio.revision;
+            dirty = true;
+        }
+    }
+
+    private void prepare() {
+        updateMesh();
+        int w = getWidth(), h = getHeight();
+        if (layer == null || layer.getWidth() != w || layer.getHeight() != h) {
+            layer = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+            pixels = new int[w*h];
+            hits = new int[w*h];
+            dirty = true;
+        }
+        if (!dirty) return;
+        drawn = projection(w,h);
+        mesh.raster(drawn, pixels, stroke ? null : hits);
+        layer.setPixels(pixels,0,w,0,0,w,h);
+        dirty = false;
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        cancelGesture();
+        updateMetrics();
+        dirty = true;
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelGesture();
+        drawn = null;
+        mesh = null;
+        layer = null;
+        pixels = hits = null;
+        super.onDetachedFromWindow();
+    }
+
+    private void background(Canvas canvas, Projection p) {
+        ink.setStyle(Paint.Style.FILL);
+        ink.setColor(Color.WHITE);
+        ink.setShader(new LinearGradient(0,0,0,p.h,0xff172330,0xff304356,Shader.TileMode.CLAMP));
+        canvas.drawRect(0,0,p.w,p.h,ink);
+        ink.setShader(null);
+    }
+
+    /** Clean off-screen rendering at the requested aspect ratio, independent of display density. */
+    Bitmap render(int width, int height) {
+        if (width <= 0 || height <= 0) throw new IllegalArgumentException("无效的输出尺寸");
+        updateMesh();
+        Projection p = projection(width,height);
+        int[] data = new int[width*height];
+        mesh.raster(p, data, null);
+        for (int row = 0; row < height; row++) {
+            float t = (float)row/height;
+            int bg = Color.rgb(23 + Math.round(25*t),35 + Math.round(32*t),48 + Math.round(38*t));
+            int end = (row+1)*width;
+            for (int i = row*width; i < end; i++) if (data[i] == 0) data[i] = bg;
+        }
+        return Bitmap.createBitmap(data,width,height,Bitmap.Config.ARGB_8888);
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        if (getWidth() < 1 || getHeight() < 1) return;
+        prepare();
+        background(canvas,drawn);
+        grid(canvas,drawn);
+        canvas.drawBitmap(layer,0,0,null);
+        if (studio.showBones && studio.selected >= 0 && studio.tool == 0) bones(canvas,drawn);
+        if (showCursor && stroke) cursor(canvas,drawn);
+        compass(canvas,drawn);
+        if (posing) {
+            float x = getWidth()*.5f;
+            ink.setColor(0xe2172330);
+            canvas.drawRoundRect(x-42*density,8*density,x+42*density,40*density,14*density,14*density,ink);
+            ink.setTextSize(15*density);
+            ink.setTextAlign(Paint.Align.CENTER);
+            ink.setColor(0xffffc43b);
+            canvas.drawText(studio.angle+"°",x,29*density,ink);
+        }
+    }
+
+    private void grid(Canvas canvas, Projection p) {
+        if (p.eye[1] < .03) return;
+        double base = floor - .5;
+        double mx = p.floorX(p.w*.5,p.h*.5,base), mz = p.floorZ(p.w*.5,p.h*.5,base);
+        double stride = 1;
+        while (stride*p.scale < Math.max(14*density, Math.max(p.w,p.h)/64d)) stride *= 2;
+        double startX = Math.rint(mx/stride)*stride - .5, startZ = Math.rint(mz/stride)*stride - .5;
+        int n = Math.min(160, 2 + (int)Math.ceil(Math.hypot(p.w,p.h)/p.eye[1]/p.scale/stride*.55));
+        double radius = n*stride;
+        ink.setStrokeWidth(1);
+        for (int i = -n; i <= n; i++) {
+            double x = startX + i*stride, z = startZ + i*stride;
+            ink.setColor((x+.5) % (stride*5) == 0 ? 0x396e96b9 : 0x226e96b9);
+            line(canvas,p,x,base,startZ-radius,x,base,startZ+radius);
+            ink.setColor((z+.5) % (stride*5) == 0 ? 0x396e96b9 : 0x226e96b9);
+            line(canvas,p,startX-radius,base,z,startX+radius,base,z);
+        }
+    }
+
+    private void line(Canvas c, Projection p, double x, double y, double z, double a, double b, double d) {
+        c.drawLine((float)p.x(x,y,z),(float)p.y(x,y,z),(float)p.x(a,b,d),(float)p.y(a,b,d),ink);
+    }
+
+    private void bones(Canvas canvas, Projection p) {
+        List<Bone> skeleton = studio.bones();
+        ink.setStrokeCap(Paint.Cap.ROUND);
+        for (int pass=0; pass<2; pass++) {
+            for (Bone b : skeleton) {
+                boolean activePart = studio.selected == b.part();
+                ink.setColor(pass == 0 ? 0xe7101926 : activePart ? 0xffffc43b : 0xff4ce3f8);
+                ink.setStrokeWidth((pass == 0 ? 4.3f : 2.1f)*density);
+                line(canvas,p,b.x(),b.y(),b.z(),b.ex(),b.ey(),b.ez());
+            }
+        }
+        if (!skeleton.isEmpty()) {
+            Bone root = skeleton.get(0);
+            joint(canvas,p,root.x(),root.y(),root.z(),studio.selected == 0);
+        }
+        for (Bone b : skeleton)
+            joint(canvas,p,b.ex(),b.ey(),b.ez(),studio.selected == b.part());
+        ink.setStrokeCap(Paint.Cap.BUTT);
+    }
+
+    private void joint(Canvas c, Projection p, float x, float y, float z, boolean selected) {
+        float u = (float)p.x(x,y,z), v = (float)p.y(x,y,z);
+        float radius = density*(selected ? 3.8f : 2.6f);
+        ink.setColor(0xe7101926);
+        c.drawCircle(u,v,radius+1.6f*density,ink);
+        ink.setColor(selected ? 0xffffc43b : 0xff4ce3f8);
+        c.drawCircle(u,v,radius,ink);
+    }
+
+    private void compass(Canvas canvas, Projection p) {
+        if (Math.min(p.w,p.h) < 130*density) return;
+        float x = p.w - 40*density, y = 40*density;
+        ink.setTextAlign(Paint.Align.CENTER);
+        ink.setTextSize(10*density);
+        ink.setStrokeWidth(2*density);
+        ink.setColor(0x80121f2b);
+        canvas.drawCircle(x,y,33*density,ink);
+        for (int a=0; a<3; a++) {
+            float dx = (float)(p.u[a]/p.scale*density), dy = (float)(p.v[a]/p.scale*density);
+            ink.setColor(a==0 ? 0xffff8795 : a==1 ? 0xff74ebc3 : 0xff78c5ff);
+            canvas.drawLine(x,y,x+16*dx,y+16*dy,ink);
+            canvas.drawText(a==0 ? "X" : a==1 ? "Y" : "Z", x+24*dx,y+24*dy+3*density,ink);
+        }
+    }
+
+    private void cursor(Canvas canvas, Projection p) {
+        double r = brushRadius+.5;
+        ink.setColor(strokeTool == 2 ? 0xffff806f : 0xffb4fff4);
+        ink.setStrokeWidth(1.2f*density);
+        for (int i=0; i<8; i++) {
+            double x = cursor[0] + ((i&1)==0 ? -r:r);
+            double y = cursor[1] + ((i&2)==0 ? -r:r);
+            double z = cursor[2] + ((i&4)==0 ? -r:r);
+            if ((i&1)==0) line(canvas,p,x,y,z,x+2*r,y,z);
+            if ((i&2)==0) line(canvas,p,x,y,z,x,y+2*r,z);
+            if ((i&4)==0) line(canvas,p,x,y,z,x,y,z+2*r);
+        }
+    }
+
+    void cancelGesture() {
+        if (posing) {
+            studio.select(originalPart);
+            if (studio.angle != originalAngle) studio.pose(originalAngle);
+            posing = false;
+            invalidate();
+        }
+        posePart = -1;
+        if (stroke) {
+            studio.endStroke(false);
+            stroke = false;
+            refresh();
+        }
+        strokeView = null;
+        strokeCells = null;
+        penId = -1;
+        active = multi = drag = showCursor = false;
+    }
+
+    void poseMode(boolean enabled) {
+        if (poseMode == enabled) return;
+        cancelGesture();
+        poseMode = enabled;
+    }
+
+    private int pick(float x, float y) {
+        prepare();
+        if (x >= 0 && x < drawn.w && y >= 0 && y < drawn.h) {
+            int id = hits[(int)y*drawn.w+(int)x];
+            if (id != 0) {
+                Cell c = mesh.cells.get((id >>> 3)-1);
+                return studio.partAt(c.x(),c.y(),c.z());
+            }
+        }
+        return -1;
+    }
+
+    private void select(float x, float y) {
+        studio.select(pick(x,y));
+        invalidate();
+        changed.run();
+    }
+
+    private void startPose() {
+        originalPart = studio.selected;
+        originalAngle = studio.angle;
+        studio.select(posePart);
+        posing = true;
+        dragDegrees = studio.angle;
+        List<Bone> bones = studio.bones();
+        Bone pivot = bones.get(0);
+        for (Bone b : bones) if (b.part() == posePart) { pivot = b; break; }
+        double x = posePart == 0 ? pivot.x() : pivot.ex();
+        double y = posePart == 0 ? pivot.y() : pivot.ey();
+        double z = posePart == 0 ? pivot.z() : pivot.ez();
+        pivotX = drawn.x(x,y,z);
+        pivotY = drawn.y(x,y,z);
+        // A side view collapses the XY movement plane. Near its pivot, use
+        // horizontal displacement as well to avoid unstable angular jumps.
+        angleSlider = Math.abs(drawn.eye[2]) < .18
+                || Math.hypot(downX-pivotX,downY-pivotY) < 12*density;
+        if (!angleSlider) lastBearing = bearing(downX,downY);
+    }
+
+    private double bearing(float x, float y) {
+        double dx = (x-pivotX)/drawn.u[0];
+        double dy = (y-pivotY - dx*drawn.v[0])/drawn.v[1];
+        return Math.atan2(dy,dx);
+    }
+
+    private void movePose(float x, float y) {
+        if (!posing) startPose();
+        if (angleSlider) {
+            dragDegrees += (x-prevX)/density;
+        } else {
+            if (Math.hypot(x-pivotX,y-pivotY) < 5*density) return;
+            double next = bearing(x,y);
+            dragDegrees += Math.toDegrees(Math.IEEEremainder(next-lastBearing, 2*Math.PI));
+            lastBearing = next;
+        }
+        dragDegrees = Math.max(-150,Math.min(150,dragDegrees));
+        int degrees = (int)Math.round(dragDegrees);
+        if (degrees != studio.angle) studio.pose(degrees);
+        invalidate();
+    }
+
+    private void stamp(float x, float y) {
+        Projection p = strokeView;
+        if (x < 0 || x >= p.w || y < 0 || y >= p.h) return;
+        int id = hits[(int)y*p.w+(int)x];
+        if (id == 0) {
+            if (strokeTool != 1 || p.eye[1] < .03) return;
+            double gx = Math.floor(p.floorX(x,y,floor-.5)+.5);
+            double gz = Math.floor(p.floorZ(x,y,floor-.5)+.5);
+            if (gx < Integer.MIN_VALUE || gx > Integer.MAX_VALUE ||
+                gz < Integer.MIN_VALUE || gz > Integer.MAX_VALUE) return;
+            if (showCursor && previousHit == 0 && gx == cursor[0] && gz == cursor[2]) return;
+            cursor[0] = (int)gx; cursor[1] = floor; cursor[2] = (int)gz;
+        } else {
+            if (previousHit == id) return;
+            Cell c = strokeCells.get((id >>> 3)-1);
+            cursor[0] = c.x(); cursor[1] = c.y(); cursor[2] = c.z();
+            if (strokeTool == 1) {
+                int axis = (id & 7) >>> 1;
+                int step = (id & 1) == 0 ? -1 : 1;
+                if ((step > 0 && cursor[axis] == Integer.MAX_VALUE) ||
+                    (step < 0 && cursor[axis] == Integer.MIN_VALUE)) return;
+                cursor[axis] += step;
+            }
+        }
+        previousHit = id;
+        showCursor = true;
+        // Pen properties are transient: neither autosave nor the UI should see
+        // the temporary eraser or a pressure-adjusted radius as a tool change.
+        int savedTool = studio.tool, savedRadius = studio.radius;
+        try {
+            studio.tool = strokeTool;
+            studio.radius = brushRadius;
+            studio.paint(cursor[0],cursor[1],cursor[2]);
+        } finally {
+            studio.tool = savedTool;
+            studio.radius = savedRadius;
+        }
+    }
+
+    private void setPressure(float force) {
+        int next = strokeTool == 4 ? 0 : studio.radius;
+        if (penId >= 0 && pressure && Float.isFinite(force) && strokeTool != 4)
+            next = Math.round(Math.max(0, Math.min(1,force))*next);
+        if (next != brushRadius) previousHit = -1;
+        brushRadius = next;
+    }
+
+    private void brush(float x, float y, float force) {
+        if (Float.isFinite(force)) setPressure(force);
+        double spacing = Math.max(1, Math.min(8*density,strokeView.scale*.33));
+        int steps = Math.max(1,(int)Math.ceil(Math.hypot(x-prevX,y-prevY)/spacing));
+        for (int n=1; n<=steps; n++) {
+            float t = (float)n/steps;
+            stamp(prevX+(x-prevX)*t,prevY+(y-prevY)*t);
+        }
+        prevX = x; prevY = y;
+        invalidate();
+    }
+
+    private void navigate(MotionEvent e, boolean start) {
+        float x = (e.getX(0)+e.getX(1))*.5f, y = (e.getY(0)+e.getY(1))*.5f;
+        double span = Math.max(density,Math.hypot(e.getX(0)-e.getX(1),e.getY(0)-e.getY(1)));
+        if (!start) {
+            int w = getWidth(), h = getHeight();
+            Projection p = projection(w,h);
+            double maximum = zoom * Math.min(w,h) * .65 / p.scale;
+            zoom = Math.max(.04,Math.min(maximum, zoom * span/distance));
+            double scale = projection(w,h).scale;
+            panX += (x - w*.5)/scale - (prevX - w*.5)/p.scale;
+            panY += (y - h*.5)/scale - (prevY - h*.5)/p.scale;
+            refresh();
+        }
+        distance = span;
+        prevX = x; prevY = y;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        int index = e.getActionIndex();
+        if (action == MotionEvent.ACTION_CANCEL) {
+            cancelGesture();
+            return true;
+        }
+        boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
+        int type = e.getToolType(index);
+        boolean pen = type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER;
+        if (action == MotionEvent.ACTION_DOWN) cancelGesture();
+        // Keep ownership by pointer ID. Palm contact can arrive either before
+        // the pen or mid-stroke; Android may renumber pointer indices on lift.
+        if (penId >= 0) {
+            int stylus = e.findPointerIndex(penId);
+            if (stylus < 0) {
+                cancelGesture();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_POINTER_DOWN) return true;
+            if (action == MotionEvent.ACTION_POINTER_UP) {
+                if (stylus != index) return true;
+                action = MotionEvent.ACTION_UP;
+            }
+            index = stylus;
+        } else if (down && pen) {
+            cancelGesture();
+            penId = e.getPointerId(index);
+            action = MotionEvent.ACTION_DOWN;
+        }
+        if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)
+                && (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
+            cancelGesture();
+            return true;
+        }
+        float x = e.getX(index), y = e.getY(index);
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                if (getWidth() <= 0 || getHeight() <= 0) return false;
+                getParent().requestDisallowInterceptTouchEvent(true);
+                active = true;
+                navigationOnly = penOnly && !pen && type == MotionEvent.TOOL_TYPE_FINGER;
+                downX = prevX = x;
+                downY = prevY = y;
+                if (navigationOnly) return true;
+                if (poseMode && studio.tool == 0 && !studio.bones().isEmpty()) posePart = pick(x,y);
+                if (studio.tool >= 1 && studio.tool <= 4) {
+                    prepare();
+                    strokeTool = type == MotionEvent.TOOL_TYPE_ERASER ? 2 : studio.tool;
+                    setPressure(e.getPressure(index));
+                    previousHit = -1;
+                    strokeCells = mesh.cells;
+                    strokeView = drawn;
+                    studio.beginStroke();
+                    stroke = true;
+                    stamp(x,y);
+                    invalidate();
+                }
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (active) {
+                    cancelGesture();
+                    active = multi = true;
+                    navigate(e,true);
+                }
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (!active) return true;
+                if (multi) {
+                    if (e.getPointerCount() >= 2) navigate(e,false);
+                } else if (stroke) {
+                    for (int k=0; k<e.getHistorySize(); k++)
+                        brush(e.getHistoricalX(index,k),e.getHistoricalY(index,k),e.getHistoricalPressure(index,k));
+                    brush(x,y,e.getPressure(index));
+                } else if (drag || Math.hypot(x-downX,y-downY) > slop) {
+                    drag = true;
+                    if (posePart >= 0) {
+                        movePose(x,y);
+                    } else {
+                        yaw = Math.IEEEremainder(yaw - (x-prevX)*.009/density,2*Math.PI);
+                        pitch = Math.max(-1.56,Math.min(1.56,pitch+(y-prevY)*.009/density));
+                        refresh();
+                    }
+                    prevX = x; prevY = y;
+                }
+                return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                // No drawing after a pinch, even if the first finger is still down.
+                if (e.getPointerCount() > 2) active = false;
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (!active) return true;
+                active = false;
+                penId = -1;
+                if (stroke) {
+                    // ACTION_UP commonly reports zero pressure. Retain the final
+                    // contact radius rather than painting another full-size mark.
+                    brush(x,y,Float.NaN);
+                    stroke = false;
+                    strokeCells = null; strokeView = null;
+                    studio.endStroke(true);
+                    refresh();
+                    changed.run();
+                } else if (posing) {
+                    movePose(x,y);
+                    posing = false;
+                    posePart = -1;
+                    changed.run();
+                } else if (!navigationOnly && !multi && !drag && studio.tool == 0) {
+                    performClick();
+                    select(x,y);
+                }
+                multi = false;
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    @Override public boolean performClick() {
+        super.performClick();
+        return true;
+    }
+}

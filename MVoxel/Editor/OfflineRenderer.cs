@@ -99,9 +99,9 @@ public static class OfflineRenderer
         private bool _disposed;
         private bool _running;
 
-        public enum Result { Completed, HigherPriority, MemoryPressure }
+        public enum Result { Completed, HigherPriority, MemoryPressure, Control, Sampling }
 
-        /// <summary>仅在取得 GPU 槽位后或显存不足时询问队列是否让位。让位后用完成记录续做。</summary>
+        /// <summary>清单开头检查优先级。等待与镜头间允许暂停或取消，采样中仅允许取消。</summary>
         public Result RenderQueued(string project, string manifest, Func<Result, int, bool> shouldYield)
         {
             ArgumentNullException.ThrowIfNull(shouldYield);
@@ -202,6 +202,11 @@ public static class OfflineRenderer
         bool acquired = false;
         bool publish = true;
         long? lastFree = null, lastNeed = null;
+        void CheckControl(RenderSession.Result point = RenderSession.Result.Control)
+        {
+            if (shouldYield?.Invoke(point, index) == true)
+                throw new YieldRequest(point);
+        }
         void Acquire(bool betweenLists = false)
         {
             try
@@ -211,7 +216,16 @@ public static class OfflineRenderer
                 {
                     // 其他进程已开始渲染。只在两份清单之间释放闲置设备，不能拆掉当前镜头的管线。
                     if (betweenLists) session.ReleaseContext();
-                    acquired = slot.WaitOne(TimeSpan.FromHours(2));
+                    if (shouldYield is null) acquired = slot.WaitOne(TimeSpan.FromHours(2));
+                    else
+                    {
+                        var timer = Stopwatch.StartNew();
+                        while (timer.Elapsed < TimeSpan.FromHours(2))
+                        {
+                            CheckControl();
+                            if (slot.WaitOne(1000)) { acquired = true; break; }
+                        }
+                    }
                 }
             }
             catch (AbandonedMutexException) { acquired = true; }
@@ -317,20 +331,27 @@ public static class OfflineRenderer
                         Acquire();
                         free = AvailableMiB(context);
                     }
+                    CheckControl();
                     Report("rendering", free, need);
-                }, samples => Report("rendering", samples: samples), () =>
+                }, samples =>
+                {
+                    Report("rendering", samples: samples);
+                    // 约每秒一次，在写 PNG 前退出。已开始写文件时先让 PNG 与完成记录成对落盘。
+                    CheckControl(RenderSession.Result.Sampling);
+                }, () =>
                 {
                     if (hash is not null) RecordCompletion(shots[index], hash);
                     Report("completed");
                     index++;
                     AdvanceCompleted();
+                    if (index < shots.Length) CheckControl();
                 });
             }
         }
         catch (YieldRequest request)
         {
-            // 显存紧张时连同当前管线一起释放设备，其他任务才能按新的预算调度。
-            if (request.Reason == RenderSession.Result.MemoryPressure) session.ReleaseContext();
+            // 暂停、取消与显存让位都应归还设备。仅优先级切换时继续复用。
+            if (request.Reason != RenderSession.Result.HigherPriority) session.ReleaseContext();
             throw;
         }
         catch (Exception error)

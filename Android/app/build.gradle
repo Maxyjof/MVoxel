@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'io.mvoxel.mobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.mvoxel.mobile'
+        minSdk 26
+        targetSdk 35
+        versionCode 1800
+        versionName '0.18.0'
+    }
+    // Installable local preview. Keep distribution signing outside source control.
+    buildTypes {
+        preview {
+            initWith release
+            signingConfig signingConfigs.debug
+            debuggable false
+            versionNameSuffix '-preview'
+        }
+    }
+    sourceSets.preview.java.srcDir 'src/release/java'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

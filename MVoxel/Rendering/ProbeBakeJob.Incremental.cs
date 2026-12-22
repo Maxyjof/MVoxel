@@ -9,7 +9,8 @@ internal sealed partial class ProbeBakeJob
     // 只缓存上一轮。保留原始辐照度，不能把已经平滑过的结果再和新样本平滑一次。
     internal sealed record Cache(Vector3 Origin, Vector3 Size, int X, int Y, int Z,
         ProbeBakeQuality Quality, ProbeBakeLighting Lighting, VoxelCoord64 Minimum, VoxelCoord64 Maximum,
-        Dictionary<ChunkCoord64, SparseVoxelChunk> Chunks, List<ProbeSample> Raw, SceneLight[] Lights, Dependency[] Dependencies);
+        Dictionary<ChunkCoord64, SparseVoxelChunk> Chunks, List<ProbeSample> Raw, SceneLight[] Lights, Dependency[] Dependencies,
+        WeakReference<VoxelWorld> Source, int SourceVersion);
 
     private Cache? _prior;
     private IEnumerator<bool>? _capture;
@@ -26,7 +27,7 @@ internal sealed partial class ProbeBakeJob
         if (_world.OccupiedVoxelCount > 524288 || _world.LoadedChunkCount > 8192 ||
             _maximumDistance > 1024F || Vector3.Abs(_origin).Length() + _size.Length() > 65536F) return;
         var cache = new Cache(_origin, _size, _countX, _countY, _countZ, quality, _lighting,
-            _minimum, _maximum, new(_world.LoadedChunkCount), _samples, _lights, new Dependency[_total]);
+            _minimum, _maximum, new(), _samples, _lights, new Dependency[_total], new(_world), WorldVersion);
         if (previous is { } p && p.Origin == _origin && p.Size == _size &&
             p.X == _countX && p.Y == _countY && p.Z == _countZ && p.Raw.Count == _total &&
             p.Quality == quality && p.Lighting == _lighting && p.Minimum == _minimum && p.Maximum == _maximum)
@@ -39,7 +40,16 @@ internal sealed partial class ProbeBakeJob
                 if (i < p.Lights.Length) _changedLights.Add(p.Lights[i]);
                 if (i < _lights.Length) _changedLights.Add(_lights[i]);
             }
+            // 灯光动画会复用组合世界。上一轮区块副本在完成后只读，原世界引用和内容版本
+            // 都不变时可直接沿用，避免每次换灯都拷贝和逐格比对全部几何。
+            if (p.SourceVersion == WorldVersion && p.Source.TryGetTarget(out var source) &&
+                ReferenceEquals(source, _world))
+            {
+                CompletedCache = cache with { Chunks = p.Chunks };
+                return;
+            }
         }
+        cache.Chunks.EnsureCapacity(_world.LoadedChunkCount);
         _capture = CaptureChanges(cache).GetEnumerator();
     }
 

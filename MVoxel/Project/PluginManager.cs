@@ -25,6 +25,9 @@ public sealed class EditorPluginPackage
     /// </summary>
     public string Version { get; init; } = "1.0.0";
 
+    /// <summary>允许执行该插件的 MVoxel 版本。旧清单默认不限制版本。</summary>
+    public string HostVersion { get; init; } = "*";
+
     /// <summary>
     /// JavaScript 或 Lua 入口文件名
     /// </summary>
@@ -59,6 +62,36 @@ public sealed class EditorPluginPackage
 public sealed record ProjectPluginDiagnostic(string PluginId, bool Installed, string? Version, string Status)
 {
     public IReadOnlyList<PluginDependencyDiagnostic> Dependencies { get; init; } = [];
+    public PluginCapabilities? Capabilities { get; init; }
+}
+
+/// <summary>单个插件的注册能力快照。只包含静态声明和宿主限制，不能代替运行时权限检查。</summary>
+public sealed record PluginCapabilities(string HostVersion, string RequiredHostVersion, bool HostVersionSatisfied,
+    IReadOnlyList<string> Registrations, IReadOnlyList<string> UnknownPermissions)
+{
+    internal const int PayloadLimit = 1024 * 1024;
+    internal const int PanelLimit = 4096;
+    public int MaxPayloadChars => PayloadLimit;
+    public int MaxPanelChars => PanelLimit;
+
+    private static readonly string[] Registerable =
+        ["automation.register", "editor.command", "editor.panel", "scene.component"];
+    private static readonly HashSet<string> Known = new(
+        [.. Registerable, "project.read", "project.write", "plugin.manage"], StringComparer.Ordinal);
+
+    internal static PluginCapabilities Describe(EditorPluginPackage package) =>
+        new(AppVersion.Current, package.HostVersion, PluginManager.IsVersionSatisfied(AppVersion.Current, package.HostVersion),
+            Registerable.Where(permission => package.Permissions.Contains(permission, StringComparer.Ordinal)).ToArray(),
+            package.Permissions.Where(permission => !Known.Contains(permission)).Distinct(StringComparer.Ordinal).ToArray());
+
+    internal string? Issue(string id)
+    {
+        if (!HostVersionSatisfied)
+            return UiText.Format($"插件 {id} 要求 MVoxel {RequiredHostVersion}，当前为 {HostVersion}");
+        if (UnknownPermissions.Count != 0)
+            return UiText.Format($"插件 {id} 含未知权限 {string.Join(", ", UnknownPermissions)}");
+        return Registrations.Count == 0 ? UiText.Format($"插件 {id} 未声明扩展注册权限") : null;
+    }
 }
 
 /// <summary>插件的直接依赖。未安装时版本及匹配结果为空，启用状态只反映项目清单。</summary>
@@ -67,7 +100,10 @@ public sealed record PluginDependencyDiagnostic(string PluginId, string Required
 
 /// <summary>启用预检中的插件节点，Enabled 仅表示原项目清单中的状态。</summary>
 public sealed record PluginPreflightNode(string PluginId, string? InstalledVersion, bool Enabled,
-    IReadOnlyList<PluginDependencyDiagnostic> Dependencies);
+    IReadOnlyList<PluginDependencyDiagnostic> Dependencies)
+{
+    public PluginCapabilities? Capabilities { get; init; }
+}
 
 /// <summary>从目标插件出发的依赖路径。循环以重复出现的 ID 结束。</summary>
 public sealed record PluginPreflightIssue(string Code, IReadOnlyList<string> Path,
@@ -144,6 +180,7 @@ public static class PluginManager
                             Id = package.Id,
                             Name = package.Name,
                             Version = package.Version,
+                            HostVersion = package.HostVersion,
                             Entry = package.Entry,
                             Source = "installed",
                             RootDirectory = Path.GetDirectoryName(packagePath)!,
@@ -576,7 +613,8 @@ public static class PluginManager
             var issue = FindDependencyIssue(pluginId, installed, enabled, new HashSet<string>(StringComparer.Ordinal));
             return new ProjectPluginDiagnostic(pluginId, true, package.Version, issue ?? "正常")
             {
-                Dependencies = DescribeDependencies(package, installed, enabled)
+                Dependencies = DescribeDependencies(package, installed, enabled),
+                Capabilities = PluginCapabilities.Describe(package)
             };
         }).ToArray();
     }
@@ -633,8 +671,15 @@ public static class PluginManager
 
             PluginDependencyDiagnostic[] dependencies = package is null ? [] :
                 DescribeDependencies(package, installed, enabled).OrderBy(d => d.PluginId, StringComparer.Ordinal).ToArray();
-            plugins.Add(new(id, package?.Version, enabled.Contains(id), dependencies));
-            if (package is null) continue;
+            var capabilities = package is null ? null : PluginCapabilities.Describe(package);
+            plugins.Add(new(id, package?.Version, enabled.Contains(id), dependencies) { Capabilities = capabilities });
+            if (capabilities is null) continue;
+            if (!capabilities.HostVersionSatisfied)
+                issues.Add(new("hostVersionMismatch", [.. path, id], capabilities.RequiredHostVersion, capabilities.HostVersion));
+            if (capabilities.UnknownPermissions.Count != 0)
+                issues.Add(new("unknownPermission", [.. path, id], null, null));
+            if (capabilities.Registrations.Count == 0)
+                issues.Add(new("noRegistration", [.. path, id], null, null));
             active.Add(id);
             path.Add(id);
             pending.Push((id, null, true));
@@ -664,6 +709,8 @@ public static class PluginManager
             return $"缺失插件：{pluginId}";
         if (!visiting.Add(pluginId))
             return $"依赖存在循环：{pluginId}";
+        if (PluginCapabilities.Describe(package).Issue(pluginId) is { } incompatible)
+            return incompatible;
         foreach (var dependency in package.Dependencies)
         {
             if (!installed.TryGetValue(dependency.Key, out var dependencyPackage))
@@ -752,8 +799,10 @@ public static class PluginManager
     public static void Validate(EditorPluginPackage packageInfo)
     {
         ArgumentNullException.ThrowIfNull(packageInfo);
+        if (!IsValidVersionRange(packageInfo.HostVersion))
+            throw new InvalidDataException(UiText.Get("插件清单中的 hostVersion 版本范围无效"));
         if (!IsValidPluginId(packageInfo.Id) || !Version.TryParse(packageInfo.Version, out _) || string.IsNullOrWhiteSpace(packageInfo.Entry) ||
-            packageInfo.Permissions is null || packageInfo.Dependencies is null ||
+            packageInfo.Permissions is null || packageInfo.Permissions.Any(string.IsNullOrWhiteSpace) || packageInfo.Dependencies is null ||
             !(packageInfo.Entry.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
               packageInfo.Entry.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)) ||
             Path.IsPathRooted(packageInfo.Entry) || packageInfo.Entry.Contains("..", StringComparison.Ordinal))
@@ -827,6 +876,7 @@ public static class PluginManager
         Id = package.Id,
         Name = package.Name,
         Version = package.Version,
+        HostVersion = package.HostVersion,
         Entry = package.Entry,
         Source = "installed",
         RootDirectory = rootDirectory,
@@ -910,6 +960,8 @@ public static class PluginManager
             throw new InvalidOperationException(UiText.Format($"插件依赖未安装：{pluginId}"));
         if (!visiting.Add(pluginId))
             throw new InvalidOperationException(UiText.Format($"插件依赖存在循环：{pluginId}"));
+        if (PluginCapabilities.Describe(package).Issue(pluginId) is { } incompatible)
+            throw new InvalidOperationException(incompatible);
         foreach (var dependency in package.Dependencies)
         {
             if (!installed.TryGetValue(dependency.Key, out var dependencyPackage))
@@ -936,7 +988,7 @@ public static class PluginManager
         foreach (var alternative in range.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var matches = true;
-            foreach (var part in alternative.Split(',', ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var part in alternative.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 if (part == "*") continue;
                 var prefix = part.Length > 0 && part[0] is '^' or '~' ? part[0] : '\0';

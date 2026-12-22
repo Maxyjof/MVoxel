@@ -13,6 +13,7 @@ internal static partial class Program
     {
         Console.WriteLine("  --queue add <project> <shots.json> [priority]   Queue a render list. Larger integers run first.");
         Console.WriteLine("  --queue list | run [--watch] | stop   Process queued lists with --resume. Stop after this list.");
+        Console.WriteLine("  --queue pause <id> | resume <id>      Pause at a shot boundary. Resume with verified PNGs.");
         Console.WriteLine("  --queue priority <id> <priority> | cancel <id> | retry <id> | prune <id>");
     }
 
@@ -32,7 +33,7 @@ internal static partial class Program
         private static readonly string FileName = Path.Combine(Folder, "queue.json");
         private sealed record Job(Guid Id, string Project, string Manifest, int Priority, DateTimeOffset Created,
             string State = "queued", int Attempts = 0, DateTimeOffset? Started = null,
-            DateTimeOffset? Finished = null, string? Error = null);
+            DateTimeOffset? Finished = null, string? Error = null, int Restart = 0);
         private sealed class QueueData
         {
             public int Version { get; init; } = 1;
@@ -75,11 +76,11 @@ internal static partial class Program
         // 持有工作锁时才可判定上次运行已中断。以原清单顺序重新排队，成图交给 --resume 复核。
         private static void Recover(QueueData data)
         {
-            if (!data.StopRequested && !data.Jobs.Any(job => job.State == "running")) return;
+            if (!data.StopRequested && !data.Jobs.Any(IsClaimed)) return;
             data.StopRequested = false;
             for (var i = 0; i < data.Jobs.Count; i++)
-                if (data.Jobs[i].State == "running")
-                    data.Jobs[i] = data.Jobs[i] with { State = "queued", Started = null };
+                if (IsClaimed(data.Jobs[i]))
+                    data.Jobs[i] = ReleaseClaim(data.Jobs[i]);
             Save(data);
         }
 
@@ -87,7 +88,17 @@ internal static partial class Program
             int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
                 ? value : throw new ArgumentException("Priority must be a signed 32-bit integer.");
 
-        private static bool IsActive(Job job) => job.State is "queued" or "running";
+        private static bool IsClaimed(Job job) => job.State is "running" or "pausing" or "cancelling";
+
+        private static bool IsActive(Job job) => job.State is "queued" or "paused" || IsClaimed(job);
+
+        // 只有 worker 确认让位或工作锁已释放，才能把运行中的控制请求转换成最终状态。
+        private static Job ReleaseClaim(Job job) => job.State switch
+        {
+            "pausing" => job with { State = "paused", Started = null },
+            "cancelling" => job with { State = "cancelled", Finished = DateTimeOffset.UtcNow },
+            _ => job with { State = "queued", Started = null }
+        };
 
         private static Job? ActiveCopy(QueueData data, string project, string manifest) =>
             data.Jobs.Find(job => IsActive(job) &&
@@ -99,7 +110,43 @@ internal static partial class Program
             Directory.CreateDirectory(Folder);
             if (args is [_, "run"] or [_, "run", "--watch"])
                 return ProcessLists(args.Length == 3);
+            Report(Control(args));
+            return 0;
+        }
 
+        // MCP 复用相同的队列锁与状态转换，不在 stdio 协议流中启动长驻 worker。
+        internal static object Invoke(JsonElement arguments)
+        {
+            var action = arguments.GetProperty("action").GetString() ?? throw new ArgumentException("action");
+            string[] allowed = action switch
+            {
+                "list" => [],
+                "add" => ["projectPath", "manifestPath", "priority"],
+                "priority" => ["id", "priority"],
+                "pause" or "resume" or "cancel" or "retry" => ["id"],
+                _ => throw new ArgumentException("Unknown render.queue action.")
+            };
+            foreach (var field in arguments.EnumerateObject())
+                if (field.Name != "action" && !allowed.Contains(field.Name))
+                    throw new ArgumentException($"Unexpected parameter for {action}: {field.Name}");
+            string Required(string field) =>
+                arguments.TryGetProperty(field, out var node) && node.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(node.GetString()) ? node.GetString()! : throw new ArgumentException(field);
+            string Number() => arguments.GetProperty("priority").GetInt32().ToString(CultureInfo.InvariantCulture);
+            string[] args = action switch
+            {
+                "list" => ["--queue", action],
+                "add" => ["--queue", action, Required("projectPath"), Required("manifestPath"),
+                    arguments.TryGetProperty("priority", out _) ? Number() : "0"],
+                "priority" => ["--queue", action, Required("id"), Number()],
+                _ => ["--queue", action, Required("id")]
+            };
+            Directory.CreateDirectory(Folder);
+            return Control(args);
+        }
+
+        private static object Control(string[] args)
+        {
             using var gate = LockState();
             using var idle = TryLock("worker.lock");
             var data = Read();
@@ -107,13 +154,11 @@ internal static partial class Program
             switch (args)
             {
                 case [_, "list"]:
-                    Report(new { workerActive = idle is null, data.StopRequested, data.Jobs });
-                    break;
+                    return new { workerActive = idle is null, data.StopRequested, data.Jobs };
                 case [_, "stop"]:
                     data.StopRequested = idle is null;
                     Save(data);
-                    Report(new { data.StopRequested });
-                    break;
+                    return new { data.StopRequested };
                 case [_, "add", _, _] or [_, "add", _, _, _]:
                 {
                     var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[2]));
@@ -123,16 +168,14 @@ internal static partial class Program
                     if (!File.Exists(manifest)) throw new FileNotFoundException($"Manifest not found: {manifest}");
                     if (ActiveCopy(data, project, manifest) is { } existing)
                     {
-                        Report(new { added = false, job = existing });
-                        break;
+                        return new { added = false, job = existing };
                     }
                     var job = new Job(Guid.NewGuid(), project, manifest, priority, DateTimeOffset.UtcNow);
                     data.Jobs.Add(job);
                     Save(data);
-                    Report(new { added = true, job });
-                    break;
+                    return new { added = true, job };
                 }
-                case [_, "cancel" or "retry" or "prune", _] or [_, "priority", _, _]:
+                case [_, "cancel" or "retry" or "prune" or "pause" or "resume", _] or [_, "priority", _, _]:
                 {
                     var index = data.Jobs.FindIndex(j => j.Id.ToString().Equals(args[2], StringComparison.OrdinalIgnoreCase));
                     if (index < 0) throw new ArgumentException($"Unknown queue job: {args[2]}");
@@ -141,26 +184,28 @@ internal static partial class Program
                     {
                         data.Jobs.RemoveAt(index);
                         Save(data);
-                        Report(new { pruned = job.Id });
-                        break;
+                        return new { pruned = job.Id };
                     }
                     var updated = args[1] switch
                     {
-                        "cancel" when job.State == "queued" => job with { State = "cancelled", Finished = DateTimeOffset.UtcNow },
-                        "priority" when job.State == "queued" => job with { Priority = Priority(args[3]) },
+                        "pause" when job.State == "queued" => job with { State = "paused" },
+                        "pause" when job.State == "running" => job with { State = "pausing" },
+                        "resume" when job.State == "paused" => job with { State = "queued", Restart = job.Restart + 1 },
+                        "resume" when job.State == "pausing" => job with { State = "running" },
+                        "cancel" when job.State is "queued" or "paused" => job with { State = "cancelled", Finished = DateTimeOffset.UtcNow },
+                        "cancel" when job.State is "running" or "pausing" => job with { State = "cancelling" },
+                        "priority" when job.State is "queued" or "paused" => job with { Priority = Priority(args[3]) },
                         "retry" when job.State is "failed" or "cancelled" &&
                             ActiveCopy(data, job.Project, job.Manifest) is null =>
-                            job with { State = "queued", Started = null, Finished = null, Error = null },
+                            job with { State = "queued", Started = null, Finished = null, Error = null, Restart = job.Restart + 1 },
                         _ => throw new InvalidOperationException($"Cannot {args[1]} job {job.Id} in its current queue state.")
                     };
                     data.Jobs[index] = updated;
                     Save(data);
-                    Report(updated);
-                    break;
+                    return updated;
                 }
                 default: throw new ArgumentException("Unknown render queue arguments. See --queue --help.");
             }
-            return 0;
         }
 
         private static FileStream StartWorker()
@@ -183,12 +228,13 @@ internal static partial class Program
         {
             using var worker = StartWorker();
             // 每个 ID 的冷却期只在本次 worker 内有效。中断重启后立刻重新检查设备预算。
-            var delayed = new Dictionary<Guid, (int Shot, long FirstWait, long RetryAfter)>();
+            var delayed = new Dictionary<Guid, (int Restart, int Shot, long FirstWait, long RetryAfter)>();
             OfflineRenderer.RenderSession? session = null;
             int failures = 0;
 
             bool Ready(Job candidate) => candidate.State == "queued" &&
-                (!delayed.TryGetValue(candidate.Id, out var wait) || Environment.TickCount64 >= wait.RetryAfter);
+                (!delayed.TryGetValue(candidate.Id, out var wait) || wait.Restart != candidate.Restart ||
+                 Environment.TickCount64 >= wait.RetryAfter);
 
             try
             {
@@ -230,15 +276,23 @@ internal static partial class Program
                     {
                         using var gate = LockState();
                         var data = Read();
+                        var current = data.Jobs.Find(j => j.Id == job.Id)
+                            ?? throw new InvalidDataException($"Lost render queue entry: {job.Id}");
+                        // 暂停保留当前镜头，取消允许在尚未写出 PNG 的采样阶段中断。
+                        if (current.State == "cancelling") return true;
+                        if (reason == RenderResult.Sampling) return false;
+                        if (current.State == "pausing") return true;
+                        if (reason == RenderResult.Control) return false;
                         if (reason == RenderResult.HigherPriority)
                             return data.Jobs.Any(other => Ready(other) && other.Priority > job.Priority);
 
                         long now = Environment.TickCount64;
-                        long first = delayed.TryGetValue(job.Id, out var wait) && wait.Shot == shot ? wait.FirstWait : now;
+                        long first = delayed.TryGetValue(job.Id, out var wait) &&
+                            wait.Restart == job.Restart && wait.Shot == shot ? wait.FirstWait : now;
                         if (now - first >= 300_000) throw new TimeoutException("Insufficient GPU budget");
                         // 仅在有其他可运行清单时重新调度，避免空队列反复创建设备。
                         bool defer = data.Jobs.Any(Ready);
-                        delayed[job.Id] = (shot, first, defer ? now + 5000 : now);
+                        delayed[job.Id] = (job.Restart, shot, first, defer ? now + 5000 : now);
                         return defer;
                     }
 
@@ -260,18 +314,23 @@ internal static partial class Program
                     using (LockState())
                     {
                         var data = Read();
-                        int index = data.Jobs.FindIndex(j => j.Id == job.Id && j.State == "running");
+                        int index = data.Jobs.FindIndex(j => j.Id == job.Id && IsClaimed(j));
                         if (index < 0) throw new InvalidDataException($"Lost render queue entry: {job.Id}");
+                        job = data.Jobs[index];
                         if (outcome == RenderResult.Completed)
                         {
                             delayed.Remove(job.Id);
                             job = job with { State = error is null ? "completed" : "failed", Finished = DateTimeOffset.UtcNow, Error = error };
                         }
-                        else job = job with { State = "queued", Started = null };
+                        else
+                        {
+                            job = ReleaseClaim(job);
+                            if (job.State != "queued") delayed.Remove(job.Id);
+                        }
                         data.Jobs[index] = job;
                         Save(data);
                     }
-                    if (outcome == RenderResult.Completed) Report(new { queueJob = job });
+                    if (job.State != "queued") Report(new { queueJob = job });
                     else Report(new { queueJob = job, deferred = outcome.ToString() });
                 }
             }

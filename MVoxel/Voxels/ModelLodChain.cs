@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Text;
 
@@ -109,13 +108,50 @@ public sealed class ModelLodChain
         ArgumentNullException.ThrowIfNull(source);
         levelCount = Math.Clamp(levelCount, 1, MVoxel.Rendering.VoxelLodSettings.MaximumLevels);
         if (levelCount <= 1 || source.OccupiedVoxelCount == 0) return Empty;
+        cancellation.ThrowIfCancellationRequested();
+        var chunks = source.SnapshotChunks();
+        // 每一级的块都是上一级块的整倍数。掩码分别清除 x、y、z 的低位，
+        // 得到局部最小角的线性索引，不改变坐标、占用或颜色的选取规则。
+        var masks = new int[levelCount];
+        var outputs = new SparseVoxelChunk?[levelCount][];
+        for (var level = 1; level < levelCount; level++)
+        {
+            var mask = VoxelWorld.ChunkSize - BlockSizeFor(level);
+            masks[level] = SparseVoxelChunk.ToIndex(new LocalCoord(mask, mask, mask));
+            outputs[level] = new SparseVoxelChunk?[chunks.Count];
+        }
+
+        // 每个任务独占同一源区块的所有输出槽，不需要并发字典，也不需要逐级重扫源体素。
+        Parallel.For(0, chunks.Count, new ParallelOptions
+        {
+            CancellationToken = cancellation,
+            MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount - 1, 1, 16)
+        }, i =>
+        {
+            var chunk = chunks[i].Chunk;
+            if (chunk.IsEmpty) return;
+            for (var level = 1; level < levelCount; level++)
+                outputs[level][i] = new SparseVoxelChunk();
+            foreach (var (index, value) in chunk.Snapshot)
+            {
+                // 若已存在代表，首次写它时也写过所有祖先桶。保留原枚举顺序的首个值。
+                for (var level = 1; level < levelCount; level++)
+                    if (!outputs[level][i]!.TryAddIndex(index & masks[level], value)) break;
+            }
+        });
+
         var levels = new VoxelWorld?[levelCount];
         for (var level = 1; level < levelCount; level++)
         {
-            cancellation.ThrowIfCancellationRequested();
-            levels[level] = GenerateLevel(source, level, cancellation);
+            var world = new VoxelWorld();
+            for (var i = 0; i < chunks.Count; i++)
+            {
+                if ((i & 255) == 0) cancellation.ThrowIfCancellationRequested();
+                if (outputs[level][i] is { } chunk)
+                    world.AdoptChunk(chunks[i].Coordinate, chunk);
+            }
+            levels[level] = world;
         }
-
         return FromLevels(levels);
     }
 
@@ -201,39 +237,6 @@ public sealed class ModelLodChain
         }
     }
 
-    private static VoxelWorld GenerateLevel(VoxelWorld source, int level, CancellationToken cancellation)
-    {
-        var blockSize = BlockSizeFor(level);
-        var perChunk = source.SnapshotChunks();
-        var outputs = new ConcurrentDictionary<ChunkCoord64, SparseVoxelChunk>();
-        System.Threading.Tasks.Parallel.For(0, perChunk.Count, new System.Threading.Tasks.ParallelOptions
-        {
-            CancellationToken = cancellation,
-            MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount - 1, 1, 16),
-        }, chunkIndex =>
-        {
-            var (coordinate, chunk) = perChunk[chunkIndex];
-            if (chunk.OccupiedCount == 0) return;
-            var target = new SparseVoxelChunk();
-            var seen = new HashSet<int>();
-            foreach (var (index, value) in chunk.Snapshot)
-            {
-                var local = SparseVoxelChunk.FromIndex(index);
-                var localX = local.X / blockSize * blockSize;
-                var localY = local.Y / blockSize * blockSize;
-                var localZ = local.Z / blockSize * blockSize;
-                var blockKey = SparseVoxelChunk.ToIndex(new LocalCoord((byte)localX, (byte)localY, (byte)localZ));
-                if (!seen.Add(blockKey)) continue;
-                target.SetIndex(blockKey, value);
-            }
-
-            outputs[coordinate] = target;
-        });
-
-        var result = new VoxelWorld();
-        foreach (var (coordinate, chunk) in outputs) result.AdoptChunk(coordinate, chunk);
-        return result;
-    }
 }
 
 /// <summary>
@@ -243,16 +246,26 @@ internal static class ModelLodChainCache
 {
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VoxelWorld, CacheEntry> Cache = new();
 
-    private sealed record CacheEntry(int LevelCount, int ContentVersion, ModelLodChain Chain);
+    private sealed class CacheEntry
+    {
+        public int LevelCount;
+        public int ContentVersion;
+        public ModelLodChain Chain = ModelLodChain.Empty;
+    }
 
     internal static ModelLodChain Get(VoxelWorld world, int levelCount)
     {
         if (world is null || levelCount <= 1) return ModelLodChain.Empty;
-        var existing = Cache.GetOrAdd(world, _ => new CacheEntry(0, -1, ModelLodChain.Empty));
-        if (existing.LevelCount == levelCount && existing.ContentVersion == world.ContentVersion) return existing.Chain;
-        var chain = ModelLodChain.Generate(world, levelCount);
-        Cache.Remove(world);
-        Cache.Add(world, new CacheEntry(levelCount, world.ContentVersion, chain));
-        return chain;
+        var existing = Cache.GetOrAdd(world, static _ => new CacheEntry());
+        // 同一份世界可能同时被场景和单模型保存请求引用。只串行化这一份世界的烘焙。
+        lock (existing)
+        {
+            var version = world.ContentVersion;
+            if (existing.LevelCount == levelCount && existing.ContentVersion == version) return existing.Chain;
+            var chain = ModelLodChain.Generate(world, levelCount);
+            existing.LevelCount = levelCount;
+            existing.ContentVersion = version;
+            return existing.Chain = chain;
+        }
     }
 }

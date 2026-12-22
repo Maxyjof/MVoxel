@@ -1510,6 +1510,7 @@ internal sealed partial class ImGuiEditorWindow
                 if (File.Exists(probePath)) bake = ReadCachedProbeAsset(probePath);
             }
 
+            bake = ResolvePreviewProbeBake(probeObject, probeData, bake);
             // 相机位置的标量折叠只用于兼容旧项目；逐像素的空间辐照度由 GPU 探针体积提供
             if (bake is { Samples.Count: > 0 } && cameraObject is not null)
             {
@@ -2383,6 +2384,7 @@ internal sealed partial class ImGuiEditorWindow
                 sceneHealth.MarkPreparingWorkset(_gpuState.DeviceGeneration);
                 return false;
             }
+            PushSceneProbeVolume();
             var sceneDeposits = CollectSurfaceDeposits(uint.MaxValue);
             var depositsMs = coreWatch.Elapsed.TotalMilliseconds;
             pipeline.SetSurfaceDeposits(sceneDeposits, ResolveReceiverLayerTable(sceneDeposits, uint.MaxValue,

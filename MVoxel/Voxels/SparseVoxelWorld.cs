@@ -165,8 +165,13 @@ public sealed class SparseVoxelChunk
     // 全局单调修订号：不同区块实例的修订号不会相同，保存快照据此判断区块是否被替换或改写
     private static long _revisionClock;
     private long _revision = Interlocked.Increment(ref _revisionClock);
+    // 渲染叠加层会共享区块，因此按区块修订号缓存，不能只依赖某个世界的 ContentVersion。
+    private sealed record LocalBounds(long Revision, LocalCoord Minimum, LocalCoord Maximum);
+    private volatile LocalBounds? _bounds;
 
     public SparseVoxelChunk() => _voxels = new Dictionary<int, VoxelValue>();
+
+    internal SparseVoxelChunk(int capacity) => _voxels = new Dictionary<int, VoxelValue>(capacity);
 
     private SparseVoxelChunk(Dictionary<int, VoxelValue> voxels) => _voxels = voxels;
 
@@ -208,14 +213,9 @@ public sealed class SparseVoxelChunk
     /// <param name="value">新的体素值</param>
     public void Set(LocalCoord coordinate, VoxelValue value)
     {
+        if (value.IsEmpty) _voxels.Remove(ToIndex(coordinate));
+        else _voxels[ToIndex(coordinate)] = value;
         _revision = Interlocked.Increment(ref _revisionClock);
-        if (value.IsEmpty)
-        {
-            _voxels.Remove(ToIndex(coordinate));
-            return;
-        }
-
-        _voxels[ToIndex(coordinate)] = value;
     }
 
     /// <summary>
@@ -225,8 +225,9 @@ public sealed class SparseVoxelChunk
     /// <returns>确实删除了内容时返回 true</returns>
     public bool Remove(LocalCoord coordinate)
     {
+        var removed = _voxels.Remove(ToIndex(coordinate));
         _revision = Interlocked.Increment(ref _revisionClock);
-        return _voxels.Remove(ToIndex(coordinate));
+        return removed;
     }
 
     /// <summary>
@@ -236,8 +237,49 @@ public sealed class SparseVoxelChunk
     /// <param name="value">新的体素值</param>
     internal void SetIndex(int index, VoxelValue value)
     {
-        _revision = Interlocked.Increment(ref _revisionClock);
         _voxels[index] = value;
+        _revision = Interlocked.Increment(ref _revisionClock);
+    }
+
+    /// <summary>预烘焙按原有枚举顺序保留第一个代表值，省去单独的去重集合。</summary>
+    internal bool TryAddIndex(int index, VoxelValue value)
+    {
+        if (!_voxels.TryAdd(index, value)) return false;
+        _revision = Interlocked.Increment(ref _revisionClock);
+        return true;
+    }
+
+    internal bool TryGetLocalBounds(out LocalCoord minimum, out LocalCoord maximum)
+    {
+        if (_voxels.Count == 0)
+        {
+            minimum = maximum = default;
+            return false;
+        }
+        var revision = _revision;
+        var bounds = _bounds;
+        if (bounds is null || bounds.Revision != revision)
+        {
+            int minX = ChunkMask, minY = ChunkMask, minZ = ChunkMask;
+            int maxX = 0, maxY = 0, maxZ = 0;
+            foreach (var index in _voxels.Keys)
+            {
+                var local = FromIndex(index);
+                minX = Math.Min(minX, local.X);
+                minY = Math.Min(minY, local.Y);
+                minZ = Math.Min(minZ, local.Z);
+                maxX = Math.Max(maxX, local.X);
+                maxY = Math.Max(maxY, local.Y);
+                maxZ = Math.Max(maxZ, local.Z);
+                // 已触及区块的六个面，余下的格子不可能再扩大范围。
+                if ((minX | minY | minZ) == 0 && (maxX & maxY & maxZ) == ChunkMask) break;
+            }
+            bounds = new LocalBounds(revision, new(minX, minY, minZ), new(maxX, maxY, maxZ));
+            _bounds = bounds;
+        }
+        minimum = bounds.Minimum;
+        maximum = bounds.Maximum;
+        return true;
     }
 
     /// <summary>
@@ -448,43 +490,19 @@ public sealed class VoxelWorld
         maximum = default;
         var found = false;
         long minX = 0, minY = 0, minZ = 0, maxX = 0, maxY = 0, maxZ = 0;
-        // 逐区块先求局部包围盒再换算世界坐标：内层只剩整数比较，
-        // 不再为每个体素构造 (坐标, 值) 元组并走一遍迭代器
+        // 只为发生写入的区块重算局部包围盒，世界坐标仍全程使用 64 位整数。
         foreach (var (chunkCoordinate, chunk) in _chunks)
         {
-            if (chunk.OccupiedCount == 0) continue;
-            var localFound = false;
-            int localMinX = 0, localMinY = 0, localMinZ = 0, localMaxX = 0, localMaxY = 0, localMaxZ = 0;
-            foreach (var index in chunk.Snapshot.Keys)
-            {
-                var local = SparseVoxelChunk.FromIndex(index);
-                if (!localFound)
-                {
-                    localMinX = localMaxX = local.X;
-                    localMinY = localMaxY = local.Y;
-                    localMinZ = localMaxZ = local.Z;
-                    localFound = true;
-                    continue;
-                }
-
-                if (local.X < localMinX) localMinX = local.X;
-                else if (local.X > localMaxX) localMaxX = local.X;
-                if (local.Y < localMinY) localMinY = local.Y;
-                else if (local.Y > localMaxY) localMaxY = local.Y;
-                if (local.Z < localMinZ) localMinZ = local.Z;
-                else if (local.Z > localMaxZ) localMaxZ = local.Z;
-            }
-
-            if (!localFound) continue;
+            if (!chunk.TryGetLocalBounds(out var low, out var high)) continue;
             var baseX = chunkCoordinate.X * ChunkSize;
             var baseY = chunkCoordinate.Y * ChunkSize;
             var baseZ = chunkCoordinate.Z * ChunkSize;
-            var chunkMinX = baseX + localMinX;
-            var chunkMinY = baseY + localMinY;
-            var chunkMinZ = baseZ + localMinZ;
-            var chunkMaxX = baseX + localMaxX;
-            var chunkMaxY = baseY + localMaxY;
-            var chunkMaxZ = baseZ + localMaxZ;
+            var chunkMinX = baseX + low.X;
+            var chunkMinY = baseY + low.Y;
+            var chunkMinZ = baseZ + low.Z;
+            var chunkMaxX = baseX + high.X;
+            var chunkMaxY = baseY + high.Y;
+            var chunkMaxZ = baseZ + high.Z;
             if (!found)
             {
                 (minX, minY, minZ) = (chunkMinX, chunkMinY, chunkMinZ);
@@ -575,6 +593,19 @@ public sealed class VoxelWorld
     {
         if (offsetX == 0 && offsetY == 0 && offsetZ == 0) return Clone();
         var copy = new VoxelWorld();
+        // 整块平移不会改变任何局部索引。保持基址的溢出检查和新旧世界的独立性。
+        if (offsetX % ChunkSize == 0 && offsetY % ChunkSize == 0 && offsetZ % ChunkSize == 0)
+        {
+            foreach (var (coordinate, chunk) in _chunks)
+            {
+                var shifted = new ChunkCoord64(
+                    checked(coordinate.X * ChunkSize + offsetX) / ChunkSize,
+                    checked(coordinate.Y * ChunkSize + offsetY) / ChunkSize,
+                    checked(coordinate.Z * ChunkSize + offsetZ) / ChunkSize);
+                if (!chunk.IsEmpty) copy.AdoptChunk(shifted, chunk.Clone());
+            }
+            return copy;
+        }
         var target = new Dictionary<ChunkCoord64, SparseVoxelChunk>(_chunks.Count);
         foreach (var (coordinate, chunk) in _chunks)
         {

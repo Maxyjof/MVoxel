@@ -12,7 +12,7 @@ internal sealed partial class ImGuiEditorWindow
 {
     private int _clothFrames = 30;
     private float _clothWind = 60, _clothGravity = 40;
-    private bool _clothCape, _clothGround, _clothFollow;
+    private bool _clothCape, _clothGround, _clothFollow, _clothSelfCollision, _clothSurfaceCollision;
     private string _clothFloor = "0";
     private StableId? _clothCollider, _clothOwner, _clothDriver;
 
@@ -25,6 +25,8 @@ internal sealed partial class ImGuiEditorWindow
                 Param("gravity", "number", false, UiText.Get("向下加速度，范围 0 至 300 格/秒²。")),
                 Param("floor", "integer", false, UiText.Get("地面的世界格 Y 坐标，留空不碰撞。")),
                 Param("cape", "boolean", false, UiText.Get("披风模式（只固定双肩）")),
+                Param("selfCollision", "boolean", false, UiText.Get("布片自碰撞")),
+                Param("surfaceCollision", "boolean", false, UiText.Get("加强布面碰撞（需要碰撞模型）")),
                 Param("rootId", "string", false, UiText.Get("挂点跟随的角色根对象标识")),
                 Param("rootName", "string", false, UiText.Get("挂点跟随的角色根对象名称")),
                 Param("colliderId", "string", false, UiText.Get("碰撞模型标识")),
@@ -36,7 +38,8 @@ internal sealed partial class ImGuiEditorWindow
     private object ExecuteClothBake(JsonElement args) => RunOnUi(() =>
     {
         RequireAutomationArguments(args, "cloth.bake", "commandId", "id", "name", "frames", "wind", "gravity",
-            "floor", "cape", "colliderName", "colliderId", "rootId", "rootName", "colliderFollowsRoot", "commit");
+            "floor", "cape", "colliderName", "colliderId", "rootId", "rootName", "colliderFollowsRoot",
+            "selfCollision", "surfaceCollision", "commit");
         var scene = RequireScene();
         SceneObject Resolve(string idKey, string nameKey)
         {
@@ -74,18 +77,22 @@ internal sealed partial class ImGuiEditorWindow
         var commit = CellBoolean(args, "commit");
         var follow = args.TryGetProperty("colliderFollowsRoot", out _)
             ? CellBoolean(args, "colliderFollowsRoot") : body != null && body == driver;
-        var plan = PrepareCloth(target, body, driver, floor, frames, follow);
+        var contacts = new FlagCloth.Contacts(CellBoolean(args, "selfCollision"), CellBoolean(args, "surfaceCollision"));
+        var plan = PrepareCloth(target, body, driver, floor, frames, follow, contacts);
         if (commit) CommitClipCommand(() => BakeCloth(plan, target, frames, wind, gravity, floor, cape));
         return new { commit, path = plan.Asset, plan.PreviousAsset, frameRate = 30, frames, keys = frames + 1,
             cells = plan.Source.OccupiedVoxelCount, wind, gravity, floor, cape, colliderId = body?.Id.ToString(),
             rootId = driver?.Id.ToString(), colliderFollowsRoot = plan.Follow,
+            selfCollision = contacts.Self, surfaceCollision = contacts.Surface,
+            selfContacts = commit ? (int?)contacts.SelfContacts : null,
+            surfaceContacts = commit ? (int?)contacts.SurfaceContacts : null,
             endOffset = plan.Poses is null ? null : AnimationValueCodec.FromVector(plan.Poses[^1].Offset),
             endLeftOffset = plan.Poses is null ? null : AnimationValueCodec.FromVector(Vector3.Round(plan.Poses[^1].Move(Vector3.Zero))),
             endRightOffset = plan.Poses is null ? null : AnimationValueCodec.FromVector(Vector3.Round(plan.Poses[^1].Move(plan.Right) - plan.Right)) };
     });
 
     private sealed record ClothPlan(VoxelWorld Source, VoxelWorld? Body, string Asset, string PreviousAsset,
-        FlagCloth.Pose[]? Poses, Vector3 Right, bool Follow);
+        FlagCloth.Pose[]? Poses, Vector3 Right, bool Follow, FlagCloth.Contacts Contacts);
 
     private FlagCloth.Pose[] ClothAnchorPoses(SceneObject root, int frames, VoxelCoord64 origin, Vector3 right, long? floor)
     {
@@ -125,7 +132,8 @@ internal sealed partial class ImGuiEditorWindow
         return poses;
     }
 
-    private ClothPlan PrepareCloth(SceneObject target, SceneObject? body, SceneObject? driver, long? floor, int frames, bool follow)
+    private ClothPlan PrepareCloth(SceneObject target, SceneObject? body, SceneObject? driver, long? floor, int frames,
+        bool follow, FlagCloth.Contacts contacts)
     {
         var project = RequireProject();
         if (_worldLoadFailed || _projectOperation.IsRunning || _voxelEditTargetId.HasValue ||
@@ -147,6 +155,8 @@ internal sealed partial class ImGuiEditorWindow
             throw new InvalidOperationException(UiText.Get("指定碰撞模型时，布片格数乘末帧不能超过 65536。"));
         if (follow && (driver == null || body == null))
             throw new InvalidOperationException(UiText.Get("动态碰撞需要同时选择挂点跟随对象和碰撞模型。"));
+        if (contacts.Surface && body is null)
+            throw new InvalidOperationException(UiText.Get("加强布面碰撞需要先选择碰撞模型。"));
         if (driver != null && (driver == target || (driver == body && !follow)))
             throw new InvalidOperationException(UiText.Get("跟随对象不能是布片自身或静态碰撞模型。"));
         if (floor > max.Y) throw new InvalidOperationException(UiText.Get("地面不能高于布片上沿。"));
@@ -172,7 +182,8 @@ internal sealed partial class ImGuiEditorWindow
         var asset = Path.GetRelativePath(project.RootPath, fullPath).Replace('\\', '/');
         var right = new Vector3(max.X - min.X, 0, 0);
         var poses = driver is null ? null : ClothAnchorPoses(driver, frames, new VoxelCoord64(min.X, max.Y, min.Z), right, floor);
-        return new(source, obstacle, asset, animation.ClipAsset, poses, right, follow);
+        contacts.CheckBudget(source.OccupiedVoxelCount, frames, poses);
+        return new(source, obstacle, asset, animation.ClipAsset, poses, right, follow, contacts);
     }
 
     private void BakeCloth(ClothPlan plan, SceneObject target, int frames, float wind, float gravity, long? floor, bool cape)
@@ -182,7 +193,8 @@ internal sealed partial class ImGuiEditorWindow
             RootObjectId = target.Id.ToString(), FrameRate = 30, LengthFrames = frames };
         try
         {
-            foreach (var world in FlagCloth.Bake(plan.Source, frames, wind, gravity, floor, cape, plan.Body, plan.Poses, plan.Follow))
+            foreach (var world in FlagCloth.Bake(plan.Source, frames, wind, gravity, floor, cape,
+                         plan.Body, plan.Poses, plan.Follow, plan.Contacts))
             {
                 // 序列化局部格前排除相对坐标溢出。
                 if (world.TryGetBounds(out var min, out var max))
@@ -217,12 +229,14 @@ internal sealed partial class ImGuiEditorWindow
             _clothOwner = target.Id;
             _clothCollider = _clothDriver = null;
             _clothFollow = false;
+            _clothSurfaceCollision = false;
         }
         ImGui.PushID("FlagCloth");
         try
         {
             ImGui.Checkbox(UiText.Get("披风模式（只固定双肩）"), ref _clothCape);
             if (!_clothCape) ImGui.TextWrapped(UiText.Get("旗帜模式固定整条上沿。"));
+            ImGui.Checkbox(UiText.Get("布片自碰撞"), ref _clothSelfCollision);
             InspectorSliderIntField(UiText.Get("末帧"), UiText.Get("末帧范围 1–120，包含第 0 帧。"), ref _clothFrames, 1, 120);
             InspectorSliderFloatField(UiText.Get("风力 Z"), UiText.Get("沿 Z 轴的风加速度，范围 −300 至 300 格/秒²。"),
                 ref _clothWind, -300, 300);
@@ -277,13 +291,16 @@ internal sealed partial class ImGuiEditorWindow
                 ImGui.EndDisabled();
             }
             else _clothFollow = false;
+            if (body != null) ImGui.Checkbox(UiText.Get("加强布面碰撞"), ref _clothSurfaceCollision);
+            else _clothSurfaceCollision = false;
             ImGui.TextWrapped(UiText.Get("需要在世界 XY 平面中填满单层矩形，宽高各 2–64 格。"));
             if (target.Components.FirstOrDefault(SceneComponentTypes.IsAnimation) is { } component &&
                 SceneComponentTypes.ReadAnimation(component).ClipAsset is { Length: > 0 } previous)
                 ImGui.TextWrapped(UiText.Get("绑定后替换当前引用，保留原文件") + " · " + previous);
             if (ImGui.Button(UiText.Get("烘焙并绑定新片段")))
             {
-                var plan = PrepareCloth(target, body, driver, floor, _clothFrames, _clothFollow);
+                var plan = PrepareCloth(target, body, driver, floor, _clothFrames, _clothFollow,
+                    new FlagCloth.Contacts(_clothSelfCollision, _clothSurfaceCollision));
                 BakeCloth(plan, target, _clothFrames, _clothWind, _clothGravity, floor, _clothCape);
             }
         }

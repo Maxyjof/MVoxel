@@ -20,6 +20,7 @@ internal sealed partial class ImGuiEditorWindow
   "id": "com.example.my-plugin",
   "name": "我的插件",
   "version": "1.0.0",
+  "hostVersion": ">=0.18.0",
   "main": "index.js",
   "permissions": ["editor.command", "editor.panel"],
   "dependencies": {}
@@ -29,7 +30,8 @@ internal sealed partial class ImGuiEditorWindow
     private const string PluginTemplateEntry = """
 export function activate(host) {
   host.registerCommand("example.hello", "示例命令");
-  host.registerPanel("example.panel", "示例面板", "来自插件模板的静态说明文本。");
+  if (host.canRegister("editor.panel"))
+    host.registerPanel("example.panel", "示例面板", "MVoxel " + host.capabilities.hostVersion);
 }
 export function runCommand(id, payload) {
   if (id === "example.hello") return { ok: true, message: "你好，MVoxel" };
@@ -49,6 +51,7 @@ export function runCommand(id, payload) {
     private IReadOnlyList<EditorPluginPackage> _pluginManagerPackages = Array.Empty<EditorPluginPackage>();
     private IReadOnlyList<string> _pluginManagerEnabled = Array.Empty<string>();
     private IReadOnlyList<ProjectPluginDiagnostic> _pluginManagerDiagnostics = Array.Empty<ProjectPluginDiagnostic>();
+    private readonly Dictionary<string, PluginCapabilities> _pluginManagerCapabilities = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<PluginDependencyDiagnostic>> _pluginManagerDependencies = new(StringComparer.Ordinal);
     private IReadOnlyDictionary<string, string> _pluginManagerDependents = new Dictionary<string, string>();
     private ProjectHandle? _pluginManagerProject;
@@ -67,6 +70,7 @@ export function runCommand(id, payload) {
         _pluginManagerProject = _project;
         _pluginManagerRuntime = _pluginRuntime;
         _pluginManagerDependencies.Clear();
+        _pluginManagerCapabilities.Clear();
         try
         {
             _pluginManagerPackages = PluginManager.ListInstalled();
@@ -81,8 +85,11 @@ export function runCommand(id, payload) {
             foreach (var item in _pluginManagerDiagnostics)
                 _pluginManagerDependencies[item.PluginId] = item.Dependencies;
             foreach (var package in _pluginManagerPackages)
+            {
+                _pluginManagerCapabilities[package.Id] = PluginCapabilities.Describe(package);
                 if (!enabled.Contains(package.Id))
                     _pluginManagerDependencies[package.Id] = PluginManager.DescribeDependencies(package, installed, enabled);
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -230,18 +237,32 @@ export function runCommand(id, payload) {
         var displayName = string.IsNullOrWhiteSpace(package.Name) ? package.Id : package.Source == "builtin" ? UiText.Get(package.Name) : package.Name;
         ImGui.TextUnformatted(displayName);
         var enabled = _pluginManagerEnabled.Contains(package.Id, StringComparer.Ordinal);
+        var capabilities = _pluginManagerCapabilities[package.Id];
+        var issue = capabilities.Issue(package.Id);
         var toggle = enabled;
         ImGui.SameLine();
-        ImGui.BeginDisabled(_project is null);
+        ImGui.BeginDisabled(_project is null || !enabled && issue is not null);
         if (ImGui.Checkbox(UiText.Get("在当前项目启用##pm_enable"), ref toggle))
             _pendingActions.Enqueue(() => SetPluginEnabledForManager(package.Id, toggle));
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(_project is null ? UiText.Get("打开项目后才能管理启用状态") : UiText.Get("写入项目 Plugins/manifest.json 并重载插件"));
+        {
+            if (_project is null) ImGui.SetTooltip(UiText.Get("打开项目后才能管理启用状态"));
+            else if (!enabled && issue is not null) ImGui.SetTooltip(UiText.Get("请先解决下方的插件兼容性问题"));
+        }
 
         ImGui.Separator();
         DrawPluginManagerField("ID", package.Id);
         DrawPluginManagerField(UiText.Get("版本"), package.Version);
+        DrawPluginManagerField(UiText.Get("宿主版本"), UiText.Format($"要求 {capabilities.RequiredHostVersion} · 当前 {capabilities.HostVersion}"));
+        DrawPluginManagerField(UiText.Get("注册能力"), capabilities.Registrations.Count == 0
+            ? UiText.Get("无") : string.Join(", ", capabilities.Registrations));
+        if (issue is not null)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1F, .65F, .25F, 1F));
+            DrawPluginManagerField(UiText.Get("兼容性"), issue);
+            ImGui.PopStyleColor();
+        }
         DrawPluginManagerField(UiText.Get("来源"), string.Equals(package.Source, "builtin", StringComparison.Ordinal) ? UiText.Get("程序内置") : UiText.Get("用户安装"));
         DrawPluginManagerField(UiText.Get("入口"), package.Entry);
         DrawPluginManagerField(UiText.Get("目录"), package.RootDirectory);

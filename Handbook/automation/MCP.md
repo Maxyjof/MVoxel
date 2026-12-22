@@ -12,6 +12,9 @@
 - 对已有片段用 `rig.contact {"name":"夹爪","from":0,"to":10,"pole":[-18,40,0],"commit":true}` 锁定末端，用 `rig.contacts {"name":"夹爪","frame":10}` 查看实际姿势。
 - `clip.retarget` 传源对象 id 和独立目标层级 targetId，先检查预览映射。指定 preview=false、bind=true 生成并绑定新片段。接触区间和物理骨骼链会随对象映射，scaleBones=true 按骨长调整子节点位置轨。体素快照暂不支持复用。
 - 在 Humanoid 模板选中骨盆，`rig.skeleton {"enabled":true}` 显示全身。用 `rig.humanoid {"name":"骨盆"}` 检查命名和层级，核对 ready 与 mapping 后加 commit=true 绑定。
+- 在星港领航员上用 `rig.fullSkin {"name":"骨盆","radius":5,"from":0,"to":30,"step":5}` 查看权重统计。加 commit=true 烘焙独立副本。单体模型用 name 指向模型并提供 rootName。
+- `clip.library {"op":"save","name":"骨盆","asset":"Landing"}` 收藏层级动作，op=list 查看。op=apply 时提供 asset 和 targetId 先检查映射，再加 preview=false、bind=true 保存。体素快照不能入库。
+- `rig.dynamics` 支持 preset=hair、ponytail、ribbon。指定碰撞模型后加 collision=surface 扫掠关节路径。`cloth.bake` 可用 selfCollision=true 开启自碰撞；提供碰撞体后用 surfaceCollision=true 增加边和面采样。动画预览光照由 probe.fit 的 previewBake 查看，停止后回落静态结果。
 - 在静止姿势用 `rig.skin {"name":"左手","radius":6,"commit":true}` 打开两骨自动权重，半径 0 切回刚性。选中左手后用 `rig.paint {"name":"左手","lower":true,"center":[21,55,-2],"radius":2,"weight":0.65,"heat":true,"commit":true}` 绘制。用 op=get 查询，erase 恢复自动，clear 清空手绘。
 - `rig.dynamics {"name":"上臂","frames":60,"gravity":90,"wind":55}` 预览非分叉链。用 `cloth.bake {"name":"Flag","frames":30,"wind":60,"gravity":40,"cape":true}` 检查 XY 平面矩形布片。两条命令均需 commit=true 才生成片段。物理骨骼可用 colliderName 或 colliderId 指定一个随位置轨平移的碰撞盒，返回 bodyContacts 和 movingCollider。布料可用 rootName 或 rootId 指定带位置轨或格旋转轨的根，另设 colliderName 或 colliderId 并开启 colliderFollowsRoot 可让碰撞模型和挂点一起转身。
 - `light.set {"name":"Lamp","shape":"Point","range":16,"intensity":240}` 为已有对象设置点光。自动烘焙完成后查询 probe.fit 的 lastBake。

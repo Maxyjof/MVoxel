@@ -103,17 +103,10 @@ public sealed class PluginScriptRuntime : IDisposable
                 MVoxelLog.Warn($"插件依赖未能激活，跳过激活：{pluginId}，依赖：{inactiveDependency}");
                 continue;
             }
-            if (!HasRegistrationPermission(package))
-            {
-                var unknown = package.Permissions.FirstOrDefault(permission => !KnownPermissions.Contains(permission));
-                var reason = unknown is null ? "未声明扩展注册权限" : $"未知权限：{unknown}";
-                _activationStatus[pluginId] = reason;
-                MVoxelLog.Warn($"插件权限声明无效，跳过激活：{package.Id}，原因：{reason}");
-                continue;
-            }
             try
             {
-                var extensions = ExecuteActivate(package, timeout);
+                // 只有通过清单与依赖诊断的已安装插件才能到这里。给脚本传副本，不把清单暴露到解释器。
+                var extensions = ExecuteActivate(package, diagnostic.Capabilities!, timeout);
                 foreach (var item in extensions.Automations)
                 {
                     if (!package.Permissions.Contains("automation.register", StringComparer.Ordinal)) continue;
@@ -243,12 +236,13 @@ public sealed class PluginScriptRuntime : IDisposable
     /// 在随程序发布的受限解释器中执行插件激活入口并收集扩展注册
     /// </summary>
     /// <param name="package">插件包</param>
+    /// <param name="capabilities">诊断时得到的宿主能力快照</param>
     /// <param name="timeout">执行时间上限</param>
     /// <returns>插件注册的扩展项</returns>
-    private static PluginExtensionData ExecuteActivate(EditorPluginPackage package, TimeSpan timeout)
+    private static PluginExtensionData ExecuteActivate(EditorPluginPackage package, PluginCapabilities capabilities, TimeSpan timeout)
     {
         if (package.Entry.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
-            return ExecuteLuaActivate(package, timeout);
+            return ExecuteLuaActivate(package, capabilities, timeout);
         var entry = PluginManager.ResolveEntryPath(package);
         var automations = new List<PluginExtensionItem>();
         var commands = new List<PluginExtensionItem>();
@@ -256,8 +250,13 @@ public sealed class PluginScriptRuntime : IDisposable
         var components = new List<PluginExtensionComponent>();
         var engine = CreateJavaScriptEngine(timeout);
         engine.SetValue("__mvoxelRegistrationHost", new ScriptHost(automations, commands, panels, components));
+        engine.SetValue("__mvoxelCapabilities", JsonSerializer.Serialize(capabilities, JsonSerializerOptions.Web));
         engine.Execute("""
 var host = {
+    capabilities: JSON.parse(__mvoxelCapabilities),
+    canRegister: (function(registrations) {
+        return function(permission) { return registrations.indexOf(permission) >= 0; };
+    })(JSON.parse(__mvoxelCapabilities).registrations),
     registerAutomation: function(id, name) { __mvoxelRegistrationHost.RegisterAutomation(id, name); },
     registerCommand: function(id, name) { __mvoxelRegistrationHost.RegisterCommand(id, name); },
     registerPanel: function(id, name, content) {
@@ -272,6 +271,7 @@ host.RegisterAutomation = host.registerAutomation;
 host.RegisterCommand = host.registerCommand;
 host.RegisterPanel = host.registerPanel;
 host.RegisterComponent = host.registerComponent;
+host.CanRegister = host.canRegister;
 """);
         engine.Execute(ToJavaScriptSource(File.ReadAllText(entry)));
         var activate = engine.GetValue("activate");
@@ -332,7 +332,7 @@ host.RegisterComponent = host.registerComponent;
             _components.Add(new(id, name, category, defaultDataJson));
     }
 
-    private static PluginExtensionData ExecuteLuaActivate(EditorPluginPackage package, TimeSpan timeout)
+    private static PluginExtensionData ExecuteLuaActivate(EditorPluginPackage package, PluginCapabilities capabilities, TimeSpan timeout)
     {
         var entry = PluginManager.ResolveEntryPath(package);
         var script = new Script(CoreModules.Preset_SoftSandbox);
@@ -341,6 +341,10 @@ host.RegisterComponent = host.registerComponent;
         var panels = new List<PluginExtensionItem>();
         var components = new List<PluginExtensionComponent>();
         var host = CreateLuaHost(script, automations, commands, panels, components);
+        host.Set("capabilities", JsonToLua(script, JsonSerializer.SerializeToElement(capabilities, JsonSerializerOptions.Web)));
+        host.Set("canRegister", DynValue.NewCallback((_, args) =>
+            DynValue.NewBoolean(args.Count == 1 && args[0].Type == DataType.String &&
+                capabilities.Registrations.Contains(args[0].String, StringComparer.Ordinal))));
         script.AttachDebugger(new LuaTimeoutDebugger(timeout));
         script.DoString(File.ReadAllText(entry), null, entry);
         var activate = script.Globals.Get("activate");
@@ -525,23 +529,11 @@ host.RegisterComponent = host.registerComponent;
         }
     }
 
-    private const int MaximumPluginJsonChars = 1 * 1024 * 1024;
-
     private static void ValidatePluginPayload(JsonElement payload)
     {
-        if (payload.GetRawText().Length > MaximumPluginJsonChars)
+        if (payload.GetRawText().Length > PluginCapabilities.PayloadLimit)
             throw new InvalidDataException(UiText.Get("插件参数或返回值过大"));
     }
-
-    private static readonly HashSet<string> KnownPermissions = new(StringComparer.Ordinal)
-    {
-        "automation.register", "editor.command", "editor.panel", "scene.component",
-        "project.read", "project.write", "plugin.manage"
-    };
-
-    internal static bool HasRegistrationPermission(EditorPluginPackage package) =>
-        package.Permissions.All(KnownPermissions.Contains) &&
-        package.Permissions.Any(permission => permission is "automation.register" or "editor.command" or "editor.panel" or "scene.component");
 
     /// <summary>
     /// 停用当前运行时中的插件
@@ -564,7 +556,7 @@ host.RegisterComponent = host.registerComponent;
     /// </summary>
     private static string LimitPanelContent(string? content)
     {
-        if (content is { Length: > 4096 }) throw new InvalidDataException(UiText.Get("插件面板文本不能超过 4096 个字符"));
+        if (content is { Length: > PluginCapabilities.PanelLimit }) throw new InvalidDataException(UiText.Get("插件面板文本不能超过 4096 个字符"));
         return content ?? string.Empty;
     }
 

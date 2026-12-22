@@ -49,6 +49,8 @@ internal sealed partial class ImGuiEditorWindow
     private ProbeVolumeBakeData? _probeAssetCache;
     private long _gpuProbeSignature = long.MinValue;
     private object? _gpuProbePipeline;
+    private long _sceneProbeSignature = long.MinValue;
+    private WeakReference<object>? _sceneProbePipeline;
 
     private void DrawProbeVolumeWindow()
     {
@@ -58,7 +60,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.End();
             return;
         }
-        ImGui.TextWrapped(UiText.Get("自动烘焙在场景停止变化后开始。"));
+        ImGui.TextWrapped(UiText.Get("编辑停止后自动烘焙。动画预览使用独立的临时探针。"));
         if (_sceneDocument is null)
         {
             ImGui.TextDisabled(UiText.Get("请先打开场景"));
@@ -114,6 +116,19 @@ internal sealed partial class ImGuiEditorWindow
         }
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("只在实际内容变化时自动重烘，调参不触发，改完点生成探针数据"));
+        if (autoBake)
+        {
+            if (InspectorToggle(UiText.Get("动画预览更新探针##ProbePlayback"), ref _animateProbes))
+                _previewProbes = null;
+            if (_previewProbes is { } preview && preview.Owner == selectedProbe.item.Id)
+            {
+                if (preview.Job is { } active)
+                    ImGui.ProgressBar(active.Progress, new Vector2(-1F, ImGui.GetFrameHeight()),
+                        UiText.Get("更新动画探针"));
+                if (preview.Result is { } frame)
+                    ImGui.TextWrapped(UiText.Format($"动画第 {preview.PublishedFrame:0.##} 帧 · 重算 {frame.Samples.Count - preview.Reused:N0} · 复用 {preview.Reused:N0}"));
+            }
+        }
 
         ImGui.SeparatorText(UiText.Get("烘焙质量"));
         DrawProbeBakeQualitySettings();
@@ -181,9 +196,7 @@ internal sealed partial class ImGuiEditorWindow
         var quality = new ProbeBakeQuality(_renderSettings.ProbeBakeRays, _renderSettings.ProbeBakeMaxProbes,
             _renderSettings.ProbeBakeSmoothing, _renderSettings.ProbeBakeDistance);
         var previous = !persist && _liveProbeBakeObjectId == sceneObject.Id ? _probeCache : null;
-        var lights = CollectSceneLights(_sceneDocument, uint.MaxValue,
-                o => _sceneDocument.IsLayerVisible(o.LayerIndex) && IsSceneObjectVisible(o))
-            .Select(l => l.Clamped()).Where(l => l.IsActive && l.Color != Vector3.Zero).ToArray();
+        var lights = CollectProbeLights(_sceneDocument);
         var job = ProbeBakeJob.TryCreate(world, probePosition, data, lighting, ProbeContentSignature(), quality, lights, previous);
         if (job is null)
         {
@@ -214,6 +227,9 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private void PumpProbeBake()
     {
+        _previewProbeTick = true;
+        if (!HasAnimationPreview || _probeSessionScene != _sceneDocument || _project is null)
+            _previewProbes = null;
         if (_probeSessionScene != _sceneDocument)
         {
             _probeSessionScene = _sceneDocument;
@@ -473,12 +489,15 @@ internal sealed partial class ImGuiEditorWindow
     /// 之后逐探针 vec4(R, G, B, 天空可见度)，索引 X 最快。
     /// </remarks>
     private void PushProbeVolumeGpu(SceneObject? probeObject, ProbeVolumeComponentData data,
-        ProbeVolumeBakeData? bake)
+        ProbeVolumeBakeData? bake, bool sceneView = false)
     {
         // 管线还没创建时不能缓存签名，否则之后创建出来的管线永远收不到数据
-        if (_pipeline is null) return;
+        var pipeline = sceneView ? _scenePipeline : _pipeline;
+        if (pipeline is null) return;
+        var position = probeObject is null ? OpenTK.Mathematics.Vector3.Zero : GetObjectWorldPosition(probeObject);
         var hash = new HashCode();
         hash.Add(probeObject?.Id);
+        hash.Add(position);
         hash.Add(data.OffsetX);
         hash.Add(data.OffsetY);
         hash.Add(data.OffsetZ);
@@ -491,7 +510,12 @@ internal sealed partial class ImGuiEditorWindow
         hash.Add(bake?.Samples.Count ?? 0);
         hash.Add(bake);
         var signature = hash.ToHashCode();
-        if (signature == _gpuProbeSignature && ReferenceEquals(_gpuProbePipeline, _pipeline)) return;
+        if (sceneView)
+        {
+            if (signature == _sceneProbeSignature && _sceneProbePipeline != null &&
+                _sceneProbePipeline.TryGetTarget(out var prior) && ReferenceEquals(prior, pipeline)) return;
+        }
+        else if (signature == _gpuProbeSignature && ReferenceEquals(_gpuProbePipeline, pipeline)) return;
 
         float[] packed;
         if (bake is null || bake.Samples.Count == 0)
@@ -502,10 +526,6 @@ internal sealed partial class ImGuiEditorWindow
         {
             var count = bake.Samples.Count;
             packed = new float[12 + count * 4];
-            // GetObjectWorldPosition 返回 OpenTK.Vector3，与 System.Numerics.Vector3 不互通
-            var position = probeObject is null
-                ? OpenTK.Mathematics.Vector3.Zero
-                : GetObjectWorldPosition(probeObject);
             var size = new OpenTK.Mathematics.Vector3(MathF.Max(data.SizeX, .001F),
                 MathF.Max(data.SizeY, .001F), MathF.Max(data.SizeZ, .001F));
             var origin = position + new OpenTK.Mathematics.Vector3(data.OffsetX, data.OffsetY, data.OffsetZ) - size * .5F;
@@ -532,9 +552,17 @@ internal sealed partial class ImGuiEditorWindow
             }
         }
 
-        _pipeline.SetProbeVolume(packed);
-        _gpuProbeSignature = signature;
-        _gpuProbePipeline = _pipeline;
+        pipeline.SetProbeVolume(packed);
+        if (sceneView)
+        {
+            _sceneProbeSignature = signature;
+            _sceneProbePipeline = new(pipeline);
+        }
+        else
+        {
+            _gpuProbeSignature = signature;
+            _gpuProbePipeline = pipeline;
+        }
     }
 
     /// <summary>

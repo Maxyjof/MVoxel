@@ -1,5 +1,6 @@
 using System.Numerics;
 using MVoxel.Core;
+using MVoxel.Voxels;
 using Vec = OpenTK.Mathematics.Vector3d;
 
 namespace MVoxel.Animation;
@@ -10,20 +11,70 @@ public sealed record DynamicsLink(string ParentId, string ChildId, long[] RestVe
 internal static class BoneDynamics
 {
     // 碰撞体和关节共用相对坐标系。边界在最外层体素中心外一格，给落格留足空间。
-    internal sealed class BodyBox(Vec minimum, Vec maximum, Vec[] offsets)
+    internal sealed class BodyCollider(Vec minimum, Vec maximum, Vec[] offsets, VoxelCoord64 origin, VoxelWorld? surface)
     {
         internal int Contacts { get; private set; }
         internal bool Moving => offsets.Any(p => p != offsets[0]);
+        internal bool UsesSurface => surface is not null;
+        private int _remainingQueries = 4_000_000;
 
         internal Vec At(int frame, double fraction) => frame == 0 ? offsets[0] :
             offsets[frame - 1] + (offsets[frame] - offsets[frame - 1]) * fraction;
 
-        internal Vec Constrain(Vec parent, Vec offset, Vec translation, double radius, double ground)
+        internal bool Contains(Vec point)
         {
-            var low = minimum + translation - parent;
-            var high = maximum + translation - parent;
-            if (offset.X <= low.X || offset.X >= high.X || offset.Y <= low.Y ||
-                offset.Y >= high.Y || offset.Z <= low.Z || offset.Z >= high.Z) return offset;
+            if (point.X <= minimum.X || point.X >= maximum.X || point.Y <= minimum.Y ||
+                point.Y >= maximum.Y || point.Z <= minimum.Z || point.Z >= maximum.Z) return false;
+            if (surface is null) return true;
+            if (--_remainingQueries < 0)
+                throw new InvalidOperationException(UiText.Get("表面碰撞查询超过 400 万次，请缩短片段或减少关节。"));
+            return surface.TryGet(TwoBoneIk.Offset(origin, point), out _);
+        }
+
+        // 在碰撞体原始网格内逐格检查关节扫过的线段。交叉面次序按 X、Y、Z 固定，
+        // 只查询穿过的格子。移动过大时明确中止，不跳过中间障碍。
+        private bool Hit(Vec start, Vec end, out Vec center, bool candidate = false)
+        {
+            center = default;
+            for (int k = 0; k < 3; k++)
+                if (Math.Max(start[k], end[k]) <= minimum[k] || Math.Min(start[k], end[k]) >= maximum[k])
+                    return false;
+            center = new Vec(Math.Round(start.X), Math.Round(start.Y), Math.Round(start.Z));
+            var last = new Vec(Math.Round(end.X), Math.Round(end.Y), Math.Round(end.Z));
+            var ray = end - start;
+            for (int n = 0; n <= 96; n++)
+            {
+                if (Contains(center)) return true;
+                if (center == last) return false;
+                int axis = -1;
+                double t = double.PositiveInfinity;
+                for (int k = 0; k < 3; k++)
+                {
+                    if (center[k] == last[k]) continue;
+                    double boundary = center[k] + Math.CopySign(.5, ray[k]);
+                    double cross = (boundary - start[k]) / ray[k];
+                    if (cross < t) (t, axis) = (cross, k);
+                }
+                if (axis < 0) break;
+                center[axis] += Math.Sign(ray[axis]);
+            }
+            if (candidate) return true;
+            throw new InvalidOperationException(UiText.Get("关节相对碰撞体移动过快，请放慢动作或缩短骨段。"));
+        }
+
+        internal Vec Constrain(Vec parent, Vec offset, Vec translation, Vec start, double radius, double ground)
+        {
+            var basePoint = parent - translation;
+            var low = minimum - basePoint;
+            var high = maximum - basePoint;
+            if (surface is not null)
+            {
+                if (!Hit(start, basePoint + offset, out var center)) return offset;
+                // 退回首个命中体素的外表面，留少量间隔，避免取整时再次落入实体。
+                low = center - basePoint - Vec.One * .501;
+                high = center - basePoint + Vec.One * .501;
+            }
+            else if (!Contains(basePoint + offset)) return offset;
 
             // 在定长球面上，盒外是六个半空间的并集。对每个面求最近的可达圆周点。
             var best = double.PositiveInfinity;
@@ -49,8 +100,24 @@ internal static class BoneDynamics
                 }
                 double error = (candidate - offset).LengthSquared;
                 if (error >= best) continue;
+                if (surface is not null && Hit(start, basePoint + candidate, out _, candidate: true)) continue;
                 best = error;
                 result = candidate;
+            }
+            if (surface is not null && !double.IsFinite(best))
+            {
+                // 窄槽里投影可能同时被相邻格挡住，尝试保留关节相对碰撞体的原先方向。
+                var prior = start - basePoint;
+                if (prior.LengthSquared > 1e-16)
+                {
+                    var held = prior.Normalized() * radius;
+                    if (parent.Y + held.Y >= ground && !Hit(start, basePoint + held, out _, candidate: true))
+                    {
+                        Contacts++;
+                        return held;
+                    }
+                }
+                throw new InvalidOperationException(UiText.Get("关节无法避开体素表面，请移开碰撞模型或调整骨长。"));
             }
             if (!double.IsFinite(best))
                 throw new InvalidOperationException(UiText.Get("关节无法避开碰撞盒，请调整碰撞模型或骨长。"));
@@ -61,7 +128,7 @@ internal static class BoneDynamics
 
     // 连续求解使用双精度相对坐标，只在生成位置键时取整。根沿原轨道的相邻采样点插值。
     internal static IEnumerable<VoxelCoord64[]> Bake(VoxelCoord64[] rest, VoxelCoord64[] anchors,
-        int fps, int stiffness, int damping, int gravity, int wind, long? floor, BodyBox? body = null)
+        int fps, int stiffness, int damping, int gravity, int wind, long? floor, BodyCollider? body = null)
     {
         var steps = Math.Max(1, (120 + fps - 1) / fps);
         var dt = 1d / (steps * fps);
@@ -82,8 +149,10 @@ internal static class BoneDynamics
         if (body is not null)
         {
             for (int i = 1; i < points.Length; i++)
-                if (body.Constrain(points[i - 1], bones[i], body.At(0, 0), bones[i].Length, ground) != bones[i])
-                    throw new InvalidOperationException(UiText.Get("初始关节位于身体碰撞盒内，请先分开。"));
+                if (body.Contains(points[i] - body.At(0, 0)))
+                    throw new InvalidOperationException(body.UsesSurface
+                        ? UiText.Get("初始关节位于身体体素内，请先分开。")
+                        : UiText.Get("初始关节位于身体碰撞盒内，请先分开。"));
         }
 
         for (int frame = 0; frame < anchors.Length; ++frame)
@@ -96,6 +165,7 @@ internal static class BoneDynamics
                 {
                     points[0] = from + delta * ((double)step / steps);
                     var translation = body?.At(frame, (double)step / steps) ?? default;
+                    var priorTranslation = body?.At(frame, (double)(step - 1) / steps) ?? default;
                     var time = (frame - 1d) / fps + step * dt;
                     var external = new Vec(wind * (.65 + .35 * Math.Cos(4 * time)), -gravity, wind * .5 * Math.Sin(5 * time));
                     for (int i = 1; i < points.Length; ++i)
@@ -117,7 +187,7 @@ internal static class BoneDynamics
                             offset = dir * Math.Sqrt(Math.Max(0, radius * radius - h * h)) + Vec.UnitY * h;
                         }
                         if (body is not null)
-                            offset = body.Constrain(parent, offset, translation, radius, ground);
+                            offset = body.Constrain(parent, offset, translation, p - priorTranslation, radius, ground);
                         points[i] = parent + offset;
                     }
                 }
@@ -129,6 +199,9 @@ internal static class BoneDynamics
                 pose[i] = TwoBoneIk.Offset(origin, points[i]);
                 if (pose[i] == pose[i - 1])
                     pose[i] = TwoBoneIk.Offset(pose[i - 1], points[i] - points[i - 1]);
+                if (body is { UsesSurface: true } &&
+                    body.Contains(TwoBoneIk.Difference(pose[i], origin) - body.At(frame, 1)))
+                    throw new InvalidOperationException(UiText.Get("关节无法避开体素表面，请移开碰撞模型或调整骨长。"));
             }
             yield return pose;
         }

@@ -5687,6 +5687,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 ? objectWorld.OccupiedVoxelCount : data.VoxelCount;
             ImGui.TextDisabled($"{voxelCount:N0}");
             DrawVoxelModifiers(selectedObject);
+            DrawFullSkin(selectedObject);
             DrawFlagCloth(selectedObject);
             DrawBoneDynamics(selectedObject);
             DrawModelBoolean(selectedObject);

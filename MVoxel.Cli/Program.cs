@@ -623,6 +623,7 @@ internal static partial class Program
             "project.validate" => ValidateProject(arguments),
             "scene.info" => SceneInfo(arguments),
             "render.status" => JsonSerializer.Deserialize<JsonElement>(MVoxel.Editor.OfflineRenderer.Status()),
+            "render.queue" => RenderQueue.Invoke(arguments),
             "project.info" => ProjectInfo(arguments),
             "project.listPlugins" => ListPlugins(arguments),
             "project.enablePlugin" => SetPlugin(arguments, true),
@@ -876,6 +877,12 @@ internal static partial class Program
         new { name = "project.validate", description = UiText.Get("校验项目清单并加载检查所有场景"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
         new { name = "scene.info", description = UiText.Get("读取场景对象和组件摘要"), inputSchema = new { type = "object", properties = new { scenePath = new { type = "string" } }, required = new[] { "scenePath" } } },
         new { name = "render.status", description = "List queued and active offline CLI render jobs, GPU budget waits and sampling progress", inputSchema = new { type = "object", properties = new { } } },
+        new { name = "render.queue", description = "Manage this CLI's persistent render queue. Add needs projectPath and manifestPath. Controls need id. Pause finishes the current shot. Resume requeues it. Start the worker with --queue run.",
+            inputSchema = new { type = "object", additionalProperties = false, required = new[] { "action" }, properties = new {
+                action = new { type = "string", @enum = new[] { "list", "add", "priority", "pause", "resume", "cancel", "retry" } },
+                id = new { type = "string" }, projectPath = new { type = "string" }, manifestPath = new { type = "string" },
+                priority = new { type = "integer", minimum = int.MinValue, maximum = int.MaxValue }
+            } } },
         new { name = "project.info", description = UiText.Get("读取项目摘要"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
         new { name = "project.listPlugins", description = UiText.Get("读取编辑器级插件和项目启用状态"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
         new { name = "project.enablePlugin", description = UiText.Get("在项目中启用编辑器级插件"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" }, pluginId = new { type = "string" } }, required = new[] { "projectPath", "pluginId" } } },
