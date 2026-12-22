@@ -198,7 +198,7 @@ public sealed class RenderSettings
     public float AoPower = 1.2F;
 
     /// <summary>
-    /// 实时环境光遮蔽射线数；每增加一次采样都会执行一次限距 BVH 查询
+    /// 实时环境光遮蔽邻域精度，控制近场积分半径
     /// </summary>
     public int AoSamples = 24;
 
@@ -206,12 +206,8 @@ public sealed class RenderSettings
     public float VoxelIndirectLightStrength = 0.35F;
 
     /// <summary>
-    /// 非光追体素间接光的每像素采样方向数
+    /// 实时体素间接光的邻域精度，扩大范围会覆盖更多体素及发光面
     /// </summary>
-    /// <remarks>
-    /// 实时通道没有跨帧累积，这一项直接决定间接光的噪声水平：
-    /// 4 个方向噪点明显，16 个方向基本可用，代价是每个像素的限距求交次数同步上升
-    /// </remarks>
     public int VoxelIndirectLightSamples = 16;
 
     /// <summary>
@@ -561,14 +557,14 @@ public sealed class RenderSettings
     public float TransmissiveAbsorption = 1.0F;
 
     /// <summary>
-    /// 薄板玻璃近似：壁厚不超过阈值的透明薄壳只透射与吸收，不按界面法线折射。
+    /// 薄板玻璃近似：壁厚不超过阈值时保留表面反射和吸收，透射方向不变。
     /// 体素化的圆柱壳/球壳每一格台阶都有独立法线，逐格折射会把它们放大成棱镜条纹，
     /// 而真实的窗玻璃、灯罩玻璃是薄板，本身不该聚焦成像。
     /// </summary>
     public bool ThinGlassApproximation = true;
 
     /// <summary>
-    /// 薄板判定的厚度上限（世界格）。沿入射方向穿过的同种介质长度不超过该值即视为薄板；
+    /// 薄板判定的厚度上限（世界格）。沿入射面的法线向内测量连续同种介质的厚度；
     /// 0 表示关闭判定，所有介质仍按体折射处理。
     /// </summary>
     public float ThinGlassMaxThickness = 2F;

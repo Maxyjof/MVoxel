@@ -632,8 +632,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             _exportQueue.Count == 0 && _exportSnapshot is null && _capturePath is null &&
             !_projectOperation.IsRunning && _pendingActions.IsEmpty && _controlServer is { } server)
         {
-            // 前台静止时保留交互响应。路径追踪仍在累积时沿用正常预算。
-            var accumulating = IsFocused && _renderViewportDrawn && _pipeline is not null &&
+            // 前后台路径追踪都按正常预算累积，包括临时隐藏或最小化的有效取景。
+            var accumulating = _showRenderWindow && _project is not null && ReferenceEquals(_project, _renderViewportProject) &&
+                _pipeline is { IsAvailable: true } && (_renderViewportDrawn || HasRenderContent()) &&
                 _renderSettings.PathTracingEnabled && _pipeline.AccumulatedSamples < _renderSettings.PathMaxAccumulatedSamples;
             if (!accumulating)
             {
@@ -6487,7 +6488,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         {
             var start = Directory.Exists(DefaultProjectRootPath)
                 ? DefaultProjectRootPath
-                : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                : AppPaths.BaseDirectory;
             _projectBrowserPath = Path.GetFullPath(start);
             _projectBrowserSelectedPath = null;
             _projectBrowserBack.Clear();

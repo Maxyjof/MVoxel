@@ -67,7 +67,7 @@ internal sealed class FileEditHistory(Func<string, bool> accepts)
             try { return CopyTo(cache); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return CopyTo(Path.Combine(Path.GetTempPath(), "MVoxel-History"));
+                return CopyTo(Path.Combine(AppPaths.TemporaryDirectory, "History"));
             }
 
             Version CopyTo(string directory)

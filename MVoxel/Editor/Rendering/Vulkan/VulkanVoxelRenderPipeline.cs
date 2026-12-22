@@ -570,7 +570,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _api = context?.Api;
         _device = context?.Device ?? default;
         _imguiRenderer = imguiRenderer;
-        if (_context is not null && _imguiRenderer is not null)
+        if (_context is not null)
         {
             InitializeComputeResources();
         }
@@ -2911,7 +2911,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 ActivateHardwareShadowSnapshot();
                 return;
             }
-            if (_imguiRenderer is null) return;
+
             var idleWatch = Stopwatch.StartNew();
             WaitForComputeIdle();
             _lastComputeIdleWaitMs = idleWatch.Elapsed.TotalMilliseconds;
@@ -3679,7 +3679,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
              _realtimeHistoryBInitialized = false;
              _realtimeHistoryReadIsA = true;
              _realtimeHistoryInvalid = true;
-             _displayTextureId = _imguiRenderer!.RegisterExternalTexture(_outputView);
+             _displayTextureId = _imguiRenderer?.RegisterExternalTexture(_outputView) ?? 0;
             _outputWidth = width;
             _outputHeight = height;
             _outputIsShaderReadOnly = false;
@@ -5541,9 +5541,80 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 clamp(budget, 3, 12), maxDistance, phase);
         }
 
-        // 确定性点查询：沿 BVH 只下降包含该点的节点，叶子内做盒包含测试。
-        // 与射线求交不同，它既不发射辅助射线也不需要随机方向，结果零方差。
-        // 返回该点所在体素的 sRGB 颜色，a > 0 表示不透明实心；空气 / 半透明返回 0。
+        float gFirstExitSample;
+
+        // 非偏振介质菲涅尔。由真实入射角和折射率求 s、p 两个偏振分量的平均反射率。
+        // 以几何临界角判断全反射，不允许材质高光倍率使内部射线穿出临界面。
+        float DielectricReflectance(float cosIncident, float eta, float specularScale)
+        {
+            float ci = clamp(cosIncident, 0.0, 1.0);
+            float sinTransmitted2 = eta * eta * (1.0 - ci * ci);
+            if (sinTransmitted2 >= 1.0) return 1.0;
+            float ct = sqrt(1.0 - sinTransmitted2);
+            float rs = (eta * ci - ct) / max(eta * ci + ct, 1e-7);
+            float rp = (ci - eta * ct) / max(ci + eta * ct, 1e-7);
+            float f = 0.5 * (rs * rs + rp * rp);
+            return clamp(f * (specularScale >= 0.0 ? specularScale : 1.0), 0.0, 1.0);
+        }
+
+        // 盒只是 BVH 的压缩单元。沿入射面法线测量连续同材质的厚度，
+        // 不让相机角度、掠过棱角的短弦或一格宽的分块改变实心玻璃的分类。
+        bool IsThinGlass(vec3 point, vec3 normal, ivec3 cell, ivec3 extent,
+            uint slot, vec4 color, float limit)
+        {
+            if (limit < 1.0) return false;
+            vec3 axis = abs(normal);
+            float thickness = dot(vec3(extent), axis);
+            if (thickness > limit) return false;
+            vec3 regionOrigin = vec3(values[16], values[17], values[18]);
+            vec3 boxMin = regionOrigin + vec3(cell);
+            vec3 boxMax = boxMin + vec3(extent);
+            // 固定切向坐标到同一体素列的中心，规避刚好落在内部网格面上的舍入。
+            vec3 column = floor(clamp(point, boxMin, boxMax - 0.5)) + 0.5;
+            for (int stepIndex = 0; stepIndex < 16; ++stepIndex)
+            {
+                vec3 probe = column * (1.0 - axis)
+                    + axis * mix(boxMax, boxMin, greaterThan(normal, vec3(0.0))) - normal * 0.5;
+                float distance;
+                vec3 nextNormal;
+                vec4 nextColor;
+                uint nextFlags, nextSlot;
+                ivec3 nextCell, nextExtent;
+                if (!TraceClosestWithin(probe, -normal, distance, nextNormal, nextColor,
+                    nextFlags, nextSlot, nextCell, nextExtent, false, 0.001, false, true)
+                    || distance > 0.0 || (nextFlags & 1u) == 0u || nextSlot != slot
+                    || any(greaterThan(abs(nextColor - color), vec4(0.001)))) return true;
+                thickness += dot(vec3(nextExtent), axis);
+                if (thickness > limit) return false;
+                boxMin = regionOrigin + vec3(nextCell);
+                boxMax = boxMin + vec3(nextExtent);
+            }
+            return false;
+        }
+
+        // 一段射线在 BVH 盒内的真实弦长。入射和背面命中只计一次，沿原方向推进到出口。
+        float GlassChord(vec3 origin, vec3 direction, ivec3 cell, ivec3 extent,
+            float hitDistance, vec3 hitNormal, out float exitDistance)
+        {
+            vec3 boxMin = vec3(values[16], values[17], values[18]) + vec3(cell);
+            vec3 farFace = mix(boxMin, boxMin + vec3(extent), greaterThan(direction, vec3(0.0)));
+            vec3 travel = mix(vec3(3.402823e+38),
+                abs(farFace - origin) / max(abs(direction), vec3(1e-8)),
+                greaterThan(abs(direction), vec3(1e-8)));
+            exitDistance = max(hitDistance, min(min(travel.x, travel.y), travel.z));
+            return dot(hitNormal, direction) > 0.0 ? exitDistance : exitDistance - hitDistance;
+        }
+
+        vec3 GlassExtinction(MaterialSlotData mat, vec3 albedo, float alpha)
+        {
+            vec3 absorbColor = mat.absorption.w > 0.5
+                ? SrgbToLinear(clamp(mat.absorption.rgb, vec3(0.0), vec3(1.0))) : albedo;
+            float opacity = clamp(mat.optics.z >= 0.0 ? mat.optics.z : alpha, 0.0, 1.0);
+            float stepScale = mat.scalars.w >= 0.0 ? mat.scalars.w : 1.0;
+            return opacity * (max(values[81], 0.0) * 0.25 * stepScale *
+                (vec3(1.0) - clamp(absorbColor, vec3(0.0), vec3(1.0)) + vec3(0.1)) + vec3(max(mat.haze.w, 0.0)));
+        }
+
         // 玻璃界面反射：优先追踪真实场景，未命中才回退天空。
         // 支持最多 N 段反射（金属表面可继续反射）、发光体反射与环境光遮挡权重。
         vec3 GlassSceneReflection(vec3 rayOrigin, vec3 rayDirection, inout uint state, int maxSegments)
@@ -5556,7 +5627,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             float occlusionWeight = values[P_GLASS_REFLECTION_OCCLUSION];
             bool reflectEmissive = values[P_GLASS_REFLECTION_EMISSIVE] > 0.5;
             vec3 sunDirection = normalize(vec3(values[24], values[25], values[26]));
-            for (int segment = 0; segment < maxSegments; segment++)
+            int metalSegments = 0;
+            for (int segment = 0; segment < maxSegments + 8; segment++)
             {
                 float distance;
                 vec3 normal;
@@ -5571,7 +5643,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     accumulated += weight * Sky(direction);
                     break;
                 }
-                if (dot(normal, direction) > 0.0) normal = -normal;
                 vec3 hitPoint = origin + direction * (distance + 0.002);
                 MaterialSlotData mat = materialSlots[int(slot)];
                 vec3 albedo = SrgbToLinear(clamp(color.rgb, vec3(0.0), vec3(1.0)));
@@ -5579,15 +5650,21 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 // 反射进发光体时按自发光强度计入，否则按天空近似
                 if ((flags & 2u) != 0u && reflectEmissive)
                 {
-                    float emissionScale = max(mat.scalars.z, 0.0);
+                    float emissionScale = mat.scalars.z >= 0.0 ? mat.scalars.z : 1.0;
                     accumulated += weight * albedo * min(values[80] * emissionScale, 8.0);
                     break;
                 }
                 if (translucent)
                 {
-                    accumulated += weight * Sky(direction);
-                    break;
+                    // 次级反射遇到另一块玻璃时作直线透射近似，不能把它当作天空。
+                    float exitDistance;
+                    float chord = GlassChord(origin + direction * 0.002, direction, cell, extent,
+                        distance, normal, exitDistance);
+                    weight *= exp(-GlassExtinction(mat, albedo, color.a) * chord);
+                    origin += direction * (exitDistance + 0.002);
+                    continue;
                 }
+                if (dot(normal, direction) > 0.0) normal = -normal;
                 // 遮挡近似：在反射点半球方向探测两条例外射线，按遮挡比例压暗环境项
                 float blocked = 0.0;
                 if (occlusionWeight > 0.001)
@@ -5599,7 +5676,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     blocked += TraceAnyHitOccluder(probeOrigin, probeA, 16.0) ? 0.5 : 0.0;
                     blocked += TraceAnyHitOccluder(probeOrigin, probeB, 16.0) ? 0.5 : 0.0;
                 }
-                float sunVisibility = values[33] > 0.5
+                float sunVisibility = values[33] > 0.5 && dot(normal, sunDirection) > 0.0
                     ? TraceSoftShadow(hitPoint + normal * 0.002, normal, sunDirection, 10000.0, state)
                     : 0.0;
                 vec3 sun = vec3(values[28], values[29], values[30]) * values[27] *
@@ -5609,7 +5686,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 accumulated += weight * albedo * (sun + ambient);
                 // 金属表面视为镜面，继续下一段反射；其他材质到此结束
                 bool isMetal = mat.scalars.y > 0.5;
-                if (!isMetal || segment + 1 >= maxSegments) break;
+                if (!isMetal || ++metalSegments >= maxSegments) break;
                 weight *= albedo;
                 origin = hitPoint;
                 direction = normalize(reflect(direction, normal));
@@ -5619,7 +5696,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         // 透射阴影：沿太阳方向穿过半透明体素时按 Beer 吸收累积颜色，
         // 命中不透明体素即视为被遮挡；步数上限防止穿过多层介质时开销失控
-        vec3 TraceShadowTransmission(vec3 rayOrigin, vec3 rayDirection, float maxDistance, inout uint state)
+        vec3 TraceShadowTransmission(vec3 rayOrigin, vec3 rayDirection, float maxDistance)
         {
             vec3 tint = vec3(1.0);
             vec3 cursor = rayOrigin;
@@ -5639,41 +5716,60 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 // 否则中心被挡时会把整个半影再次乘成黑色。
                 if ((flags & 1u) == 0u) return tint;
                 MaterialSlotData mat = materialSlots[int(slot)];
-                vec3 absorbColor = mat.absorption.w > 0.5
-                    ? SrgbToLinear(clamp(mat.absorption.rgb, vec3(0.0), vec3(1.0)))
-                    : SrgbToLinear(clamp(color.rgb, vec3(0.0), vec3(1.0)));
-                float opacity = clamp(mat.optics.z >= 0.0 ? mat.optics.z : color.a, 0.0, 1.0);
-                float stepScale = mat.scalars.w >= 0.0 ? mat.scalars.w : 1.0;
-                float hazeDensity = max(mat.haze.w, 0.0);
-                vec3 sigma = opacity * (max(values[81], 0.0) * 0.25 * stepScale *
-                    (vec3(1.0) - clamp(absorbColor, vec3(0.0), vec3(1.0)) + vec3(0.1)) + vec3(hazeDensity));
-                float normalThickness = max(1.0, abs(dot(vec3(extent), abs(normal))));
-                float chord = min(normalThickness / max(abs(dot(rayDirection, normal)), 0.15),
-                    normalThickness * 6.0);
-                tint *= exp(-sigma * chord);
-                cursor += rayDirection * (distance + 0.002);
+                vec3 sigma = GlassExtinction(mat, SrgbToLinear(clamp(color.rgb, 0.0, 1.0)), color.a);
+                float exitDistance;
+                float chord = GlassChord(cursor, rayDirection, cell, extent, distance, normal, exitDistance);
+                tint *= exp(-sigma * max(0.0, chord - max(0.0, exitDistance - maxDistance)));
+                if (exitDistance >= maxDistance) return tint;
+                maxDistance -= exitDistance + 0.002;
+                cursor += rayDirection * (exitDistance + 0.002);
                 if (max(max(tint.r, tint.g), tint.b) < 0.01) return vec3(0.0);
             }
             return tint;
         }
 
-        vec4 VoxelAt(vec3 point)
+        // 用光滑核在长方体上的解析积分替代逐点查询。沿表面法线仅接收外侧半空间；
+        // 三个轴的积分可分离，相同材质的合并盒或离散格给出相同的占用权重。
+        float RealtimeBoxWeight(vec3 lo, vec3 hi, vec3 axis, float radius)
         {
+            vec3 low = -(1.0 - axis) * radius;
+            vec3 integral = smoothstep(-radius, radius, max(hi, low)) -
+                smoothstep(-radius, radius, max(lo, low));
+            return 2.0 * integral.x * integral.y * integral.z;
+        }
+
+        void RealtimeVoxelEnvironment(vec3 hitPoint, vec3 normal, vec3 sky,
+            out float visibility, out vec3 bounce)
+        {
+            // 方块面取实际法线；连续水面取水平截面，避免波峰运动引起轴向切换。
+            vec3 n = max(max(abs(normal.x), abs(normal.y)), abs(normal.z)) > 0.99999
+                ? round(normal) : vec3(0.0, 1.0, 0.0);
+            vec3 axis = abs(n);
+            vec3 flip = min(n, vec3(0.0));
+            float aoRadius = 1.05 + 1.35 * clamp(values[P_AO_SAMPLES] / 64.0, 0.0, 1.0);
+            float giRadius = 1.5 + 2.5 * clamp(values[P_VOXEL_INDIRECT_SAMPLES] / 32.0, 0.0, 1.0);
+            bool ao = values[P_AO_ENABLED] > 0.5;
+            bool gi = values[P_VOXEL_INDIRECT_STRENGTH] > 0.0001;
+            float radius = max(ao ? aoRadius : 0.0, gi ? giRadius : 0.0);
+            vec3 point = hitPoint - vec3(values[16], values[17], values[18]);
+            vec3 regionMin = point - (1.0 - max(n, vec3(0.0))) * radius;
+            vec3 regionMax = point + (1.0 + flip) * radius;
             int voxelCount = int(values[94]);
             int nodeCount = int(values[95]);
-            if (nodeCount <= 0 || voxelCount <= 0) return vec4(0.0);
-            vec3 regionOrigin = vec3(values[16], values[17], values[18]);
+            float covered = 0.0;
+            float occupied = 0.0;
+            vec3 reflected = vec3(0.0);
+            vec3 emitted = vec3(0.0);
+            // 只遍历一次近场节点，同时积分接触阴影和范围较大的漫反射。
             int stackSize = 1;
             stackNodes[0] = 0;
-            int visits = 0;
-            while (stackSize > 0 && visits++ < 64)
+            while (stackSize > 0)
             {
                 int nodeIndex = stackNodes[--stackSize];
                 if (nodeIndex < 0 || nodeIndex >= nodeCount) continue;
                 BvhNode node = nodes[nodeIndex];
-                vec3 boxMin = vec3(node.minimum.xyz) + regionOrigin - vec3(0.0001);
-                vec3 boxMax = vec3(node.maximum.xyz) + regionOrigin + vec3(0.0001);
-                if (any(lessThan(point, boxMin)) || any(greaterThan(point, boxMax))) continue;
+                if (any(greaterThanEqual(vec3(node.minimum.xyz), regionMax)) ||
+                    any(lessThanEqual(vec3(node.maximum.xyz), regionMin))) continue;
                 if (node.links.x >= 0)
                 {
                     if (stackSize + 2 <= 64)
@@ -5683,83 +5779,45 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     }
                     continue;
                 }
-                int beginIndex = max(node.links.z, 0);
                 int endIndex = min(node.links.z + node.links.w, voxelCount);
-                for (int index = beginIndex; index < endIndex; index++)
+                for (int index = max(node.links.z, 0); index < endIndex; index++)
                 {
                     VoxelCell cell = cells[index];
-                    ivec3 extent = ivec3(
-                        max(cell.position.w & 0xFF, 1),
-                        max((cell.position.w >> 8) & 0xFF, 1),
-                        max((cell.position.w >> 16) & 0xFF, 1));
-                    vec3 voxelMin = regionOrigin + vec3(cell.position.xyz);
-                    vec3 voxelMax = voxelMin + vec3(extent);
-                    if (all(greaterThanEqual(point, voxelMin)) && all(lessThan(point, voxelMax)) &&
-                        cell.color.a > 0.0 && (cell.metadata.x >> 16 & 1u) == 0u)
-                        return cell.color;
-                }
-            }
-            return vec4(0.0);
-        }
-
-        // 解析邻域遮蔽 + 一次反弹补光。体素命中面法线轴对齐，切平面基完全确定，
-        // 没有逐像素独立估计，因此没有椒盐噪点。
-        //
-        // 关键：采样点吸附到「绝对格中心」才能正确判断该格是否实心，但权重必须按
-        // 命中点到格中心的连续距离算。若把整格内所有像素量化到同一个中心（旧版做法），
-        // 遮挡值在格内恒定、跨格跳变，就会在物体周围留下一圈一圈的方块状亮度色阶。
-        // 这里用连续距离权重 + 窗口边缘权重归零，使 3x3 窗口跨格平移时结果连续，
-        // 相当于 MagicaVoxel Model 视图的顶点 varying 插值，但不需要额外射线。
-        void RealtimeVoxelEnvironment(vec3 hitPoint, vec3 normal,
-            out float visibility, out vec3 bounce)
-        {
-            vec3 tangent = normalize(abs(normal.y) < 0.9
-                ? cross(normal, vec3(0.0, 1.0, 0.0))
-                : cross(normal, vec3(1.0, 0.0, 0.0)));
-            vec3 bitangent = normalize(cross(normal, tangent));
-            // 面内连续坐标（体素格为单位），f = fract(plane) 为格内小数位置
-            vec3 surface = hitPoint + normal * 0.5;
-            vec2 plane = vec2(dot(surface, tangent), dot(surface, bitangent));
-            vec2 cell = floor(plane);
-            // 采样数现在表示解析邻域的探测层数，不再是随机射线数
-            int levels = (values[62] >= 20.0 || values[P_VOXEL_INDIRECT_SAMPLES] >= 12.0) ? 2 : 1;
-            float blocked = 0.0;
-            float totalWeight = 0.0;
-            vec3 reflected = vec3(0.0);
-            for (int level = 0; level < 2; level++)
-            {
-                if (level >= levels) break;
-                float levelWeight = level == 0 ? 1.0 : 0.42;
-                for (int j = 0; j < 3; j++)
-                {
-                    for (int i = 0; i < 3; i++)
+                    uint flags = cell.metadata.x >> 16;
+                    if (cell.color.a <= 0.0 || (flags & 1u) != 0u) continue;
+                    vec3 lo = vec3(cell.position.xyz);
+                    vec3 hi = lo + vec3(max(cell.position.w & 255, 1),
+                        max((cell.position.w >> 8) & 255, 1), max((cell.position.w >> 16) & 255, 1));
+                    if (any(greaterThanEqual(lo, regionMax)) || any(lessThanEqual(hi, regionMin))) continue;
+                    lo -= point;
+                    hi -= point;
+                    vec3 offset = (lo + hi) * flip;
+                    if (ao) covered += RealtimeBoxWeight(lo + offset, hi + offset, axis, aoRadius);
+                    if (!gi) continue;
+                    float weight = RealtimeBoxWeight(lo + offset, hi + offset, axis, giRadius);
+                    if (weight <= 0.0) continue;
+                    occupied += weight;
+                    MaterialSlotData mat = materialSlots[int(cell.metadata.x & 0xFFFFu)];
+                    vec3 albedo = SrgbToLinear(clamp(cell.color.rgb, vec3(0.0), vec3(1.0)));
+                    float metal = clamp(mat.scalars.y >= 0.0 ? mat.scalars.y : values[74], 0.0, 1.0);
+                    reflected += albedo * (weight * (1.0 - metal));
+                    if ((flags & 2u) != 0u && weight > 0.0001)
                     {
-                        // 绝对格中心（cell + i - 0.5）相对命中点的连续偏移
-                        vec2 delta = vec2(cell.x + float(i) - 0.5 - plane.x,
-                            cell.y + float(j) - 0.5 - plane.y);
-                        float radial = length(delta);
-                        // 距离超过 1.45 格权重为 0：窗口跨格平移时移出/移入的
-                        // 都是零权重格，遮挡场因此连续，色阶消失
-                        float weight = (1.0 - smoothstep(0.35, 1.45, radial)) * levelWeight;
-                        if (weight <= 0.0) continue;
-                        vec3 samplePoint = surface + tangent * delta.x + bitangent * delta.y
-                            + normal * float(level);
-                        vec4 voxel = VoxelAt(samplePoint);
-                        if (voxel.a > 0.0)
-                        {
-                            blocked += weight;
-                            reflected += SrgbToLinear(clamp(voxel.rgb, vec3(0.0), vec3(1.0))) * weight;
-                        }
-                        totalWeight += weight;
+                        // 灯体透过邻域核会穿墙。只对实际参与补光的灯查询最近可见点，
+                        // TraceShadow 使用独立的射线栈，不改写当前包围体遍历栈。
+                        vec3 toward = clamp(n * 0.05, lo, hi) - n * 0.002;
+                        float distance = length(toward);
+                        if (distance > 0.004 && TraceShadow(hitPoint + n * 0.002, toward / distance, distance - 0.002))
+                            continue;
+                        float scale = mat.scalars.z >= 0.0 ? mat.scalars.z : 1.0;
+                        emitted += albedo * weight * clamp(values[80] * scale, 0.0, 6.0);
                     }
                 }
             }
-            visibility = totalWeight > 0.0 ? clamp(1.0 - blocked / totalWeight, 0.0, 1.0) : 1.0;
-            // 没被挡住的方向按天空补光，被挡住的方向按邻近表面反照率做一次反弹
-            float skyWeight = max(totalWeight - blocked, 0.0);
-            bounce = totalWeight > 0.0
-                ? (reflected * 0.35 + Sky(normal) * 0.35 * skyWeight) / totalWeight
-                : vec3(0.0);
+            visibility = clamp(1.0 - covered, 0.0, 1.0);
+            // 近场有遮挡时由邻面反照率夺取相应天光份额，不把暗室中的彩墙当作灯体。
+            bounce = sky * (0.35 * max(1.0 - occupied, 0.0)) +
+                reflected * (sky * 0.52 + vec3(0.045)) + emitted;
         }
 
         uint Hash(uint value)
@@ -6252,9 +6310,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return irradiance;
         }
 
-        // 同一像素的 AA 子样本共享一次确定性邻域查询：光照场是空间平滑的，
-        // 亚像素命中点差异不会改变邻域占用，重复查询只是白费算力
+        // AA 只能复用同一表面附近的补光。轮廓、玻璃后方和远景不能沿用首个命中的结果。
         bool realtimeEnvironmentReady = false;
+        vec3 realtimeEnvironmentPoint = vec3(0.0);
+        vec3 realtimeEnvironmentNormal = vec3(0.0);
         float realtimeEnvironmentAo = 1.0;
         vec3 realtimeEnvironmentIndirect = vec3(0.0);
 
@@ -6307,21 +6366,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         // 实时通道的全部间接光：解析邻域遮蔽 + 邻域一次反弹 + 烘焙探针辐照度。
         // 三项都是确定性估计，逐像素方差为零，因此不需要时间累积或降噪。
-        void RealtimeEnvironment(vec3 hitPoint, vec3 normal, out float ao, out vec3 indirect)
+        void RealtimeEnvironment(vec3 hitPoint, vec3 normal, vec3 sky, out float ao, out vec3 indirect)
         {
-            if (!realtimeEnvironmentReady)
+            vec3 delta = hitPoint - realtimeEnvironmentPoint;
+            if (!realtimeEnvironmentReady || dot(normal, realtimeEnvironmentNormal) < 0.999 ||
+                dot(delta, delta) > 0.16 || abs(dot(delta, normal)) > 0.01)
             {
                 float visibility = 1.0;
                 vec3 bounce = vec3(0.0);
                 if (values[59] > 0.5 || values[119] > 0.0001)
-                    RealtimeVoxelEnvironment(hitPoint, normal, visibility, bounce);
+                    RealtimeVoxelEnvironment(hitPoint, normal, sky, visibility, bounce);
                 float aoValue = values[59] > 0.5
                     ? pow(visibility, max(values[61], 0.05)) * values[60] + (1.0 - values[60])
                     : 1.0;
                 vec3 indirectValue = bounce * max(values[119], 0.0);
                 // 探针只照亮真正烘焙过的体积；辐照度按法线朝上程度加权，
                 // 局部可见度只做温和压制，避免把室内补光整体吃掉
-                vec4 probe = ProbeIrradiance(hitPoint + normal * 0.5);
+                vec4 probe = values[P_PROBE_GI_STRENGTH] > 0.0
+                    ? ProbeIrradiance(hitPoint + normal * 0.5) : vec4(0.0);
                 if (probe.a > 0.0)
                 {
                     float normalWeight = 0.65 + 0.35 * max(normal.y, 0.0);
@@ -6330,23 +6392,77 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 }
                 realtimeEnvironmentAo = aoValue;
                 realtimeEnvironmentIndirect = indirectValue;
+                realtimeEnvironmentPoint = hitPoint;
+                realtimeEnvironmentNormal = normal;
                 realtimeEnvironmentReady = true;
             }
             ao = realtimeEnvironmentAo;
             indirect = realtimeEnvironmentIndirect;
         }
 
+        // 一次确定性场景反射。反射点仅求一次太阳可见性，不递归进入主材质或软阴影管线。
+        // 玻璃层由透射通道处理，反射查询穿过它们，避免在薄壳内部反复弹射。
+        vec3 RealtimeReflection(vec3 origin, vec3 direction, vec3 sky, bool glass)
+        {
+            float limit = values[P_FAR_CLIP];
+            bool ground = false;
+            if (values[P_GROUND_SHOWN] > 0.5 && direction.y < -0.00001)
+            {
+                float t = (values[P_TERRAIN_HEIGHT] - origin.y) / direction.y;
+                if (t > 0.001 && t < limit && InsideArea(P_GROUND_AREA, origin.xz + direction.xz * t))
+                {
+                    limit = t;
+                    ground = true;
+                }
+            }
+            float distance;
+            vec3 normal;
+            vec4 color;
+            uint flags;
+            uint slot;
+            ivec3 cell, extent;
+            vec3 albedo;
+            vec3 emission = vec3(0.0);
+            if (TraceClosestWithin(origin, direction, distance, normal, color,
+                flags, slot, cell, extent, true, limit, false))
+            {
+                if (dot(normal, direction) > 0.0) normal = -normal;
+                albedo = SrgbToLinear(clamp(color.rgb, vec3(0.0), vec3(1.0)));
+                if ((flags & 2u) != 0u)
+                {
+                    if (glass && values[P_GLASS_REFLECTION_EMISSIVE] < 0.5) return sky;
+                    float scale = materialSlots[int(slot)].scalars.z;
+                    emission = albedo * clamp(values[80] * (scale >= 0.0 ? scale : 1.0), 0.0, 4.5);
+                }
+            }
+            else if (ground)
+            {
+                distance = limit;
+                normal = vec3(0.0, 1.0, 0.0);
+                albedo = Ground(origin, direction, distance, false);
+            }
+            else return sky;
+            vec3 point = origin + direction * distance;
+            vec3 light = Sky(normal) * 0.72 + vec3(0.06);
+            if (glass) light *= values[P_GLASS_REFLECTION_AMBIENT];
+            if (values[P_PROBE_GI_STRENGTH] > 0.0)
+                light += ProbeIrradiance(point + normal * 0.5).rgb * values[P_PROBE_GI_STRENGTH];
+            if (values[P_SUN_ENABLED] > 0.5)
+            {
+                vec3 sun = normalize(vec3(values[24], values[25], values[26]));
+                float facing = dot(sun, normal);
+                if (facing > 0.0 && !TraceShadow(point + normal * 0.002, sun, 10000.0))
+                    light += vec3(values[28], values[29], values[30]) * (values[27] * facing);
+            }
+            return albedo * light + emission;
+        }
+
         // 实时渲染路径：对应 Eevee 的职责，使用确定性的直接光、软阴影、AO、
         // 环境补光、材质高光和自发光，不做随机反弹，也不依赖累积样本。
         vec3 RealtimeShade(vec3 hitPoint, vec3 hitNormal, vec3 rayDirection,
-            vec4 hitColor, uint hitFlags, MaterialSlotData material,
-            bool groundHit, vec3 groundLinearColor, inout uint state)
+            vec3 baseColor, uint hitFlags, MaterialSlotData material, bool water, inout uint state)
         {
-            // 体素颜色来自 RGBA8 调色板，是 sRGB；实时管线在光照前转换到线性空间，
-            // 最后由 PostProcess 统一回到显示空间，避免整张画面发灰或过曝。
-            vec3 baseColor = groundHit
-                ? max(groundLinearColor, vec3(0.0))
-                : SrgbToLinear(clamp(hitColor.rgb, vec3(0.0), vec3(1.0)));
+            // 使用已处理过雨膜与积雪的线性颜色，避免再次解码原始调色板。
             // 场景窗口（编辑视口）完全没有任何光照明暗：不计算太阳方向光、局部灯、
             // 环境遮蔽、高光与环境反射，直接输出体素本色，避免任何像阴影的暗部干扰读图
             if (values[P_SCENE_PREVIEW] > 0.5) return baseColor;
@@ -6361,18 +6477,19 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             // 既没有逐像素随机估计，也不需要为每一条 AA 子射线重算。
             float ao;
             vec3 indirect;
-            RealtimeEnvironment(hitPoint, hitNormal, ao, indirect);
+            RealtimeEnvironment(hitPoint, hitNormal, skyAmbient, ao, indirect);
             vec3 diffuse = baseColor * ambientFill * mix(1.0, ao, 0.60);
             diffuse += baseColor * indirect;
             vec3 sunDirection = normalize(vec3(values[24], values[25], values[26]));
             // SunDirection 表示从表面指向太阳，正方向才是受光方向。
             vec3 lightDirection = sunDirection;
             float directAmount = max(dot(hitNormal, lightDirection), 0.0);
+            float shadowVisibility = 0.0;
             if (values[33] > 0.5 && directAmount > 0.0)
             {
                 // 每个 AA 子样本继续消耗同一个 RNG：方案 A 因此每帧拿到
                 // 多个独立太阳样本；B/C 在导引有效时使用对应重建或贴图。
-                float shadowVisibility = TraceSoftShadow(
+                shadowVisibility = TraceSoftShadow(
                     hitPoint + hitNormal * 0.002, hitNormal, lightDirection, 10000.0, state);
                 diffuse += baseColor * vec3(values[28], values[29], values[30]) *
                     values[27] * directAmount * shadowVisibility;
@@ -6388,15 +6505,25 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             float specularScale = material.optics.y >= 0.0 ? material.optics.y : 1.0;
             vec3 f0 = mix(vec3(clamp(values[75] * specularScale, 0.0, 1.0)), baseColor, metallic);
             vec3 viewDirection = normalize(-rayDirection);
-            vec3 halfDirection = normalize(lightDirection + viewDirection);
-            float specular = pow(max(dot(hitNormal, halfDirection), 0.0),
+            vec3 halfVector = lightDirection + viewDirection;
+            vec3 halfDirection = halfVector * inversesqrt(max(dot(halfVector, halfVector), 1e-10));
+            float specular = pow(clamp(dot(hitNormal, halfDirection), 0.0, 1.0),
                 mix(12.0, 192.0, 1.0 - roughness));
-            float viewFacing = max(dot(viewDirection, hitNormal), 0.0);
+            float viewFacing = clamp(dot(viewDirection, hitNormal), 0.0, 1.0);
             vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - viewFacing, 5.0);
-            vec3 highlight = vec3(specular * directAmount * values[27]) * fresnel *
+            vec3 highlight = vec3(specular * directAmount * values[27] * shadowVisibility) * fresnel *
                 vec3(values[28], values[29], values[30]);
-            vec3 reflectedSky = Sky(reflect(rayDirection, hitNormal));
-            vec3 environmentSpecular = reflectedSky * fresnel * (0.18 + metallic * 0.82);
+            vec3 reflected = reflect(rayDirection, hitNormal);
+            vec3 reflectedLight = Sky(reflected);
+            // 普通哑光体素不额外发射射线。水面、湿面、金属按粗糙度衰减清晰倒影。
+            float polished = max(metallic, water ? 1.0 : 1.0 - smoothstep(0.08, 0.2, roughness));
+            float sharp = polished * (1.0 - smoothstep(0.08, 0.62, roughness));
+            if (sharp > 0.001 && specularScale + metallic > 0.0)
+            {
+                vec3 scene = RealtimeReflection(hitPoint + hitNormal * 0.002, reflected, reflectedLight, false);
+                reflectedLight = mix(reflectedLight, scene, sharp);
+            }
+            vec3 environmentSpecular = reflectedLight * fresnel * mix(0.18, 1.0, polished);
             vec3 result = diffuse * (1.0 - metallic * 0.78) + environmentSpecular + highlight;
             if ((hitFlags & 2u) != 0u)
             {
@@ -6627,7 +6754,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             float previousBsdfPdf = 0.0;
             vec3 previousVertex = rayOrigin;
             int translucentPasses = 0;
-            ivec3 lastTranslucentCell = ivec3(-2);
             vec3 pendingInterface = vec3(0.0);
             vec3 pendingInterfaceNormal = vec3(0.0, 1.0, 0.0);
             bool hasPendingInterface = false;
@@ -6786,7 +6912,16 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 // 着色点精确锚回射线进入该体素的界面点（命中点沿射线回退 far-near 段）：
                 // 锚点若仍留在实心内部，阴影射线被自身体素遮挡与否随亚体素相位翻转，
                 // 湖底上方会浮出与体素网格锁定的规则点阵
-                if (backfaceHit)
+                bool atInterface = pathMode && hasPendingInterface && !groundHit && hitDistance == 0.0;
+                if (atInterface)
+                {
+                    // 上一段已在这里完成介质折射。贴着玻璃的底座必须在入口着色，
+                    // 不能因 epsilon 落在实体内而跳过底座的整块几何。
+                    hitPoint = pendingInterface;
+                    hitNormal = pendingInterfaceNormal;
+                    backfaceHit = (hitFlags & 1u) != 0u;
+                }
+                else if (backfaceHit)
                 {
                     // 单面渲染：从实心体素内部看到的背面不是可见表面，直接透过模型看到背景
                     float backfaceOpacity = materialSlots[int(hitSlot)].optics.z >= 0.0
@@ -6799,17 +6934,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         continue;
                     }
 
-                    if (hasPendingInterface)
-                    {
-                        hitPoint = pendingInterface;
-                        hitNormal = pendingInterfaceNormal;
-                    }
-                    else
-                    {
-                        hitNormal = -hitNormal;
-                    }
+                    hitNormal = -hitNormal;
                 }
                 hasPendingInterface = false;
+                vec3 geometricNormal = hitNormal;
                 // 「两个实心体素之间的交界面不可见」的跳过条件已移除：
                 // 用局部格坐标查世界坐标时它几乎从不成立，等于长期空转；
                 // 换成正确的世界坐标后，它会在正常外表面上大面积误命中，
@@ -6949,14 +7077,48 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
                 if (!pathMode)
                 {
-                    vec3 realtime = RealtimeShade(hitPoint, hitNormal, rayDirection,
-                        hitColor, hitFlags, material, groundHit, hitLinearColor, state);
+                    vec3 accumulated = vec3(0.0);
+                    vec3 remaining = vec3(1.0);
+                    bool shadeSurface = true;
                     if ((hitFlags & 1u) != 0u)
                     {
+                        // 第一层玻璃只承担界面反射，不能将它当作不透明面再混入透射颜色。
+                        // 漫反射、探针和接触阴影只在后方真正可见的表面上计算一次。
+                        float ior = material.optics.x >= 1.0 ? material.optics.x : 1.5;
+                        float facing = clamp(dot(-rayDirection, hitNormal), 0.0, 1.0);
+                        float fresnel = ior > 1.001 && !backfaceHit
+                            ? DielectricReflectance(facing, 1.0 / ior, material.optics.y) : 0.0;
+                        vec3 reflected = reflect(rayDirection, hitNormal);
+                        vec3 reflection = Sky(reflected);
+                        float rough = material.scalars.x >= 0.0 ? material.scalars.x : values[P_ROUGHNESS];
+                        float sharp = 1.0 - smoothstep(0.12, 0.75, rough);
+                        if (values[P_GLASS_SCENE_REFLECTION] > 0.5 && sharp * fresnel > 0.0001)
+                        {
+                            vec3 scene = RealtimeReflection(hitPoint + hitNormal * 0.002, reflected, reflection, true);
+                            reflection = mix(reflection, scene, sharp);
+                        }
+                        if (values[P_SUN_ENABLED] > 0.5 && fresnel > 0.0)
+                        {
+                            vec3 sun = normalize(vec3(values[24], values[25], values[26]));
+                            float exponent = clamp(2.0 / max(rough * rough, 0.001) - 2.0, 24.0, 1024.0);
+                            float glint = pow(clamp(dot(reflected, sun), 0.0, 1.0), exponent);
+                            if (glint > 0.001 && dot(hitNormal, sun) > 0.0 &&
+                                !TraceShadow(hitPoint + hitNormal * 0.002, sun, 10000.0))
+                                reflection += vec3(values[28], values[29], values[30]) *
+                                    (glint * values[27] * values[P_GLASS_GLINT_INTENSITY]);
+                        }
+                        accumulated = fresnel * ApplyFogRealtime(reflection, rayOrigin, rayDirection, hitDistance, state);
+                        remaining = vec3(1.0 - fresnel);
+                        shadeSurface = false;
                         // 逐段合成透明物体，不能跳过杯壁后面的液体或其他透明层。
-                        vec3 accumulated = vec3(0.0);
-                        vec3 remaining = vec3(1.0);
-                        vec3 cursor = hitPoint + rayDirection * 0.001;
+                        // 实时只为首个实心介质计算折射，同材质盒的内部接缝不改变方向。
+                        // 未设置折射率的旧透明材质及薄板沿用直透，避免薄窗扭曲背景。
+                        bool bend = material.optics.x > 1.001 && !backfaceHit &&
+                            !(values[P_THIN_GLASS_ENABLED] > 0.5 && IsThinGlass(hitPoint,
+                                geometricNormal, hitCell, hitExtent, hitSlot, hitColor, values[P_THIN_GLASS_MAX_THICKNESS]));
+                        if (bend) rayDirection = normalize(refract(rayDirection, geometricNormal, 1.0 / ior));
+                        int internalBounces = 0;
+                        vec3 cursor = (backfaceHit ? rayOrigin : hitPoint) + rayDirection * 0.001;
                         ivec3 currentCell = hitCell;
                         ivec3 currentExtent = hitExtent;
                         vec4 currentColor = hitColor;
@@ -6968,19 +7130,19 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                             float segment;
                             vec3 segmentNormal;
                             if (!IntersectBox(cursor, rayDirection, boxMin, boxMax, segment, segmentNormal, true)) break;
-                            float overrideOpacity = materialSlots[int(currentSlot)].optics.z;
-                            float density = overrideOpacity >= 0.0 ? overrideOpacity : currentColor.a;
                             MaterialSlotData layerMaterial = materialSlots[int(currentSlot)];
-                            float hazeDensity = max(layerMaterial.haze.w, 0.0);
-                            float opacity = 1.0 - exp(-clamp(density, 0.0, 1.0) * max(segment, 0.001) * (0.5 + hazeDensity));
+                            // 分段透射率相乘等于整段透射率。将进入时的偏移计入介质长度。
                             vec3 tint = SrgbToLinear(clamp(currentColor.rgb, vec3(0.0), vec3(1.0)));
+                            vec3 sigma = GlassExtinction(layerMaterial, tint, currentColor.a);
+                            vec3 transmission = exp(-sigma * (segment + 0.001));
                             vec3 scatterColor = layerMaterial.haze.x >= 0.0
                                 ? SrgbToLinear(clamp(layerMaterial.haze.rgb, vec3(0.0), vec3(1.0))) : tint;
-                            float scatter = layerMaterial.optics.w >= 0.0 ? layerMaterial.optics.w : 0.15;
-                            accumulated += remaining * scatterColor * opacity * scatter;
-                            remaining *= mix(vec3(1.0), tint, opacity) *
-                                exp(-clamp(density, 0.0, 1.0) * hazeDensity * max(segment, 0.001));
-                            cursor += rayDirection * (segment + 0.001);
+                            float scatter = clamp(layerMaterial.optics.w >= 0.0 ? layerMaterial.optics.w : 0.15, 0.0, 1.0);
+                            accumulated += remaining * scatterColor * (1.0 - transmission) * scatter;
+                            remaining *= transmission;
+                            if (max(max(remaining.r, remaining.g), remaining.b) < 0.0001) break;
+                            vec3 exitPoint = clamp(cursor + rayDirection * segment, boxMin, boxMax);
+                            cursor = exitPoint + rayDirection * 0.001;
                             float nextDistance;
                             vec3 nextNormal;
                             vec4 nextColor;
@@ -6988,39 +7150,74 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                             uint nextSlot;
                             ivec3 nextCell;
                             ivec3 nextExtent;
-                            if (!TraceClosest(cursor, rayDirection, nextDistance, nextNormal, nextColor,
-                                nextFlags, nextSlot, nextCell, nextExtent, false))
+                            bool nextHit = TraceClosestWithin(cursor, rayDirection, nextDistance, nextNormal, nextColor,
+                                nextFlags, nextSlot, nextCell, nextExtent, false, bend ? 0.001 : values[97], false, true);
+                            if (bend && (!nextHit || nextDistance > 0.0))
+                            {
+                                // 真正离开厚玻璃才折射回空气。侧壁达到临界角时向内部反射，
+                                // 继续追踪当前盒，避免把旁边的彩条直接透到玻璃正面。
+                                vec3 outgoing = refract(rayDirection, -segmentNormal, ior);
+                                if (dot(outgoing, outgoing) < 1e-6)
+                                {
+                                    rayDirection = reflect(rayDirection, segmentNormal);
+                                    if (++internalBounces > 4)
+                                    {
+                                        accumulated += remaining * Sky(rayDirection);
+                                        break;
+                                    }
+                                    cursor = exitPoint + rayDirection * 0.001;
+                                    continue;
+                                }
+                                rayDirection = normalize(outgoing);
+                                cursor = exitPoint + rayDirection * 0.001;
+                                nextHit = TraceClosestWithin(cursor, rayDirection, nextDistance, nextNormal, nextColor,
+                                    nextFlags, nextSlot, nextCell, nextExtent, false, values[97], false, true);
+                                bend = false;
+                            }
+                            if (nextHit && nextSlot != currentSlot) bend = false;
+                            if (values[P_GROUND_SHOWN] > 0.5 && rayDirection.y < -0.00001)
+                            {
+                                float t = (values[P_TERRAIN_HEIGHT] - cursor.y) / rayDirection.y;
+                                if (t > 0.001 && t < nextDistance && InsideArea(P_GROUND_AREA, cursor.xz + rayDirection.xz * t))
+                                {
+                                    hitPoint = cursor + rayDirection * t;
+                                    hitNormal = vec3(0.0, 1.0, 0.0);
+                                    hitLinearColor = Ground(cursor, rayDirection, t, false);
+                                    hitFlags = 0u;
+                                    material = materialSlots[0];
+                                    shadeSurface = true;
+                                    break;
+                                }
+                            }
+                            if (!nextHit)
                             {
                                 accumulated += remaining * Sky(rayDirection);
                                 break;
                             }
                             if ((nextFlags & 1u) == 0u)
                             {
-                                if (dot(nextNormal, rayDirection) > 0.0) nextNormal = -nextNormal;
-                                MaterialSlotData nextMaterial = materialSlots[int(nextSlot)];
-                                accumulated += remaining * RealtimeShade(cursor + rayDirection * nextDistance,
-                                    nextNormal, rayDirection, nextColor, nextFlags, nextMaterial, false,
-                                    SrgbToLinear(clamp(nextColor.rgb, vec3(0.0), vec3(1.0))), state);
+                                // 起点处于紧贴的不透明盒中时，盒求交返回出口法线。
+                                // 共面入口的正确法线与刚离开的透明层出口相反。
+                                hitNormal = nextDistance == 0.0 ? -segmentNormal : nextNormal;
+                                if (dot(hitNormal, rayDirection) > 0.0) hitNormal = -hitNormal;
+                                hitPoint = cursor + rayDirection * (nextDistance == 0.0 ? -0.001 : nextDistance);
+                                hitLinearColor = SrgbToLinear(clamp(nextColor.rgb, vec3(0.0), vec3(1.0)));
+                                hitFlags = nextFlags;
+                                material = materialSlots[int(nextSlot)];
+                                shadeSurface = true;
                                 break;
                             }
-                            vec3 nextMin = vec3(values[16], values[17], values[18]) + vec3(nextCell);
-                            vec3 nextMax = nextMin + vec3(nextExtent);
-                            bool startsInsideNext = all(greaterThanEqual(cursor, nextMin)) &&
-                                all(lessThanEqual(cursor, nextMax));
-                            if (!startsInsideNext) cursor += rayDirection * (nextDistance + 0.001);
+                            if (nextDistance > 0.0) cursor += rayDirection * (nextDistance + 0.001);
                             currentCell = nextCell;
                             currentExtent = nextExtent;
                             currentColor = nextColor;
                             currentSlot = nextSlot;
                         }
-                        float facing = max(dot(-rayDirection, hitNormal), 0.0);
-                        float reflectionWeight = clamp((1.0 - facing) * 0.18 + 0.04, 0.04, 0.22);
-                        radiance += mix(accumulated, realtime, reflectionWeight);
                     }
-                    else
-                    {
-                        radiance += realtime;
-                    }
+                    if (shadeSurface)
+                        accumulated += remaining * RealtimeShade(hitPoint, hitNormal, rayDirection,
+                            hitLinearColor, hitFlags, material, waterHit, state);
+                    radiance += accumulated;
                     break;
                 }
 
@@ -7053,29 +7250,25 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 {
                     // 直接光阴影不穿过介质；经过介质的路径仅由 BSDF 命中承担。
                     previousBsdfPdf = 0.0;
-                    // 同格守卫：推进后仍命中刚离开的同一水体素说明数值退化，
-                    // 立即终止该路径，绝不允许同一层的吸收与内散射被计两次
-                    if (hitCell == lastTranslucentCell) break;
-                    // 气液界面按菲涅尔处理，且只属于首次进入：朗伯表面项会把水画成不透明漆面，
-                    // 正确行为是正视透见底、掠射反射天空，镜面高光随材质粗糙度收窄
-                    if (translucentPasses == 0)
+                    // 每次从空气进入都按同一菲涅尔权重分配反射和透射能量。
+                    // 全反射续段、介质贴合处和内部起点没有新的空气入射面。
+                    if (!backfaceHit)
                     {
                         vec3 reflected = reflect(rayDirection, hitNormal);
-                        float cosView = max(dot(reflected, hitNormal), 0.0);
-                        // 界面 F0 由材质折射率决定：F0 = ((n-1)/(n+1))^2。
-                        // 未设置折射率时用 1.5，与原先写死的 0.04 完全等价，旧场景画面不变。
                         float interfaceIor = material.optics.x >= 1.0 ? material.optics.x : 1.5;
-                        float interfaceF0 = pow((interfaceIor - 1.0) / (interfaceIor + 1.0), 2.0);
-                        if (material.optics.y >= 0.0) interfaceF0 = clamp(interfaceF0 * material.optics.y, 0.0, 1.0);
-                        float fresnel = clamp(interfaceF0 + (1.0 - interfaceF0) * pow(1.0 - cosView, 5.0), 0.0, 1.0);
+                        float fresnel = DielectricReflectance(-dot(rayDirection, hitNormal),
+                            1.0 / interfaceIor, material.optics.y);
                         // 玻璃反射默认追踪真实场景，室内玻璃边缘才能反射身后物体；
                         // 关闭后回退为只采样天空的旧行为
-                        vec3 reflectionRadiance = values[P_GLASS_SCENE_REFLECTION] > 0.5
-                            ? GlassSceneReflection(hitPoint + hitNormal * 0.002, reflected, state,
-                                max(int(values[P_GLASS_REFLECTION_BOUNCES]), 1))
-                            : Sky(reflected);
-                        radiance += throughput * reflectionRadiance * fresnel;
-                        if (values[33] > 0.5)
+                        if (fresnel > 0.0)
+                        {
+                            vec3 reflectionRadiance = values[P_GLASS_SCENE_REFLECTION] > 0.5
+                                ? GlassSceneReflection(hitPoint + geometricNormal * 0.002, reflected, state,
+                                    max(int(values[P_GLASS_REFLECTION_BOUNCES]), 1))
+                                : Sky(reflected);
+                            radiance += throughput * reflectionRadiance * fresnel;
+                        }
+                        if (values[33] > 0.5 && fresnel > 0.0)
                         {
                             float interfaceRoughness = clamp(material.scalars.x >= 0.0
                                 ? material.scalars.x : values[73], 0.01, 1.0);
@@ -7090,7 +7283,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                                     * max(values[P_GLASS_GLINT_INTENSITY], 0.0) * glintVisibility;
                             }
                         }
-                        throughput *= 1.0 - fresnel * 0.85;
+                        throughput *= 1.0 - fresnel;
+                        if (fresnel >= 1.0) break;
                     }
                     translucentPasses++;
                     if (translucentPasses >= 24)
@@ -7098,70 +7292,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
                     // 沿折射方向逐段穿过相邻的同种半透明盒体，直到真正的外表面。
                     // 不能把任意球体或薄玻璃近似成垂直水柱，否则会在内部虚构出口。
-                    vec3 absorbColor = material.absorption.w > 0.5
-                        ? SrgbToLinear(clamp(material.absorption.rgb, vec3(0.0), vec3(1.0))) : hitLinearColor;
-                    float stepScale = material.scalars.w >= 0.0 ? material.scalars.w : 1.0;
-                    float opacity = clamp(material.optics.z >= 0.0 ? material.optics.z : hitColor.a, 0.0, 1.0);
+                    vec3 sigma = GlassExtinction(material, hitLinearColor, hitColor.a);
                     float scattering = clamp(material.optics.w >= 0.0 ? material.optics.w : 0.15, 0.0, 1.0);
-                    float hazeDensity = max(material.haze.w, 0.0);
-                    vec3 sigma = opacity * (max(values[81], 0.0) * 0.25 * stepScale *
-                        (vec3(1.0) - clamp(absorbColor, vec3(0.0), vec3(1.0)) + vec3(0.1)) + vec3(hazeDensity));
                     float mediumIor = material.optics.x > 1.001 ? material.optics.x : 1.0;
-                    // 薄板识别优先看体素盒最小轴厚度：单层薄壳即使掠射时射线行程很长，
-                    // 也不该退回逐格折射，否则边缘会变成暗色噪点
-                    ivec3 absExtent = abs(hitExtent);
-                    bool thinSlabGeometry = min(min(absExtent.x, absExtent.y), absExtent.z) <= 1;
-                    bool thinGlass = values[P_THIN_GLASS_ENABLED] > 0.5 &&
-                        !backfaceHit && mediumIor > 1.0 && thinSlabGeometry;
-                    float thinLimit = values[P_THIN_GLASS_MAX_THICKNESS];
-                    if (!thinGlass && values[P_THIN_GLASS_ENABLED] > 0.5 && !backfaceHit && mediumIor > 1.0 && thinLimit > 0.0)
-                    {
-                        float thinTravel = 0.0;
-                        vec3 thinCursor = hitPoint + rayDirection * 0.001;
-                        ivec3 thinCell = hitCell;
-                        ivec3 thinExtent = hitExtent;
-                        bool thinResolved = false;
-                        for (int thinStep = 0; thinStep < 17; thinStep++)
-                        {
-                            vec3 thinMin = vec3(values[16], values[17], values[18]) + vec3(thinCell);
-                            vec3 thinMax = thinMin + vec3(thinExtent);
-                            float thinSegment;
-                            vec3 thinNormal;
-                            if (!IntersectBox(thinCursor, rayDirection, thinMin, thinMax, thinSegment, thinNormal, true))
-                            {
-                                thinResolved = true;
-                                break;
-                            }
-                            thinTravel += thinSegment + 0.001;
-                            vec3 thinOrigin = thinCursor + rayDirection * (thinSegment + 0.001);
-                            float thinNextDistance;
-                            vec3 thinNextNormal;
-                            vec4 thinNextColor;
-                            uint thinNextFlags;
-                            uint thinNextSlot;
-                            ivec3 thinNextCell;
-                            ivec3 thinNextExtent;
-                            if (!TraceClosestWithin(thinOrigin, rayDirection, thinNextDistance, thinNextNormal,
-                                thinNextColor, thinNextFlags, thinNextSlot, thinNextCell, thinNextExtent, false, 0.001, false, true))
-                                break;
-                            vec3 thinNextMin = vec3(values[16], values[17], values[18]) + vec3(thinNextCell);
-                            vec3 thinNextMax = thinNextMin + vec3(thinNextExtent);
-                            bool thinInsideNext = any(notEqual(thinCell, thinNextCell)) &&
-                                all(greaterThanEqual(thinOrigin, thinNextMin)) &&
-                                all(lessThanEqual(thinOrigin, thinNextMax));
-                            // 只有同一材质的连续半透明体素才算同一块薄壳；碰到别的材质或不透明体即到达外表面
-                            if (!thinInsideNext || (thinNextFlags & 1u) == 0u || thinNextSlot != hitSlot ||
-                                any(greaterThan(abs(thinNextColor - hitColor), vec4(0.001))))
-                            {
-                                thinResolved = true;
-                                break;
-                            }
-                            thinCursor = thinOrigin;
-                            thinCell = thinNextCell;
-                            thinExtent = thinNextExtent;
-                        }
-                        thinGlass = thinResolved && thinTravel > 0.0 && thinTravel <= thinLimit + 0.1;
-                    }
+                    bool thinGlass = values[P_THIN_GLASS_ENABLED] > 0.5 && !backfaceHit && mediumIor > 1.0
+                        && IsThinGlass(hitPoint, geometricNormal, hitCell, hitExtent, hitSlot, hitColor,
+                            values[P_THIN_GLASS_MAX_THICKNESS]);
                     vec3 mediumDirection = rayDirection;
                     if (!thinGlass && mediumIor > 1.0 && !backfaceHit)
                     {
@@ -7196,17 +7332,25 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     vec3 exitNormal = -hitNormal;
                     float chord = 0.0;
                     bool foundExit = false;
-                    float nextMediumIor = 1.0;
+                    int internalReflections = 0;
                     for (int mediumStep = 0; mediumStep < 512; mediumStep++)
                     {
                         vec3 boxMin = vec3(values[16], values[17], values[18]) + vec3(mediumCell);
                         vec3 boxMax = boxMin + vec3(mediumExtent);
-                        float segmentDistance;
-                        vec3 segmentNormal;
-                        if (!IntersectBox(cursor, mediumDirection, boxMin, boxMax, segmentDistance, segmentNormal, true))
-                            break;
-                        exitPoint = cursor + mediumDirection * segmentDistance;
-                        exitNormal = segmentNormal;
+                        // 起点已知在当前介质盒内，只求三个远面的最小正距离。
+                        // 入射点重建到边界时也不会把入口法线错当成出口法线。
+                        vec3 farFace = mix(boxMin, boxMax, greaterThan(mediumDirection, vec3(0.0)));
+                        vec3 component = abs(mediumDirection);
+                        vec3 travel = mix(vec3(3.402823e+38),
+                            abs(farFace - clamp(cursor, boxMin, boxMax)) / max(component, vec3(1e-8)),
+                            greaterThan(component, vec3(1e-8)));
+                        int axis = travel.y < travel.x ? 1 : 0;
+                        if (travel.z < travel[axis]) axis = 2;
+                        float segmentDistance = travel[axis];
+                        exitPoint = clamp(cursor + mediumDirection * segmentDistance, boxMin, boxMax);
+                        exitPoint[axis] = farFace[axis];
+                        exitNormal = vec3(0.0);
+                        exitNormal[axis] = sign(mediumDirection[axis]);
                         chord += segmentDistance + mediumEpsilon;
                         vec3 nextOrigin = exitPoint + mediumDirection * mediumEpsilon;
                         float nextDistance;
@@ -7230,13 +7374,36 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         {
                             // 介质直接贴着不透明池底时并不存在水到空气的出口；
                             // 不应在这里发生全内反射，否则池底会出现黑色块状缺口。
-                            if (insideNext && (nextFlags & 1u) == 0u)
-                                nextMediumIor = mediumIor;
+                            float nextMediumIor = insideNext ? mediumIor : 1.0;
                             if (insideNext && (nextFlags & 1u) != 0u)
                             {
                                 float nextIor = materialSlots[int(nextSlot)].optics.x;
                                 nextMediumIor = nextIor > 1.001 ? nextIor : 1.0;
                             }
+                            if (!thinGlass && abs(mediumIor - nextMediumIor) > 0.001)
+                            {
+                                float eta = mediumIor / nextMediumIor;
+                                float f = DielectricReflectance(dot(mediumDirection, exitNormal), eta, material.optics.y);
+                                vec3 transmitted = refract(mediumDirection, -exitNormal, eta);
+                                bool reflectInside = f >= 1.0 || dot(transmitted, transmitted) < 1e-6;
+                                if (!reflectInside && f > 0.0)
+                                {
+                                    // 按实际菲涅尔概率分支。无需再乘权重，也不扩展第二棵路径树。
+                                    float u = gFirstExitSample >= 0.0 ? gFirstExitSample : Random(state);
+                                    gFirstExitSample = -1.0;
+                                    reflectInside = u < f;
+                                }
+                                if (reflectInside)
+                                {
+                                    // 反射后仍在同一盒，不回到场景根节点重复追踪。
+                                    if (++internalReflections >= 24) return radiance;
+                                    mediumDirection = reflect(mediumDirection, exitNormal);
+                                    cursor = exitPoint + mediumDirection * mediumEpsilon;
+                                    continue;
+                                }
+                                mediumDirection = normalize(transmitted);
+                            }
+                            hasPendingInterface = insideNext;
                             foundExit = true;
                             break;
                         }
@@ -7245,13 +7412,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         cursor = nextOrigin;
                     }
                     // 薄板按法向厚度衰减：掠射时若沿用真实弦长，指数衰减会发散成黑边
-                    float attenuationChord = chord;
-                    if (thinGlass || thinSlabGeometry)
-                    {
-                        float normalThickness = max(1.0, abs(dot(vec3(hitExtent), abs(hitNormal))));
-                        float grazing = max(abs(dot(rayDirection, hitNormal)), 0.15);
-                        attenuationChord = min(normalThickness / grazing, normalThickness * 6.0);
-                    }
+                    float attenuationChord = thinGlass ? min(chord, values[P_THIN_GLASS_MAX_THICKNESS] * 6.0) : chord;
                     vec3 layerTransmittance = exp(-sigma * attenuationChord);
                     vec3 scatterColor = material.haze.x >= 0.0
                         ? SrgbToLinear(clamp(material.haze.rgb, vec3(0.0), vec3(1.0))) : hitLinearColor;
@@ -7260,32 +7421,13 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     radiance += throughput * (vec3(1.0) - layerTransmittance) * bodyAmbient * scattering;
                     throughput *= layerTransmittance;
                     if (max(max(throughput.r, throughput.g), throughput.b) < 0.004) break;
-                    if (!foundExit)
+                    if (foundExit && hasPendingInterface)
                     {
-                        // 超长介质分批继续，避免固定步数截断成黑块。
-                        rayOrigin = exitPoint + mediumDirection * mediumEpsilon;
-                        rayDirection = mediumDirection;
-                        lastTranslucentCell = ivec3(-2);
-                        continue;
+                        pendingInterface = exitPoint;
+                        pendingInterfaceNormal = -exitNormal;
                     }
-                    pendingInterface = exitPoint;
-                    pendingInterfaceNormal = -exitNormal;
-                    hasPendingInterface = true;
                     rayDirection = mediumDirection;
-                    if (!thinGlass && abs(mediumIor - nextMediumIor) > 0.001)
-                    {
-                        vec3 refractedOut = refract(mediumDirection, -exitNormal, mediumIor / nextMediumIor);
-                        if (dot(refractedOut, refractedOut) > 1e-6)
-                            rayDirection = normalize(refractedOut);
-                        else
-                        {
-                            // 全内反射仍在介质内，下一轮从出口内侧继续追踪。
-                            rayDirection = reflect(mediumDirection, -exitNormal);
-                            hasPendingInterface = false;
-                        }
-                    }
                     rayOrigin = exitPoint + rayDirection * mediumEpsilon;
-                    lastTranslucentCell = ivec3(-2);
                     continue;
                 }
 
@@ -7303,7 +7445,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         values[P_GLASS_TRANSMISSION_SHADOW_STRENGTH] > 0.0)
                     {
                         vec3 transmissionTint = TraceShadowTransmission(
-                            hitPoint + hitNormal * 0.002, lightDirection, 10000.0, state);
+                            hitPoint + hitNormal * 0.002, lightDirection, 10000.0);
                         shadowVisibility *= mix(vec3(1.0), transmissionTint,
                             clamp(values[P_GLASS_TRANSMISSION_SHADOW_STRENGTH], 0.0, 1.0));
                     }
@@ -7366,9 +7508,6 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 rayOrigin = hitPoint + hitNormal * 0.002;
                 previousVertex = rayOrigin;
                 previousBsdfPdf = mixturePdf;
-                // 表面弹射后路径已离开半透明介质，同格守卫必须重置：
-                // 湖底漫反射折返重新进入原水体素是合法路径，不能被当作退化命中截死
-                lastTranslucentCell = ivec3(-2);
                 surfaceBounces++;
                 if (surfaceBounces >= 2)
                 {
@@ -7772,6 +7911,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     float saltX = float(Hash(uint(pixel.x) * 1973u + uint(pixel.y) * 42317u + 11u)) / 4294967296.0;
                     float saltY = float(Hash(uint(pixel.x) * 7393u + uint(pixel.y) * 15211u + 47u)) / 4294967296.0;
                     float sampleNumber = float(accumulatedSamples + sampleIndex);
+                    // 独立于像素抖动的加扰基二序列。每个像素的首次非全反射出口分层取样。
+                    uint exitScramble = Hash(uint(pixel.x) * 12582917u ^ uint(pixel.y) * 4256249u ^ 0x93215a9bu);
+                    gFirstExitSample = float((bitfieldReverse(uint(accumulatedSamples + sampleIndex))
+                        ^ exitScramble) >> 8) / 16777216.0;
                     jitter = vec2(fract(saltX + sampleNumber * 0.6180339887),
                         fract(saltY + sampleNumber * 0.7548776662)) - 0.5;
                 }

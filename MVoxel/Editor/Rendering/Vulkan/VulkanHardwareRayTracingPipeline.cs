@@ -44,7 +44,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
     ];
 
     private readonly VulkanWindowContext _context;
-    private readonly VulkanImGuiRenderer _imguiRenderer;
+    private readonly VulkanImGuiRenderer? _imguiRenderer;
     private readonly Vk _api;
     private readonly Device _device;
     private readonly KhrAccelerationStructure _accelerationApi;
@@ -164,7 +164,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
     /// </summary>
     /// <param name="context">Vulkan 窗口上下文</param>
     /// <param name="imguiRenderer">ImGui Vulkan 后端</param>
-    internal VulkanHardwareRayTracingPipeline(VulkanWindowContext context, VulkanImGuiRenderer imguiRenderer)
+    internal VulkanHardwareRayTracingPipeline(VulkanWindowContext context, VulkanImGuiRenderer? imguiRenderer)
     {
         _context = context;
         _imguiRenderer = imguiRenderer;
@@ -1294,7 +1294,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
     {
         if (_outputImage.Handle != 0 && _outputWidth == width && _outputHeight == height) return;
         _api.DeviceWaitIdle(_device);
-        if (_displayTextureId != 0) _imguiRenderer.UnregisterTexture(_displayTextureId);
+        if (_displayTextureId != 0) _imguiRenderer?.UnregisterTexture(_displayTextureId);
         DestroyOutputImage();
         ImageCreateInfo info = new()
         {
@@ -1314,7 +1314,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         _outputMemory = AllocateMemory(requirements, MemoryPropertyFlags.DeviceLocalBit);
         Check(_api.BindImageMemory(_device, _outputImage, _outputMemory, 0), UiText.Get("绑定硬件 RT 输出图像"));
         _outputView = CreateImageView(_outputImage);
-        _displayTextureId = _imguiRenderer.RegisterExternalTexture(_outputView);
+        _displayTextureId = _imguiRenderer?.RegisterExternalTexture(_outputView) ?? 0;
         _outputWidth = width;
         _outputHeight = height;
         _outputIsShaderReadOnly = false;
@@ -1713,7 +1713,7 @@ internal sealed unsafe class VulkanHardwareRayTracingPipeline : IDisposable
         }
 
         _api.DeviceWaitIdle(_device);
-        if (_displayTextureId != 0) _imguiRenderer.UnregisterTexture(_displayTextureId);
+        if (_displayTextureId != 0) _imguiRenderer?.UnregisterTexture(_displayTextureId);
         DestroyOutputImage();
         DestroyAccelerationResources();
         DestroyScratch();

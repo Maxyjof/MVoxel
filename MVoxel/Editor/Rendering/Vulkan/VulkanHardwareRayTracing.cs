@@ -113,7 +113,7 @@ internal static unsafe class VulkanHardwareRayTracing
     /// <summary>
     /// 读取 Vulkan 设备扩展名称
     /// </summary>
-    private static HashSet<string> EnumerateExtensions(Vk api, PhysicalDevice physicalDevice)
+    internal static HashSet<string> EnumerateExtensions(Vk api, PhysicalDevice physicalDevice)
     {
         uint count = 0;
         if (api.EnumerateDeviceExtensionProperties(physicalDevice, (byte*)null, &count, null) != Result.Success)

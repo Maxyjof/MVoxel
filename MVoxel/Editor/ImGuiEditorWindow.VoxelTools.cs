@@ -1356,20 +1356,8 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     /// <param name="cameraObject">相机对象，可为空</param>
     /// <returns>生效渲染配置</returns>
-    private RenderSettings ResolveRenderSettings(SceneObject? cameraObject, RenderSettings? baseSettings = null)
+    private static void ApplyCameraStack(SceneObject? cameraObject, RenderSettings settings)
     {
-        var settings = (baseSettings ?? _captureRenderSettings ?? _renderSettings).CloneForExport();
-        _sceneDocument?.Environment.ApplyTo(settings);
-        if (baseSettings is null && _capturePath is not null)
-        {
-            if (_captureRain.HasValue) settings.WeatherRainIntensity = _captureRain.Value;
-            if (_captureSnow.HasValue) settings.WeatherSnowIntensity = _captureSnow.Value;
-            if (_captureHeat.HasValue) settings.WeatherHeatHaze = _captureHeat.Value;
-            if (_captureStorm.HasValue) settings.WeatherStormIntensity = _captureStorm.Value;
-            if (_captureLightning.HasValue) settings.WeatherLightningFrequency = _captureLightning.Value;
-            if (_captureWeatherSeed.HasValue) settings.WeatherSeed = _captureWeatherSeed.Value;
-            if (_captureWeatherViewDistance.HasValue) settings.WeatherViewDistance = _captureWeatherViewDistance.Value;
-        }
         var camera = cameraObject?.Components.FirstOrDefault(item => item.Enabled && SceneComponentTypes.IsCamera(item));
         if (camera is not null)
         {
@@ -1405,11 +1393,8 @@ internal sealed partial class ImGuiEditorWindow
             }
             var indirect = stack.Find(CameraPostProcessEffectType.VoxelIndirectLight);
             settings.VoxelIndirectLightStrength = indirect?.Enabled == true ? indirect.Intensity : 0F;
-            // 采样数也由相机栈决定，这样渲染窗口的实时模式可以单独降采样而不影响场景窗口
+            // 保留相机效果栈的 Samples 字段，实时模式用它控制近场积分半径。
             if (indirect is not null) settings.VoxelIndirectLightSamples = Math.Clamp(indirect.Samples, 1, 32);
-
-        // 实时通道已不发射 AO / 间接光射线，这两项只是解析邻域的精度档位，
-        // 不再需要为渲染窗口单独压低预算；场景窗口仍走另一条预览设置
             var probeGi = stack.Find(CameraPostProcessEffectType.ProbeVolumeGi);
             settings.ProbeVolumeGiStrength = probeGi?.Enabled == true ? probeGi.Intensity : 0F;
             var tone = stack.Find(CameraPostProcessEffectType.ToneMapping);
@@ -1470,6 +1455,23 @@ internal sealed partial class ImGuiEditorWindow
             settings.Vignette = vignette?.Enabled == true ? Math.Clamp(vignette.Intensity, 0F, 1F) : 0F;
         }
         }
+    }
+
+    private RenderSettings ResolveRenderSettings(SceneObject? cameraObject, RenderSettings? baseSettings = null)
+    {
+        var settings = (baseSettings ?? _captureRenderSettings ?? _renderSettings).CloneForExport();
+        _sceneDocument?.Environment.ApplyTo(settings);
+        if (baseSettings is null && _capturePath is not null)
+        {
+            if (_captureRain.HasValue) settings.WeatherRainIntensity = _captureRain.Value;
+            if (_captureSnow.HasValue) settings.WeatherSnowIntensity = _captureSnow.Value;
+            if (_captureHeat.HasValue) settings.WeatherHeatHaze = _captureHeat.Value;
+            if (_captureStorm.HasValue) settings.WeatherStormIntensity = _captureStorm.Value;
+            if (_captureLightning.HasValue) settings.WeatherLightningFrequency = _captureLightning.Value;
+            if (_captureWeatherSeed.HasValue) settings.WeatherSeed = _captureWeatherSeed.Value;
+            if (_captureWeatherViewDistance.HasValue) settings.WeatherViewDistance = _captureWeatherViewDistance.Value;
+        }
+        ApplyCameraStack(cameraObject, settings);
         if (baseSettings is null && _capturePath is not null && _captureWaterFiltering.HasValue)
             settings.WaterFootprintFiltering = _captureWaterFiltering.Value;
         var probe = _sceneDocument?.Objects.Where(IsSceneObjectVisible).SelectMany(item => item.Components)
@@ -4720,7 +4722,7 @@ internal sealed partial class ImGuiEditorWindow
             SliderFloat(UiText.Get("体素间接光强度"), ref settings.VoxelIndirectLightStrength, 0F, 4F, "%.2f");
             SliderInt(UiText.Get("体素间接光精度"), ref settings.VoxelIndirectLightSamples, 1, 32);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(UiText.Get("邻域一次反弹精度档位，调高不会引入噪点"));
+                ImGui.SetTooltip(UiText.Get("调高扩大染色与发光补光范围，邻近灯体会检查遮挡"));
             SliderFloat(UiText.Get("探针体积GI强度"), ref settings.ProbeVolumeGiStrength, 0F, 4F, "%.2f");
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(UiText.Get("烘焙探针的三线性辐照度补光权重，依赖探针体积烘焙数据"));
@@ -4826,10 +4828,10 @@ internal sealed partial class ImGuiEditorWindow
         SliderFloat(UiText.Get("半透明吸收浓度"), ref settings.TransmissiveAbsorption, 0F, 6F, "%.2f");
         InspectorToggle(UiText.Get("薄板玻璃近似"), ref settings.ThinGlassApproximation);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(UiText.Get("壁厚不超过阈值的透明薄壳只做透射与吸收，避免体素化薄壳产生棱镜条纹"));
+            ImGui.SetTooltip(UiText.Get("薄板保留表面反射和吸收，透射方向不变"));
         SliderFloat(UiText.Get("薄板厚度上限##thin"), ref settings.ThinGlassMaxThickness, 0F, 8F, UiText.Get("%.1f 格"));
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(UiText.Get("沿入射方向穿过的同种介质不超过此长度就按薄板处理，0 表示关闭判定"));
+            ImGui.SetTooltip(UiText.Get("沿入射面法线向内测量同种介质的厚度，0 关闭薄板判定"));
         ImGui.SeparatorText(UiText.Get("玻璃反射与透射阴影"));
         InspectorToggle(UiText.Get("玻璃反射追踪场景"), ref settings.GlassSceneReflection);
         if (ImGui.IsItemHovered())

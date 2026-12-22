@@ -47,9 +47,7 @@ public sealed class EditorSettingsDocument
     /// <summary>
     /// 新建项目对话框默认使用的项目根目录
     /// </summary>
-    public static string DefaultProjectRootPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } documents
-            ? documents : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "MVoxel Projects");
+    public static string DefaultProjectRootPath => Path.Combine(AppPaths.BaseDirectory, "Projects");
 
     public int FormatVersion = CurrentFormatVersion;
     public string ProjectRootPath = DefaultProjectRootPath;

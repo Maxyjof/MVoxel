@@ -1,8 +1,32 @@
 # MVoxel MCP 操作指南
 
-启动 MVoxel，再把同目录的 `MVoxel.Cli.exe` 配置为 MCP stdio 程序，参数用 `--mcp`。便携模式下用 `--editor-directory "D:\MVoxel" --mcp`，目录换成当前 MVoxel.exe 所在目录。多个编辑器并行工作时使用不同便携目录，先用 `editor.status` 看进程号和项目名。改动直接作用于该编辑器，批量修改前建议使用项目副本。
+启动 MVoxel，再把同目录的 `MVoxel.Cli.exe` 配置为 MCP stdio 程序，参数用 `--mcp`。跨目录连接时用 `--editor-directory "D:\MVoxel" --mcp`，目录换成当前 MVoxel.exe 所在目录。多个编辑器并行工作时使用不同便携目录，先用 `editor.status` 看进程号和项目名。改动直接作用于该编辑器，批量修改前建议使用项目副本。
 
 完整模式用 `tools/list` 获取工具及参数。客户端工具数量受限时加 `--compact`，用 `editor.commands` 查询，再通过 `editor.exec` 调用。例如查询 `{"prefix":"clip.","limit":10,"offset":0}`，再调用 `{"commandId":"clip.list","arguments":{}}`。可按 category 分类或用 query 搜索编号、标题和描述。离线 project.info 读取磁盘项目，当前编辑器的同名命令从 editor.exec 进入。
+
+## 多工程无窗口渲染
+
+需要支持 Vulkan 的 GPU。把下列数组保存为 UTF-8 的 shots.json。把相机名换成启动场景里唯一的、启用了相机组件的对象名称。输出不会覆盖已有文件。
+
+```json
+[
+  {"camera":"Studio","path":"out/glass.png","width":1280,"height":720,"samples":512},
+  {"camera":"Studio","path":"out/preview.png","pathTracing":false},
+  {"project":"Dock","camera":"Dock 07","path":"out/dock.png","samples":2048,"reserveMiB":512}
+]
+```
+
+```powershell
+.\MVoxel.Cli.exe --render Lab shots.json
+.\MVoxel.Cli.exe --render-status
+```
+
+命令行默认项目 Lab 相对当前工作目录。清单中的 project 和 path 相对清单目录，也可用绝对路径。默认光追、降噪开启、1280×720、128 采样，可设 denoise 为 false。宽高各 16–8192，采样 1–16384。按数组顺序执行，相邻同工程镜头复用场景与管线。命令逐行输出 JSON，出错停止，保留已完成图片，重试时移除已完成条目。
+
+- 读磁盘启动场景，按静态相机出 PNG。没有编辑器窗口、时间轴播放或未保存修改。烘焙探针、动态天气时间和交互预览可能与编辑器不同。需要指定时间轴帧或查看未保存现场时，用 editor.captureView。需要带面板的截图时，用 editor.snapshot。
+- 同一 Windows 会话的离线渲染进程共用一个 GPU 槽位。脚本、诊断和工程生成可另起进程。编辑器及其他程序不受此锁控制。多个清单可并发提交，不保证先后顺序。
+- 支持 VK_EXT_memory_budget 时，按本地堆预算扣减使用量，结合分辨率、体素数和额外预留 reserveMiB（默认 256）估算。预算不足让出槽位，间隔两秒重新排队。显存等待约五分钟、单次排队两小时超时。不支持时仅串行，availableMiB 为 null。估算不能保证分配成功，不自动降低画质。
+- 在另一个终端用 --render-status 或 MCP 的 `render.status`（无参数）查询同一份程序目录下的离线作业。绿色包的任务状态位于 MVoxelData/Temp/RenderJobs。不同解压目录的程序仍共用 GPU 槽位，各自显示本目录的任务。queued 表示等待槽位，loading 表示读工程，waitingForMemory 时可根据 availableMiB 和 neededMiB 改排轻量工作。rendering 包含管线准备，开始采样后约每秒更新 samples。index 从 0 开始。进程退出后条目消失，完成情况以命令输出的 completed、failed 和退出码为准。
 
 ## 批量出图前检查工程
 

@@ -116,7 +116,7 @@ MVoxel v$version Windows x64 绿色版
 请先解压整个文件夹，再双击 MVoxel.exe；请保留文件夹内的全部文件，不要只单独拖出 exe。
 程序已自带 .NET 运行时，不需要安装 .NET。
 运行需要支持 Vulkan 的显卡和驱动，驱动过旧时请先更新显卡驱动。
-默认用户目录拒绝写入时，编辑器会自动使用程序旁的 MVoxelData，配置和最近项目列表可能不同。首次运行默认把配置、缓存、日志和恢复数据写入用户的 LocalAppData；需要便携运行时，请使用 MVoxel.exe --portable 或在程序目录放置空文件 MVoxel.portable。旧版本程序目录中的 MVoxelData 会在首次默认启动时复制到新的用户数据目录，原目录保留不删除。
+请解压到有写入权限的目录。配置、插件、缓存、日志、恢复数据和离线任务状态保存在程序旁的 MVoxelData，默认新建工程位于旁边的 Projects。升级或移动前备份这两个目录和另存的项目。旧版本的用户数据不会自动删除或合并。
 "@
     [IO.File]::WriteAllText((Join-Path $package '使用说明.txt'), ($readme -replace "`n", "`r`n"),
         [Text.UTF8Encoding]::new($false))
@@ -126,6 +126,9 @@ MVoxel v$version Windows x64 绿色版
     $zip = [System.IO.Compression.ZipFile]::OpenRead($archiveTemporary)
     try {
         $entry = $zip.GetEntry('MVoxel.exe')
+        if (@($zip.Entries | Where-Object { $_.FullName -match '^MVoxelData[\\/]' }).Count) {
+            throw 'Portable ZIP must not contain runtime data.'
+        }
         if (!$entry -or $entry.Length -ne (Get-Item -LiteralPath $exe).Length) {
             throw 'Portable ZIP has a missing or incomplete MVoxel.exe.'
         }

@@ -5,34 +5,17 @@ namespace MVoxel.Core;
 /// </summary>
 public static class AppPaths
 {
-    private const string PortableMarkerName = "MVoxel.portable";
-    private const string MigrationMarkerName = ".legacy-migration-v1";
-
-    /// <summary>程序所在目录</summary>
     public static string BaseDirectory => AppContext.BaseDirectory;
+    public static bool IsPortable => true;
+    public static string DataDirectory => Path.Combine(BaseDirectory, "MVoxelData");
+    public static string TemporaryDirectory => Path.Combine(DataDirectory, "Temp");
 
-    /// <summary>是否使用程序目录下的便携数据</summary>
-    internal static bool UsingPortableFallback { get; private set; }
-    public static bool IsPortable =>
-        UsingPortableFallback ||
-        string.Equals(Environment.GetEnvironmentVariable("MVOXEL_PORTABLE"), "1", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(Environment.GetEnvironmentVariable("MVOXEL_PORTABLE"), "true", StringComparison.OrdinalIgnoreCase) ||
-        File.Exists(Path.Combine(BaseDirectory, PortableMarkerName)) ||
-        Environment.GetCommandLineArgs().Any(item => string.Equals(item, "--portable", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>程序目录下的旧版本地数据目录</summary>
-    public static string LegacyDataDirectory => Path.Combine(BaseDirectory, "MVoxelData");
-
-    /// <summary>
-    /// MVoxel本地数据根目录。默认使用用户LocalAppData，便携模式使用程序目录
-    /// </summary>
-    public static string DataDirectory => IsPortable
-        ? LegacyDataDirectory
-        : Path.Combine(
-            string.IsNullOrWhiteSpace(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))
-                ? BaseDirectory
-                : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MVoxel");
+    public static void ConfigureProcessTemp()
+    {
+        Directory.CreateDirectory(TemporaryDirectory);
+        Environment.SetEnvironmentVariable("TEMP", TemporaryDirectory);
+        Environment.SetEnvironmentVariable("TMP", TemporaryDirectory);
+    }
 
     /// <summary>编辑器配置目录</summary>
     public static string ConfigDirectory => Path.Combine(DataDirectory, "Config");
@@ -61,53 +44,9 @@ public static class AppPaths
     /// <summary>返回指定名称的编辑器配置文件路径</summary>
     public static string ConfigPath(string fileName) => Path.Combine(ConfigDirectory, fileName);
 
-    /// <summary>
-    /// 创建本地目录，并将旧版程序目录数据复制到默认用户数据目录
-    /// </summary>
-    // 只在进程启动时选定目录，运行中不切换配置、恢复文件和缓存的位置。
-    internal static void InitializeEditorStorage()
-    {
-        try
-        {
-            if (!IsPortable)
-            {
-                Directory.CreateDirectory(DataDirectory);
-                // 已存在的目录可能只读。使用与原子保存相同的创建权限，关闭即删除。
-                using var probe = new FileStream(Path.Combine(DataDirectory, $".startup-{Guid.NewGuid():N}.tmp"),
-                    FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-            }
-            EnsureDirectories();
-        }
-        catch (UnauthorizedAccessException) when (!IsPortable)
-        {
-            UsingPortableFallback = true;
-            EnsureDirectories();
-        }
-    }
-
     public static void EnsureDirectories()
     {
         Directory.CreateDirectory(ConfigDirectory);
         Directory.CreateDirectory(PluginDirectory);
-        if (!IsPortable) MigrateLegacyData();
-    }
-
-    private static void MigrateLegacyData()
-    {
-        if (!Directory.Exists(LegacyDataDirectory) ||
-            string.Equals(Path.GetFullPath(LegacyDataDirectory), Path.GetFullPath(DataDirectory), StringComparison.OrdinalIgnoreCase))
-            return;
-
-        var marker = Path.Combine(DataDirectory, MigrationMarkerName);
-        if (File.Exists(marker)) return;
-        foreach (var source in Directory.EnumerateFiles(LegacyDataDirectory, "*", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(LegacyDataDirectory, source);
-            var destination = Path.Combine(DataDirectory, relative);
-            if (File.Exists(destination)) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(source, destination, false);
-        }
-        File.WriteAllText(marker, DateTimeOffset.UtcNow.ToString("O"));
     }
 }

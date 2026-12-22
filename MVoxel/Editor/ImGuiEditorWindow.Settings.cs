@@ -766,9 +766,9 @@ internal sealed partial class ImGuiEditorWindow
                 SliderFloat(UiText.Get("介电反射率 F0"), ref settings.PathSpecularF0, 0F, 0.2F, "%.3f");
                 SliderFloat(UiText.Get("半透明吸收浓度"), ref settings.TransmissiveAbsorption, 0F, 6F, "%.2f");
                 InspectorToggle(UiText.Get("薄板玻璃近似"), ref settings.ThinGlassApproximation);
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("薄壁透明壳只做透射与吸收，不按界面法线折射"));
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("薄板保留表面反射和吸收，透射方向不变"));
                 SliderFloat(UiText.Get("薄板厚度上限##thin"), ref settings.ThinGlassMaxThickness, 0F, 8F, UiText.Get("%.1f 格"));
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("介质长度不超过该值按薄板处理，0 表示关闭判定"));
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("沿入射面法线向内测量同种介质的厚度，0 关闭薄板判定"));
                 InspectorToggle(UiText.Get("玻璃反射追踪场景"), ref settings.GlassSceneReflection);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("玻璃反射真实场景，关闭后只反射天空"));
                 SliderFloat(UiText.Get("玻璃太阳高光强度"), ref settings.GlassGlintIntensity, 0F, 24F, "%.1f");

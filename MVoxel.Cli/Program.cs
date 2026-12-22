@@ -27,6 +27,12 @@ internal static partial class Program
     /// <returns>进程退出码</returns>
     private static int Main(string[] args)
     {
+        try { AppPaths.ConfigureProcessTemp(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Cannot initialize portable storage. Extract to a writable folder. {ex.Message}");
+            return 1;
+        }
         var editorDirectoryIndex = Array.IndexOf(args, "--editor-directory");
         if (editorDirectoryIndex >= 0)
         {
@@ -77,6 +83,8 @@ internal static partial class Program
     {
         Console.WriteLine("MVoxel CLI");
         Console.WriteLine("  --mcp");
+        Console.WriteLine("  --render-status   Show live offline GPU jobs as JSON.");
+        Console.WriteLine("  --render <project> <shots.json>   Render saved scene cameras to PNG without a window.");
         Console.WriteLine("  --run-script <project> <file.js|file.lua> [scene.mvox]");
         Console.WriteLine("      Run a single read-only script on a saved scene and print the result as JSON.");
         Console.WriteLine("  --plugin-diagnostics <project> --json");
@@ -149,6 +157,12 @@ internal static partial class Program
     {
         switch (args[0].ToLowerInvariant())
         {
+            case "--render-status" when args.Length == 1:
+                Console.WriteLine(MVoxel.Editor.OfflineRenderer.Status());
+                return 0;
+            case "--render" when args.Length == 3:
+                MVoxel.Editor.OfflineRenderer.Render(args[1], args[2]);
+                return 0;
             case "--run-script" when args.Length is 3 or 4:
                 return RunOfflineScript(args[1], args[2], args.Length == 4 ? args[3] : ProjectLayout.DefaultScenePath);
             case "--plugin-diagnostics" when args.Length == 3 && args[2] == "--json":
@@ -449,7 +463,7 @@ internal static partial class Program
         var depth = maxChunkZ - minChunkZ + 1;
         Console.WriteLine(UiText.Format($"存档：{info.LevelName}  版本：{info.MinecraftVersion}  DataVersion {info.DataVersion}"));
         Console.WriteLine(UiText.Format($"选区：{width}×{depth} = {width * depth} 区块，Y {info.MinBlockY}..{info.MaxBlockY}"));
-        var outputDirectory = Path.Combine(Path.GetTempPath(), "MVoxel", "mc-bench");
+        var outputDirectory = Path.Combine(AppPaths.TemporaryDirectory, "mc-bench");
         Directory.CreateDirectory(outputDirectory);
         for (var run = 1; run <= runs; run++)
         {
@@ -603,6 +617,7 @@ internal static partial class Program
             "project.listScenes" => ListScenes(arguments),
             "project.validate" => ValidateProject(arguments),
             "scene.info" => SceneInfo(arguments),
+            "render.status" => JsonSerializer.Deserialize<JsonElement>(MVoxel.Editor.OfflineRenderer.Status()),
             "project.info" => ProjectInfo(arguments),
             "project.listPlugins" => ListPlugins(arguments),
             "project.enablePlugin" => SetPlugin(arguments, true),
@@ -855,6 +870,7 @@ internal static partial class Program
         new { name = "project.listScenes", description = UiText.Get("列出项目 Assets 中的场景文件"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
         new { name = "project.validate", description = UiText.Get("校验项目清单并加载检查所有场景"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
         new { name = "scene.info", description = UiText.Get("读取场景对象和组件摘要"), inputSchema = new { type = "object", properties = new { scenePath = new { type = "string" } }, required = new[] { "scenePath" } } },
+        new { name = "render.status", description = "List queued and active offline CLI render jobs, GPU budget waits and sampling progress", inputSchema = new { type = "object", properties = new { } } },
         new { name = "project.info", description = UiText.Get("读取项目摘要"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
         new { name = "project.listPlugins", description = UiText.Get("读取编辑器级插件和项目启用状态"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" } }, required = new[] { "projectPath" } } },
         new { name = "project.enablePlugin", description = UiText.Get("在项目中启用编辑器级插件"), inputSchema = new { type = "object", properties = new { projectPath = new { type = "string" }, pluginId = new { type = "string" } }, required = new[] { "projectPath", "pluginId" } } },

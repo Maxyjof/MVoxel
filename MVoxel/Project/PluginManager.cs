@@ -400,7 +400,7 @@ public static class PluginManager
     {
         var full = Path.GetFullPath(packageFile);
         if (!File.Exists(full)) throw new FileNotFoundException(UiText.Get("插件分发包不存在"), full);
-        var staging = Path.Combine(Path.GetTempPath(), "MVoxel", "plugin-install-" + Guid.NewGuid().ToString("N"));
+        var staging = Path.Combine(AppPaths.TemporaryDirectory, "plugin-install-" + Guid.NewGuid().ToString("N"));
         try
         {
             using (var archive = ZipFile.OpenRead(full))

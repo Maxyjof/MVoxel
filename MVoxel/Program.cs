@@ -24,6 +24,20 @@ internal static class Program
             }
             return;
         }
+        // 先按调用者的工作目录解析相对工程路径，再将原生库产生的相对文件收进数据目录。
+        try
+        {
+            for (int i = 0; i < args.Length; i++)
+                if (!args[i].StartsWith('-')) args[i] = Path.GetFullPath(args[i]);
+            AppPaths.ConfigureProcessTemp();
+            Directory.SetCurrentDirectory(AppPaths.DataDirectory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Console.Error.WriteLine($"无法初始化便携目录，请解压到可写位置。{ex.Message}");
+            Environment.ExitCode = 1;
+            return;
+        }
         MVoxelLog.Initialize();
         MVoxelLog.Info($"启动 MVoxel，程序目录：{AppPaths.BaseDirectory}");
         try

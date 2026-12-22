@@ -25,7 +25,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     private readonly KhrSurface _surfaceApi;
     private readonly KhrWin32Surface _win32SurfaceApi;
     private readonly KhrSwapchain _swapchainApi;
-    private readonly GameWindow _window;
+    private readonly GameWindow? _window;
     private readonly Instance _instance;
     private readonly SurfaceKHR _surface;
     private readonly PhysicalDevice _physicalDevice;
@@ -67,9 +67,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// <summary>
     /// 创建 Windows Vulkan Surface 与可呈现的交换链
     /// </summary>
-    internal VulkanWindowContext(GameWindow window)
+    internal VulkanWindowContext(GameWindow? window = null)
     {
-        ArgumentNullException.ThrowIfNull(window);
         _window = window;
         _api = Vk.GetApi();
 
@@ -77,7 +76,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         _surfaceApi = new KhrSurface(_api.Context);
         _win32SurfaceApi = new KhrWin32Surface(_api.Context);
         _swapchainApi = new KhrSwapchain(_api.Context);
-        _surface = CreateSurface(window);
+        if (window is not null) _surface = CreateSurface(window);
         (_physicalDevice, _queueFamilyIndex) = SelectPhysicalDevice();
         _rayTracingCapabilities = VulkanHardwareRayTracing.Query(_api, _physicalDevice);
         MVoxelLog.Info(_rayTracingCapabilities.Diagnostic);
@@ -87,7 +86,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
         catch
         {
-            _surfaceApi.DestroySurface(_instance, _surface, null);
+            if (_surface.Handle != 0) _surfaceApi.DestroySurface(_instance, _surface, null);
             _api.DestroyInstance(_instance, null);
             _api.Dispose();
             throw;
@@ -96,16 +95,19 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         (_supportsTimestamps, _timestampValidBits, _timestampPeriodNanoseconds) = QueryTimestampCapabilities();
         CreatePipelineCache();
         LogDeviceDetails();
-        _swapchain = CreateSwapchain(window.FramebufferSize.X, window.FramebufferSize.Y);
-        _renderPass = CreateRenderPass();
-        CreateSwapchainImages();
+        if (window is not null)
+        {
+            _swapchain = CreateSwapchain(window.FramebufferSize.X, window.FramebufferSize.Y);
+            _renderPass = CreateRenderPass();
+            CreateSwapchainImages();
+        }
         _commandPool = CreateCommandPool();
         _commandBuffer = AllocateCommandBuffer();
         _immediateCommandBuffer = AllocateImmediateCommandBuffer();
         _immediateFence = CreateImmediateFence();
         _imageAvailable = CreateSemaphore();
         _inFlight = CreateFence();
-        RenderEnvironmentDiagnostics.LogStartupEnvironment(window, this);
+        if (window is not null) RenderEnvironmentDiagnostics.LogStartupEnvironment(window, this);
     }
 
     /// <summary>
@@ -969,9 +971,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
         }
 
         _api.DestroyRenderPass(_device, _renderPass, null);
-        _swapchainApi.DestroySwapchain(_device, _swapchain, null);
+        if (_swapchain.Handle != 0) _swapchainApi.DestroySwapchain(_device, _swapchain, null);
         _api.DestroyDevice(_device, null);
-        _surfaceApi.DestroySurface(_instance, _surface, null);
+        if (_surface.Handle != 0) _surfaceApi.DestroySurface(_instance, _surface, null);
         _api.DestroyInstance(_instance, null);
         _api.Dispose();
     }
@@ -1007,9 +1009,9 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
 
             _imageViews.Clear();
             _api.DestroyRenderPass(_device, _renderPass, null);
-            _swapchainApi.DestroySwapchain(_device, _swapchain, null);
+            if (_swapchain.Handle != 0) _swapchainApi.DestroySwapchain(_device, _swapchain, null);
             _api.DestroyDevice(_device, null);
-            _surfaceApi.DestroySurface(_instance, _surface, null);
+            if (_surface.Handle != 0) _surfaceApi.DestroySurface(_instance, _surface, null);
             _api.DestroyInstance(_instance, null);
         }
         catch
@@ -1025,7 +1027,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     {
         byte[] appName = "MVoxel\0"u8.ToArray();
         byte[] engineName = "MVoxel Vulkan Renderer\0"u8.ToArray();
-        nint[] extensionPointers = CreateUtf8Pointers(
+        nint[] extensionPointers = _window is null ? [] : CreateUtf8Pointers(
             SurfaceExtensionName, Win32SurfaceExtensionName);
         try
         {
@@ -1115,8 +1117,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             {
                 bool graphics = (queueFamilies[index].QueueFlags & QueueFlags.GraphicsBit) != 0;
                 bool compute = (queueFamilies[index].QueueFlags & QueueFlags.ComputeBit) != 0;
-                Bool32 present = false;
-                _surfaceApi.GetPhysicalDeviceSurfaceSupport(device, index, _surface, out present);
+                Bool32 present = _window is null;
+                if (_window is not null) _surfaceApi.GetPhysicalDeviceSurfaceSupport(device, index, _surface, out present);
                 if (!graphics || !compute || present.Value == 0)
                 {
                     continue;
@@ -1324,7 +1326,8 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
             QueueCount = 1,
             PQueuePriorities = &queuePriority
         };
-        var extensions = new List<string> { SwapchainExtensionName };
+        var extensions = new List<string>();
+        if (_window is not null) extensions.Add(SwapchainExtensionName);
         if (enableHardwareRayTracing)
         {
             extensions.Add(KhrAccelerationStructure.ExtensionName);
@@ -1597,7 +1600,7 @@ internal sealed unsafe partial class VulkanWindowContext : IDisposable
     /// </summary>
     private bool TryRecreateSwapchain()
     {
-        OpenTkVector2i framebufferSize = _window.FramebufferSize;
+        OpenTkVector2i framebufferSize = _window!.FramebufferSize;
         if (framebufferSize.X <= 0 || framebufferSize.Y <= 0)
         {
             return false;

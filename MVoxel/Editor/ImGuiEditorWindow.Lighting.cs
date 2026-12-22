@@ -192,7 +192,11 @@ internal sealed partial class ImGuiEditorWindow
     private bool IsSceneObjectVisible(SceneObject sceneObject)
     {
         if (_sceneDocument is null) return sceneObject.Visible;
-        var byId = VisibilityIndex();
+        return IsSceneObjectVisible(sceneObject, VisibilityIndex());
+    }
+
+    private static bool IsSceneObjectVisible(SceneObject sceneObject, Dictionary<StableId, SceneObject>? byId)
+    {
         if (byId is null) return sceneObject.Visible;
         Span<StableId> visited = stackalloc StableId[MaxVisibilityChainDepth];
         var depth = 0;
@@ -283,14 +287,17 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>
     /// 收集当前可见图层、可见对象上的光照组件，转换为渲染管线使用的本地光源数据
     /// </summary>
-    private IReadOnlyList<SceneLight> CollectSceneLights(uint cullingMask)
+    private IReadOnlyList<SceneLight> CollectSceneLights(uint cullingMask) =>
+        _sceneDocument is null ? [] : CollectSceneLights(_sceneDocument, cullingMask, IsSceneObjectVisible);
+
+    private static IReadOnlyList<SceneLight> CollectSceneLights(SceneDocument scene, uint cullingMask,
+        Func<SceneObject, bool> visible)
     {
         var result = new List<SceneLight>();
-        if (_sceneDocument is null) return result;
-        foreach (var sceneObject in _sceneDocument.Objects)
+        foreach (var sceneObject in scene.Objects)
         {
             var component = sceneObject.Components.FirstOrDefault(SceneComponentTypes.IsLight);
-            if (component is null || !component.Enabled || !IsSceneObjectVisible(sceneObject)) continue;
+            if (component is null || !component.Enabled || !visible(sceneObject)) continue;
             if (!RenderWorldComposer.LayerAllowed(cullingMask, sceneObject.LayerIndex)) continue;
             var data = SceneComponentTypes.ReadLight(component);
             var position = GetObjectWorldPosition(sceneObject);

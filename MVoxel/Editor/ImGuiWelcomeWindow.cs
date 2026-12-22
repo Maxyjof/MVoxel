@@ -529,7 +529,7 @@ internal sealed class ImGuiWelcomeContent
         {
             var start = Directory.Exists(_editor.DefaultProjectRootPath)
                 ? _editor.DefaultProjectRootPath
-                : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                : AppPaths.BaseDirectory;
             _browserPath = Path.GetFullPath(start);
             _browserSelectedPath = null;
             _browserBack.Clear();

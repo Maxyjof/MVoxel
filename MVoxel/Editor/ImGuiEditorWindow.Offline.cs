@@ -1,0 +1,108 @@
+using System.Diagnostics;
+using System.Numerics;
+using MVoxel.Editor.Rendering;
+using MVoxel.Editor.Rendering.Vulkan;
+using MVoxel.Editor.Settings;
+using MVoxel.Project;
+using MVoxel.Rendering;
+using MVoxel.Scene;
+
+namespace MVoxel.Editor;
+
+internal sealed partial class ImGuiEditorWindow
+{
+    // 仅复用场景解析和相机逻辑。此入口不构造 GameWindow、ImGui、交换链或控制服务器。
+    internal static void RenderOffline(VulkanWindowContext context, OfflineRenderer.Shot[] shots,
+        Action<long, OfflineRenderer.Shot> reserve, Action<int> progress, Action complete)
+    {
+        var project = ProjectLayout.Open(shots[0].Project!, ensureDirectories: false);
+        var data = PreloadProjectModels(project, CancellationToken.None, _ => { },
+            materials: MaterialAsset.LoadFromProject(project));
+        if (data.LoadFailed || data.Scene is not { } scene || data.MaterialMap is not { } map)
+            throw new InvalidDataException("Cannot load startup scene, voxel models or materials");
+        var store = new ObjectVoxelStore();
+        store.RestoreReferences(data.ObjectWorlds);
+        var byId = scene.Objects.ToDictionary(o => o.Id);
+        var defaults = SettingsStore.LoadProject(project).RenderSettings;
+        var nature = new EnvironmentGeometry();
+        var breakers = new ShoreBreakers();
+        var materials = MaterialAsset.PackTable(map.Materials);
+        using var pipeline = new VulkanVoxelRenderPipeline(context, pathMode: shots[0].PathTracing);
+        uint? previousMask = null;
+        MVoxel.Voxels.VoxelWorld? composed = null;
+        foreach (var shot in shots)
+        {
+            var obj = scene.Objects.SingleOrDefault(o => o.Name == shot.Camera &&
+                o.Components.Any(c => c.Enabled && SceneComponentTypes.IsCamera(c)))
+                ?? throw new InvalidDataException($"Camera not found: {shot.Camera}");
+            var mask = SceneComponentTypes.ReadCamera(obj.Components.First(c => c.Enabled && SceneComponentTypes.IsCamera(c))).CullingMask;
+            var settings = defaults.CloneForExport();
+            scene.Environment.ApplyTo(settings);
+            ApplyCameraStack(obj, settings);
+            settings.PathTracingEnabled = shot.PathTracing;
+            settings.PathMaxAccumulatedSamples = shot.Samples;
+            settings.PathSamplesPerFrame = 1;
+            settings.PathDenoising = shot.Denoise;
+            var camera = ToSceneCamera(obj) with { FieldOfViewDegrees = settings.CameraFovDegrees, Orthographic = false };
+            static Vector3 V(OpenTK.Mathematics.Vector3 v) => new(v.X, v.Y, v.Z);
+            var pos = V(camera.Position);
+            EnvironmentFrame.Resolve(settings, pos, 0);
+            if (previousMask != mask || composed is null)
+            {
+                previousMask = mask;
+                composed = store.Compose(scene, mask, false,
+                    remap: (id, value) => RemapRuntimeMaterial(map.SlotsByObject, map.Materials, id, value));
+            }
+            var world = breakers.Apply(nature.Apply(composed, settings, 0), settings, 0, 0);
+            reserve(pipeline.HasCurrentWorld(world) ? 0 : world.OccupiedVoxelCount, shot);
+            pipeline.SelectMode(shot.PathTracing);
+            pipeline.HardwareRayTracingPreferred = !settings.ForceComputePath &&
+                (settings.HardwareRayTracingAuto || settings.UseHardwareRayTracing);
+            var timer = Stopwatch.StartNew();
+            while (pipeline.IsInitializing)
+            {
+                if (timer.Elapsed.TotalMinutes > 5) throw new TimeoutException("Vulkan pipeline initialization timeout");
+                Thread.Sleep(5);
+            }
+            if (pipeline.InitializationError is { } error) throw new InvalidOperationException(error);
+            pipeline.ResetAccumulation();
+            pipeline.SetMaterialTable(materials);
+            pipeline.SetSceneLights(CollectSceneLights(scene, mask, o => IsSceneObjectVisible(o, byId)));
+            pipeline.SyncWorld(world, 0, settings.RenderLod, pos);
+            if (!pipeline.IsAvailable) throw new InvalidOperationException(pipeline.InitializationError ?? "GPU workset unavailable");
+            int w = shot.Width, h = shot.Height;
+            var frame = new VoxelRenderParameters.FrameState(pos, V(camera.Forward), V(camera.Right), V(camera.Up),
+                SceneProjection.FocalLength(new Vector2(w, h), camera), w, h, 0, pipeline.RegionMin, pipeline.RegionSize,
+                pipeline.StepBudget, pipeline.EmissiveLightCount, 0, false, 0, shot.PathTracing)
+                { NearClip = camera.NearClip, FarClip = float.IsFinite(camera.FarClip) ? camera.FarClip : 100_000_000F };
+            var update = Stopwatch.StartNew();
+            bool progressive = settings.SunEnabled && settings.SunShadowMethod == SunShadowMethod.Progressive &&
+                settings.ShadowSoftness > .0001F;
+            do
+            {
+                int n = pipeline.AccumulatedSamples;
+                frame = frame with { FrameIndex = n, AccumulatedSamples = n };
+                bool submitted = shot.PathTracing
+                    ? pipeline.RenderPathView(settings, frame, w, h, displayInterval: shot.Samples)
+                    : pipeline.RenderSceneView(settings, frame, w, h);
+                if (!submitted) throw new InvalidOperationException("Vulkan render failed");
+                if (update.ElapsedMilliseconds >= 1000)
+                {
+                    progress(pipeline.AccumulatedSamples);
+                    update.Restart();
+                    if (timer.Elapsed.TotalHours > 2) throw new TimeoutException("Render timeout");
+                }
+            } while (shot.PathTracing ? pipeline.AccumulatedSamples < shot.Samples :
+                progressive && pipeline.RealtimeConvergedFrames < settings.SunAccumulationFrames - 1);
+            Directory.CreateDirectory(Path.GetDirectoryName(shot.Path)!);
+            var temp = shot.Path + "." + Guid.NewGuid().ToString("N") + ".png";
+            try
+            {
+                if (!pipeline.SaveDisplayPng(temp)) throw new IOException("Cannot read back Vulkan image");
+                File.Move(temp, shot.Path);
+            }
+            finally { File.Delete(temp); }
+            complete();
+        }
+    }
+}
