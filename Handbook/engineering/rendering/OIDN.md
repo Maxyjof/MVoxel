@@ -4,13 +4,19 @@ Windows x64 绿色版在 `Runtime/OIDN` 中附带 Intel Open Image Denoise 2.5.1
 
 ## 在编辑器中导出单张图
 
+[English illustrated tutorial](OIDN.en.md)
+
 在“渲染”视图选择相机，点击“导出 → 图像”。选择“当前相机 · PNG”或“当前相机 · EXR”，勾选“OIDN 降噪”，设置采样数并点击“导出”。结果写入项目的 `Assets/Exports`。可以跟着[雨夜霓虹示例](../../../MVoxel/Editor/Guide/Docs/资产与渲染.md#雨夜霓虹降噪与分层合成)试渲。
 
 勾选 OIDN 后，PNG 自动使用路径追踪并跳过快速降噪。若要导出未降噪的对照图，请取消勾选“OIDN 降噪”，勾选“启用路径追踪”，关闭“快速降噪”，保持相同的机位、采样数和分辨率。
 
-多通道 EXR 同时写入原始线性 `R/G/B` 和降噪后的 `Denoised.R/G/B`。两组通道来自同一次采样。
+勾选 OIDN 时，多通道 EXR 同时写入原始线性 `R/G/B` 和降噪后的 `Denoised.R/G/B`。两组通道来自同一次采样。
 
 在“项目资产 → 导出”选中 PNG 即可在检查器中预览。选中 MVoxel 导出的多通道 EXR，打开检查器的“多通道 EXR → 预览通道”，切换 RGB 和 Denoised 对比降噪前后。只有文件包含降噪层时才显示 Denoised。Albedo、Normal、Z 和 StdError 分别展示底色、世界法线、深度和噪声估计。预览使用显示映射，文件中的线性值不变。
+
+[第 32 期视频教程](https://www.bilibili.com/video/BV1YJU2zdEGK/)使用雨夜霓虹商业街，在 1280 × 720 下分别导出 32 采样的两张图。对比倒影时也看看招牌笔画和细小雨线。如果细节被抹平，保持构图不变，试着提高到 128 采样再比较。
+
+![32 采样雨夜倒影降噪对照和编辑器操作步骤](images/oidn-editor.jpg)
 
 ## 用[离线渲染清单](../../automation/MCP.md#多工程无窗口渲染)批量比较
 
