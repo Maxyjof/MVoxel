@@ -23,7 +23,7 @@ internal sealed partial class ImGuiEditorWindow
     ];
     private int _springFrames = 60, _springForce = 14, _springDrag = 3, _springGravity = 90, _springWind = 55;
     private bool _springGround, _springSurface;
-    private int _springFloor;
+    private int _springFloor, _springRadius;
     private StableId? _springOwner, _springCollider;
 
     private static EditorCommandEntry[] DynamicsCommands() =>
@@ -33,6 +33,7 @@ internal sealed partial class ImGuiEditorWindow
             [..TargetIdOrName, Param("frames", "integer", false, "1–600"),
                 Param("preset", "string", false, "default|hair|ponytail|ribbon"),
                 Param("collision", "string", false, "box|surface"),
+                Param("segmentRadius", "integer", false, UiText.Get("0 只检查关节。1–4 格让整段避开身体和地面。")),
                 Param("stiffness", "integer", false, "0–300"), Param("damping", "integer", false, "0–60"),
                 Param("gravity", "integer", false, "0–500"), Param("wind", "integer", false, "-500–500"),
                 Param("floor", "integer", false, UiText.Get("地面高度")),
@@ -47,7 +48,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         RequireAutomationArguments(args, "rig.dynamics", "name", "id", "commandId", "frames", "stiffness",
             "damping", "gravity", "wind", "floor", "path", "bind", "commit", "colliderId", "colliderName",
-            "preset", "collision");
+            "preset", "collision", "segmentRadius");
         if (!args.TryGetProperty("id", out _))
         {
             var name = CellString(args, "name");
@@ -81,16 +82,19 @@ internal sealed partial class ImGuiEditorWindow
             throw new ArgumentException(UiText.Get("体素表面碰撞需要指定身体碰撞模型。"));
         int stiffness = Number("stiffness", preset.Stiffness), damping = Number("damping", preset.Damping);
         int gravity = Number("gravity", preset.Gravity), wind = Number("wind", preset.Wind);
+        int segmentRadius = Number("segmentRadius", 0);
         var plan = PlanDynamics(root, Number("frames", 60), stiffness, damping, gravity, wind,
             args.TryGetProperty("floor", out _) ? Number("floor", 0) : null,
-            args.TryGetProperty("path", out _) ? CellString(args, "path") : null, collider, collision == "surface", out var body);
+            args.TryGetProperty("path", out _) ? CellString(args, "path") : null, collider, collision == "surface",
+            segmentRadius, out var body);
         if (commit) CommitClipCommand(() => SaveActionCopy(plan, root, bind));
         var clip = plan.Copy;
         return new { commit, bound = commit && bind, path = plan.Asset, plan.PreviousAsset,
             clip.FrameRate, clip.LengthFrames, links = clip.DynamicsLinks, keyCount = clip.Keyframes.Count,
             lastTip = clip.Keyframes[^1].GridPosition, colliderId = collider?.Id.ToString(),
             preset = preset.Id, stiffness, damping, gravity, wind, collision = body is null ? null : collision,
-            movingCollider = body?.Moving ?? false, bodyContacts = body?.Contacts ?? 0 };
+            segmentRadius, movingCollider = body?.Moving ?? false, bodyContacts = body?.Contacts ?? 0,
+            gridCorrections = body?.GridCorrections ?? 0 };
     });
 
     private BoneDynamics.BodyCollider SpringBodyCollider(SceneObject body, VoxelCoord64 origin, int frames, int fps, bool surface)
@@ -127,12 +131,15 @@ internal sealed partial class ImGuiEditorWindow
     }
 
     private ActionPlan PlanDynamics(SceneObject root, int frames, int stiffness, int damping, int gravity,
-        int wind, int? floor, string? path, SceneObject? collider, bool surface, out BoneDynamics.BodyCollider? body)
+        int wind, int? floor, string? path, SceneObject? collider, bool surface, int segmentRadius,
+        out BoneDynamics.BodyCollider? body)
     {
         var project = RequireProject();
         if (frames is < 1 or > 600 || stiffness is < 0 or > 300 || damping is < 0 or > 60 ||
-            gravity is < 0 or > 500 || wind is < -500 or > 500)
+            gravity is < 0 or > 500 || wind is < -500 or > 500 || segmentRadius is < 0 or > 4)
             throw new ArgumentException(UiText.Get("物理骨骼参数超出范围。"));
+        if (segmentRadius > 0 && collider is null && floor is null)
+            throw new ArgumentException(UiText.Get("请先选择身体碰撞模型或开启地面碰撞。"));
         if (_voxelStage is not null || _voxelEditTargetId.HasValue || _clipPlaying || _activeExport is not null ||
             _projectOperation.IsRunning || _worldLoadFailed)
             throw new InvalidOperationException(UiText.Get("请先结束绘制、播放或导出，并等待项目加载完成。"));
@@ -187,7 +194,8 @@ internal sealed partial class ImGuiEditorWindow
         for (int n = 0; n <= frames; n++) anchors[n] = motion?.SampleGridPosition(n) ?? rest[0];
         body = collider is null ? null : SpringBodyCollider(collider, anchors[0], frames, clip.FrameRate, surface);
         int frame = 0;
-        foreach (var pose in BoneDynamics.Bake(rest, anchors, clip.FrameRate, stiffness, damping, gravity, wind, floor, body))
+        foreach (var pose in BoneDynamics.Bake(rest, anchors, clip.FrameRate, stiffness, damping, gravity, wind, floor,
+                     body, segmentRadius))
         {
             for (int i = 0; i < pose.Length; ++i)
             {
@@ -275,6 +283,7 @@ internal sealed partial class ImGuiEditorWindow
                 _springOwner = root.Id;
                 _springCollider = null;
                 _springSurface = false;
+                _springRadius = 0;
             }
             var scene = RequireScene();
             var body = _springCollider is { } id ? scene.Objects.FirstOrDefault(o => o.Id == id) : null;
@@ -292,12 +301,16 @@ internal sealed partial class ImGuiEditorWindow
                 ImGui.TextWrapped(_springSurface ? UiText.Get("沿关节轨迹检查实心格，允许穿过孔洞。") :
                     UiText.Get("关节避开此模型的包围盒，盒子跟随位置轨移动。"));
             }
+            if (body is not null || _springGround)
+                InspectorDragIntField(UiText.Get("骨段碰撞半径"), UiText.Get("0 只检查关节。1–4 格让整段避开身体和地面。"),
+                    ref _springRadius, 1, 0, 4);
             ImGui.TextWrapped(UiText.Get("绑定后替换当前引用，保留原文件"));
             var bind = ImGui.Button(UiText.Get("烘焙并绑定摆动"));
             if (bind || ImGui.Button(UiText.Get("仅生成新片段")))
             {
                 var plan = PlanDynamics(root, _springFrames, _springForce, _springDrag, _springGravity,
-                    _springWind, _springGround ? _springFloor : null, null, body, _springSurface, out _);
+                    _springWind, _springGround ? _springFloor : null, null, body, _springSurface,
+                    body is not null || _springGround ? _springRadius : 0, out _);
                 SaveActionCopy(plan, root, bind);
                 SetStatus(UiText.Format($"动画片段：{plan.Asset}"));
             }

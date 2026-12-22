@@ -113,8 +113,9 @@ internal sealed partial class ImGuiEditorWindow
             captureTimeline ??= JsonSerializer.Deserialize<TimelineAsset>(JsonSerializer.Serialize(_timelineAsset)) ?? _timelineAsset;
             timelineFrame = Math.Clamp(timelineFrame.Value, 0, Math.Max(1, captureTimeline.LengthFrames));
         }
-        if (!string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException(UiText.Get("截图路径必须以.png结尾"));
+        var exr = path.EndsWith(".exr", StringComparison.OrdinalIgnoreCase);
+        if (exr ? !pathTracing : !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(UiText.Get("光追截图支持 .png 或 .exr，实时截图仅支持 .png"));
         if (File.Exists(path)) throw new IOException(UiText.Get("截图文件已存在"));
         _captureResults[path] = "queued";
         _pendingActions.Enqueue(() =>
@@ -175,6 +176,7 @@ internal sealed partial class ImGuiEditorWindow
             if (tree.HasValue) _captureRenderSettings.EmissiveLightTree = tree.Value;
             if (adaptive.HasValue) _captureRenderSettings.PathAdaptiveSampling = adaptive.Value;
             if (denoise.HasValue) _captureRenderSettings.PathDenoising = denoise.Value;
+            if (exr) _captureRenderSettings.PathDenoising = false;
             _captureSamples = samples;
             _captureWidth = width; _captureHeight = height;
             _captureDeadline = Environment.TickCount64 + timeout * 1000L;
@@ -227,8 +229,10 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (File.Exists(path)) throw new IOException(UiText.Get("截图文件已存在"));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var saved = _pipeline.SaveDisplayPng(path);
+            var exr = path.EndsWith(".exr", StringComparison.OrdinalIgnoreCase);
+            var saved = exr ? _pipeline.SaveDisplayExr(path) : _pipeline.SaveDisplayPng(path);
             _captureMetadata[path] = new { samples = _pipeline.AccumulatedSamples,
+                format = exr ? "exr" : "png",
                 pathTracing = settings.PathTracingEnabled, realtimeFrames = settings.PathTracingEnabled ? 0 : _pipeline.RealtimeConvergedFrames + 1,
                 width = _pipeline.OutputWidth, height = _pipeline.OutputHeight,
                 directSampling = _captureRenderSettings!.EmissiveDirectSampling,

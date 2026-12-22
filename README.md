@@ -10,7 +10,7 @@ MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯�
 
 Windows 绿色包请完整解压到可写目录。个人数据位于程序旁的 `MVoxelData`，新工程默认在 `Projects`。升级前请备份这两个目录及另存的项目。
 
-**0.18.0 · 角色动画与物理烘焙**　打开[星港领航员](MVoxel/Editor/Guide/Docs/人体骨架.md)，选中任一身体部件查看全身骨架，选择骨盆播放下蹲动作。自己的分件角色可用[人体绑定](MVoxel/Editor/Guide/Docs/人体绑定.md)建立层级，按关节选择刚性或[柔性蒙皮和权重笔刷](MVoxel/Editor/Guide/Docs/权重.md)。用[全身蒙皮](MVoxel/Editor/Guide/Docs/全身蒙皮.md)烘焙多骨变形，在动画窗口收藏和重定向动作。用[物理骨骼](MVoxel/Editor/Guide/Docs/物理骨骼.md)烘焙发束、尾巴与挂饰，用[布料](MVoxel/Editor/Guide/Docs/布料.md)制作旗帜和披风。
+**0.18.0 · 角色动画与物理烘焙**　打开[星港领航员](MVoxel/Editor/Guide/Docs/人体骨架.md)，选中任一身体部件查看全身骨架，选择骨盆播放下蹲动作。自己的分件角色可用[人体绑定](MVoxel/Editor/Guide/Docs/人体绑定.md)建立层级，按关节选择刚性或[柔性蒙皮和权重笔刷](MVoxel/Editor/Guide/Docs/权重.md)。在[两节 IK 摆姿](MVoxel/Editor/Guide/Docs/骨骼.md)中给手脚打目标和弯向关键帧。在[全身蒙皮](MVoxel/Editor/Guide/Docs/全身蒙皮.md)中逐格调整骨段权重，保存绑定并烘焙动作副本。原骨架的动作可在动画窗口收藏和重定向。用[物理骨骼](MVoxel/Editor/Guide/Docs/物理骨骼.md)烘焙发束、尾巴与挂饰，用[布料](MVoxel/Editor/Guide/Docs/布料.md)制作旗帜和披风。
 
 **0.17.0 · 布尔建模与动作复用**　用隐藏工具体切孔、取交集或烘焙堆栈。动画支持接触区间和同名层级动作复用。连续镜头可用时域 OIDN，局部编辑可复用部分光照探针。
 

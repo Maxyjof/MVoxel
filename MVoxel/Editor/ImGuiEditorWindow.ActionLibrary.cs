@@ -21,11 +21,7 @@ internal sealed partial class ImGuiEditorWindow
     private static string ActionRole(string name, string prefix)
     {
         var local = name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name[prefix.Length..] : name;
-        var normalized = string.Concat(local.Where(char.IsLetterOrDigit));
-        foreach (var role in HumanRig.Roles)
-            if (normalized == role.Label || normalized.Equals(role.Key, StringComparison.OrdinalIgnoreCase) ||
-                normalized.Equals(role.Alias, StringComparison.OrdinalIgnoreCase)) return "role/" + role.Key;
-        return "name/" + name;
+        return HumanRig.MatchRole(local) is { } role ? "role/" + role : "name/" + name;
     }
 
     private string ActionDirectory()

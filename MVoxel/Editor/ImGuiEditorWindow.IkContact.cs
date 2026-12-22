@@ -11,7 +11,7 @@ namespace MVoxel.Editor;
 internal sealed partial class ImGuiEditorWindow
 {
     private sealed record ContactPose(IkContact Range, IkChain Chain, VoxelCoord64 Root,
-        VoxelCoord64 Anchor, TwoBoneIk.Pose Pose, VoxelCoord64 OriginalTip);
+        VoxelCoord64 Anchor, TwoBoneIk.Pose Pose, VoxelCoord64 OriginalTip, bool Keyed = false, VoxelCoord64 TrackedDelta = default);
 
     private static ContactPose SolveContact(SceneObject owner, IkChain chain, IkContact range,
         AnimationSampling.Index tracks, double frame, IReadOnlyDictionary<StableId, SceneObject> objects)
@@ -63,7 +63,7 @@ internal sealed partial class ImGuiEditorWindow
     private Dictionary<StableId, ContactPose>? ActiveContacts(SceneObject owner, AnimationClip clip, double frame,
         AnimationSampling.Index tracks, ILookup<StableId?, SceneObject>? children)
     {
-        if (clip.IkContacts.Count == 0) return null;
+        if (clip.IkContacts.Count == 0 && tracks.IkEnds.Count == 0) return null;
         Dictionary<StableId, SceneObject>? objects = null;
         Dictionary<StableId, ContactPose>? active = null;
         foreach (var range in clip.IkContacts)
@@ -77,6 +77,23 @@ internal sealed partial class ImGuiEditorWindow
             if (active.ContainsKey(range.Upper) || active.ContainsKey(range.Lower) || active.ContainsKey(range.End)) continue;
             var contact = SolveContact(owner, chain, range, tracks, frame, objects);
             active[range.Upper] = active[range.Lower] = active[range.End] = contact;
+        }
+        if (tracks.IkEnds.Count > 0)
+        {
+            objects ??= EnumerateAnimationObjects(owner, children).ToDictionary(o => o.Id);
+            foreach (var id in tracks.IkEnds)
+            {
+                if (!objects.TryGetValue(id, out var end) || FindIkChain(end) is not { } chain ||
+                    !objects.ContainsKey(chain.Upper.Id) || active?.ContainsKey(chain.Upper.Id) == true ||
+                    active?.ContainsKey(chain.Lower.Id) == true || active?.ContainsKey(id) == true) continue;
+                var channels = tracks.ForTarget(owner.Id, id);
+                var target = channels.FirstOrDefault(t => t.Parameter == "IkTarget");
+                if (target is null || target.Keys[0].Frame > frame) continue;
+                var pole = channels.FirstOrDefault(t => t.Parameter == "IkPole")?.SampleGridPosition(frame) ?? chain.Joint;
+                var solution = SolveKeyedPose(owner, chain, tracks, frame, objects, target.SampleGridPosition(frame), pole);
+                active ??= [];
+                active[chain.Upper.Id] = active[chain.Lower.Id] = active[id] = solution;
+            }
         }
         return active;
     }
@@ -126,20 +143,22 @@ internal sealed partial class ImGuiEditorWindow
         }
         MovePart(chain.End, contact.Anchor, Quaternion.Identity);
 
-        // 手指和脚尖继承末端从编辑姿势到接触点的位移。独立位置轨是世界坐标，不能再叠加父位移。
-        if (contact.Anchor == contact.OriginalTip) return;
+        // 无轨附件从静止姿势跟随。带位置轨的手指保留自身弯曲，只补偿 IK 相对原动画的位移。
+        if (contact.Anchor == contact.OriginalTip && contact.TrackedDelta == default) return;
         var offset = TwoBoneIk.Difference(contact.Anchor, contact.OriginalTip);
         children ??= RequireScene().Objects.ToLookup(item => item.ParentId);
         var pending = new Stack<SceneObject>(children[chain.End.Id]);
         var visited = new HashSet<StableId>();
         while (pending.TryPop(out var child))
         {
-            if (!visited.Add(child.Id) || active.ContainsKey(child.Id) ||
-                tracks.ForTarget(owner.Id, child.Id).Any(t => t.Parameter == "Position")) continue;
+            if (!visited.Add(child.Id) || active.ContainsKey(child.Id)) continue;
+            bool tracked = tracks.ForTarget(owner.Id, child.Id).Any(t => t.Parameter == "Position");
+            if (tracked && !contact.Keyed) continue;
             if (child.Transform.Mode == TransformMode.Grid)
             {
                 var grid = child.Transform.Grid;
-                var next = grid with { Position = TwoBoneIk.Offset(grid.Position, offset) };
+                var next = grid with { Position = TwoBoneIk.Offset(grid.Position,
+                    tracked ? TwoBoneIk.Difference(contact.TrackedDelta, default) : offset) };
                 if (_objectVoxels.TryGetWorld(child.Id, out var world))
                     _objectVoxels.AssignWorld(child.Id, TransformAnimationWorld(world, grid, next));
                 child.Transform.SetGrid(next);
@@ -229,7 +248,7 @@ internal sealed partial class ImGuiEditorWindow
             if (!double.IsFinite(frame) || frame < 0 || frame > clip.LengthFrames)
                 throw new ArgumentOutOfRangeException("frame");
             var pose = ActiveContacts(owner, clip, frame, AnimationSampling.Tracks(clip), null)?.GetValueOrDefault(chain.End.Id);
-            if (pose?.Chain.End.Id != chain.End.Id) pose = null;
+            if (pose?.Chain.End.Id != chain.End.Id || pose.Keyed) pose = null;
             return new { path = animation.ClipAsset, frame, pose = Pose(pose),
                 contacts = clip.IkContacts.Where(c => c.End == chain.End.Id).Select(c => new
                 {

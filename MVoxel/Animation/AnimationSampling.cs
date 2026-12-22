@@ -16,6 +16,7 @@ internal static class AnimationSampling
         private readonly Dictionary<StableId, Track[]> _byObject = [];
         private StableId Root { get; }
         internal IEnumerable<Track> AllTracks => _byObject.Values.SelectMany(tracks => tracks);
+        internal List<StableId> IkEnds { get; } = [];
 
         internal Index(AnimationClip clip)
         {
@@ -23,6 +24,7 @@ internal static class AnimationSampling
                          .GroupBy(key => StableId.TryParse(key.ObjectId, out var id) ? id : StableId.Empty))
             {
                 if (group.Key == StableId.Empty) continue;
+                if (group.Any(k => k.Parameter == "IkTarget")) IkEnds.Add(group.Key);
                 _byObject.Add(group.Key, group.GroupBy(key => (key.ComponentType, key.Parameter))
                     .Select(keys => new Track(keys.Key.ComponentType, keys.Key.Parameter,
                         keys.GroupBy(key => key.Frame).OrderBy(frame => frame.Key).Select(frame => frame.Last()).ToArray())).ToArray());
@@ -41,6 +43,7 @@ internal static class AnimationSampling
             var count = (key.ComponentType, key.Parameter) switch
             {
                 ("VoxelModel", "VoxelData") => 0,
+                ("IK", "IkTarget" or "IkPole") when key.GridPosition is { Length: 3 } => 3,
                 ("Transform", "Position" or "Rotation") or ("Light", "Color") or ("VoxelModel", "Scale") => 3,
                 ("Transform", "Quaternion") => 4,
                 ("Transform", "GridRotation") => 9,
@@ -57,7 +60,8 @@ internal static class AnimationSampling
 
     internal sealed record Track(string Component, string Parameter, AnimationKeyframe[] Keys)
     {
-        internal bool HasGridPosition { get; } = Parameter == "Position" && Keys.Any(k => k.GridPosition is { Length: 3 });
+        internal bool HasGridPosition { get; } = (Parameter is "Position" or "IkTarget" or "IkPole") &&
+            Keys.Any(k => k.GridPosition is { Length: 3 });
 
         // 上界查找，同一帧重复写入时采用最后一个键，离散轨道永远不提前切换。
         internal AnimationKeyframe? At(double frame, out AnimationKeyframe next)

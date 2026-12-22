@@ -151,7 +151,7 @@ internal sealed partial class ImGuiEditorWindow
                     key.Values = [q.X, q.Y, q.Z, q.W];
                 }
                 return ImGui.IsItemDeactivated();
-            case "Position" when key.GridPosition is { Length: 3 } coordinates:
+            case "Position" or "IkTarget" or "IkPole" when key.GridPosition is { Length: 3 } coordinates:
                 var save = false;
                 for (var axis = 0; axis < 3; axis++)
                 {

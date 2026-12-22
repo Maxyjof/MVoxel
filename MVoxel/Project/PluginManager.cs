@@ -75,7 +75,7 @@ public sealed record PluginCapabilities(string HostVersion, string RequiredHostV
     public int MaxPanelChars => PanelLimit;
 
     private static readonly string[] Registerable =
-        ["automation.register", "editor.command", "editor.panel", "scene.component"];
+        ["automation.register", "editor.command", "editor.panel", "scene.component", "editor.voxelTool"];
     private static readonly HashSet<string> Known = new(
         [.. Registerable, "project.read", "project.write", "plugin.manage"], StringComparer.Ordinal);
 
@@ -161,7 +161,7 @@ public static class PluginManager
                 Entry = "index.lua",
                 Source = "builtin",
                 RootDirectory = Path.Combine(AppContext.BaseDirectory, "Plugins", LuaSamplePluginId),
-                Permissions = ["automation.register", "editor.command", "editor.panel", "scene.component"],
+                Permissions = ["automation.register", "editor.command", "editor.panel", "scene.component", "editor.voxelTool"],
             },
         };
         if (Directory.Exists(AppPaths.PluginDirectory))

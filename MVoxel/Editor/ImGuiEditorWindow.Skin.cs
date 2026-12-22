@@ -46,13 +46,13 @@ internal sealed partial class ImGuiEditorWindow
         if (ImGui.Checkbox(UiText.Get("两骨柔性蒙皮"), ref active))
         {
             radius = active ? 6 : 0;
-            ApplySkinRadius(chain, radius);
+            CommitClipCommand(() => ApplySkinRadius(chain, radius));
         }
         if (active)
         {
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 7);
             if (InlineInt(UiText.Get("过渡半径"), ref radius, 1, 1, TwoBoneSkin.MaxRadius))
-                ApplySkinRadius(chain, Math.Clamp(radius, 1, TwoBoneSkin.MaxRadius));
+                CommitClipCommand(() => ApplySkinRadius(chain, Math.Clamp(radius, 1, TwoBoneSkin.MaxRadius)));
         }
         DrawSkinPaint(chain);
     }

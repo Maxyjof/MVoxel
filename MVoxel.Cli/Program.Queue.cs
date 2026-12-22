@@ -13,7 +13,8 @@ internal static partial class Program
     {
         Console.WriteLine("  --queue add <project> <shots.json> [priority]   Queue a render list. Larger integers run first.");
         Console.WriteLine("  --queue list | run [--watch] | stop   Process queued lists with --resume. Stop after this list.");
-        Console.WriteLine("  --queue pause <id> | resume <id>      Pause at a shot boundary. Resume with verified PNGs.");
+        Console.WriteLine("  --queue pause <id> | resume <id>      Pause at a shot boundary. Resume with verified outputs.");
+        Console.WriteLine("  --queue pause-now <id>                Discard unfinished sampling to free the GPU sooner.");
         Console.WriteLine("  --queue priority <id> <priority> | cancel <id> | retry <id> | prune <id>");
     }
 
@@ -33,7 +34,8 @@ internal static partial class Program
         private static readonly string FileName = Path.Combine(Folder, "queue.json");
         private sealed record Job(Guid Id, string Project, string Manifest, int Priority, DateTimeOffset Created,
             string State = "queued", int Attempts = 0, DateTimeOffset? Started = null,
-            DateTimeOffset? Finished = null, string? Error = null, int Restart = 0);
+            DateTimeOffset? Finished = null, string? Error = null, int Restart = 0,
+            bool PauseImmediately = false, int? VerifiedPrefix = null, int? ShotCount = null);
         private sealed class QueueData
         {
             public int Version { get; init; } = 1;
@@ -95,7 +97,7 @@ internal static partial class Program
         // 只有 worker 确认让位或工作锁已释放，才能把运行中的控制请求转换成最终状态。
         private static Job ReleaseClaim(Job job) => job.State switch
         {
-            "pausing" => job with { State = "paused", Started = null },
+            "pausing" => job with { State = "paused", Started = null, PauseImmediately = false },
             "cancelling" => job with { State = "cancelled", Finished = DateTimeOffset.UtcNow },
             _ => job with { State = "queued", Started = null }
         };
@@ -123,7 +125,7 @@ internal static partial class Program
                 "list" => [],
                 "add" => ["projectPath", "manifestPath", "priority"],
                 "priority" => ["id", "priority"],
-                "pause" or "resume" or "cancel" or "retry" => ["id"],
+                "pause" or "pause-now" or "resume" or "cancel" or "retry" => ["id"],
                 _ => throw new ArgumentException("Unknown render.queue action.")
             };
             foreach (var field in arguments.EnumerateObject())
@@ -175,7 +177,7 @@ internal static partial class Program
                     Save(data);
                     return new { added = true, job };
                 }
-                case [_, "cancel" or "retry" or "prune" or "pause" or "resume", _] or [_, "priority", _, _]:
+                case [_, "cancel" or "retry" or "prune" or "pause" or "pause-now" or "resume", _] or [_, "priority", _, _]:
                 {
                     var index = data.Jobs.FindIndex(j => j.Id.ToString().Equals(args[2], StringComparison.OrdinalIgnoreCase));
                     if (index < 0) throw new ArgumentException($"Unknown queue job: {args[2]}");
@@ -188,12 +190,14 @@ internal static partial class Program
                     }
                     var updated = args[1] switch
                     {
-                        "pause" when job.State == "queued" => job with { State = "paused" },
+                        "pause" or "pause-now" when job.State == "queued" => job with { State = "paused" },
                         "pause" when job.State == "running" => job with { State = "pausing" },
+                        "pause-now" when job.State is "running" or "pausing" =>
+                            job with { State = "pausing", PauseImmediately = true },
                         "resume" when job.State == "paused" => job with { State = "queued", Restart = job.Restart + 1 },
-                        "resume" when job.State == "pausing" => job with { State = "running" },
+                        "resume" when job.State == "pausing" => job with { State = "running", PauseImmediately = false },
                         "cancel" when job.State is "queued" or "paused" => job with { State = "cancelled", Finished = DateTimeOffset.UtcNow },
-                        "cancel" when job.State is "running" or "pausing" => job with { State = "cancelling" },
+                        "cancel" when job.State is "running" or "pausing" => job with { State = "cancelling", PauseImmediately = false },
                         "priority" when job.State is "queued" or "paused" => job with { Priority = Priority(args[3]) },
                         "retry" when job.State is "failed" or "cancelled" &&
                             ActiveCopy(data, job.Project, job.Manifest) is null =>
@@ -278,13 +282,13 @@ internal static partial class Program
                         var data = Read();
                         var current = data.Jobs.Find(j => j.Id == job.Id)
                             ?? throw new InvalidDataException($"Lost render queue entry: {job.Id}");
-                        // 暂停保留当前镜头，取消允许在尚未写出 PNG 的采样阶段中断。
-                        if (current.State == "cancelling") return true;
+                        // 普通暂停等当前镜头完成。快速暂停和取消在尚未写出 PNG 时即可中断。
+                        if (current.State == "cancelling" || current is { State: "pausing", PauseImmediately: true }) return true;
                         if (reason == RenderResult.Sampling) return false;
                         if (current.State == "pausing") return true;
                         if (reason == RenderResult.Control) return false;
                         if (reason == RenderResult.HigherPriority)
-                            return data.Jobs.Any(other => Ready(other) && other.Priority > job.Priority);
+                            return !data.StopRequested && data.Jobs.Any(other => Ready(other) && other.Priority > job.Priority);
 
                         long now = Environment.TickCount64;
                         long first = delayed.TryGetValue(job.Id, out var wait) &&
@@ -302,7 +306,7 @@ internal static partial class Program
                     try
                     {
                         session ??= new OfflineRenderer.RenderSession();
-                        outcome = session.RenderQueued(job.Project, job.Manifest, ShouldYield);
+                        outcome = session.RenderQueued(job.Project, job.Manifest, ShouldYield, job.Id);
                     }
                     catch (Exception ex)
                     {
@@ -316,11 +320,13 @@ internal static partial class Program
                         var data = Read();
                         int index = data.Jobs.FindIndex(j => j.Id == job.Id && IsClaimed(j));
                         if (index < 0) throw new InvalidDataException($"Lost render queue entry: {job.Id}");
-                        job = data.Jobs[index];
+                        // 仅用于展示上一次运行停在哪里。续做始终复核磁盘内容，不依赖这个数字。
+                        job = data.Jobs[index] with { VerifiedPrefix = session?.VerifiedPrefix, ShotCount = session?.ShotCount };
                         if (outcome == RenderResult.Completed)
                         {
                             delayed.Remove(job.Id);
-                            job = job with { State = error is null ? "completed" : "failed", Finished = DateTimeOffset.UtcNow, Error = error };
+                            job = job with { State = error is null ? "completed" : "failed", Finished = DateTimeOffset.UtcNow,
+                                Error = error, PauseImmediately = false };
                         }
                         else
                         {

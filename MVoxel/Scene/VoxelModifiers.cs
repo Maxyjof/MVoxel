@@ -6,10 +6,11 @@ using MVoxel.Voxels;
 
 namespace MVoxel.Scene;
 
-/// <summary>复制沿世界坐标正向排列，布尔运算读取指定对象未经修改器求值的源模型。</summary>
+/// <summary>复制沿世界坐标正向排列。旧布尔项读取源模型，新建项可跟随工具堆栈。</summary>
 internal sealed record VoxelModifier(string Kind, string Axis, int Count = 2, int Gap = 0, bool Enabled = true,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OperandId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Radius = 0)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Radius = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool UseStack = false)
 {
     [JsonIgnore] internal bool IsBoolean => Kind is "difference" or "intersection";
     [JsonIgnore] internal bool IsMorphology => Kind is "hollow" or "dilate" or "erode";
@@ -45,8 +46,9 @@ internal static class VoxelModifiers
         try
         {
             var data = recipe.Deserialize<StackData>(Json);
-            if (data is not { SchemaVersion: 1, Items: not null }) throw BadStack();
+            if (data is not { SchemaVersion: 1 or 2, Items: not null }) throw BadStack();
             Validate(data.Items);
+            if (data.SchemaVersion == 1 && data.Items.Any(item => item.UseStack)) throw BadStack();
             return data.Items;
         }
         catch (JsonException) { throw BadStack(); }
@@ -67,7 +69,8 @@ internal static class VoxelModifiers
         var data = model.Data.ValueKind == JsonValueKind.Object
             ? JsonNode.Parse(model.Data.GetRawText())!.AsObject() : new JsonObject();
         if (items.Count == 0) data.Remove(Property);
-        else data[Property] = JsonSerializer.SerializeToNode(new StackData(1, items.ToArray()), Json);
+        else data[Property] = JsonSerializer.SerializeToNode(
+            new StackData(items.Any(item => item.UseStack) ? 2 : 1, items.ToArray()), Json);
         model.Data = JsonSerializer.SerializeToElement(data, Json);
     }
 
@@ -100,7 +103,7 @@ internal static class VoxelModifiers
                 if (!StableId.TryParse(item.OperandId, out var id) || id == StableId.Empty)
                     throw new InvalidDataException(UiText.Get("请指定有效的布尔工具模型"));
             }
-            else if (item.OperandId is not null) throw BadStack();
+            else if (item.OperandId is not null || item.UseStack) throw BadStack();
         }
     }
 

@@ -14,7 +14,7 @@ internal sealed partial class ImGuiEditorWindow
 {
     // 仅复用场景解析和相机逻辑。此入口不构造 GameWindow、ImGui、交换链或控制服务器。
     internal static void RenderOffline(VulkanWindowContext context, OfflineRenderer.Shot[] shots,
-        Action<long, OfflineRenderer.Shot> reserve, Action<int> progress, Action complete)
+        Action<long, OfflineRenderer.Shot> reserve, Action<int> progress, Action complete, Action? beforeWrite)
     {
         var project = ProjectLayout.Open(shots[0].Project!, ensureDirectories: false);
         var data = PreloadProjectModels(project, CancellationToken.None, _ => { },
@@ -44,7 +44,7 @@ internal sealed partial class ImGuiEditorWindow
             settings.PathMaxAccumulatedSamples = shot.Samples;
             settings.PathSamplesPerFrame = 1;
             if (shot.Oidn) OidnDenoiser.EnsureAvailable();
-            settings.PathDenoising = shot.Denoise && !shot.Oidn;
+            settings.PathDenoising = shot.Denoise && !shot.Oidn && !shot.Exr;
             settings.PathAdaptiveSampling = shot.AdaptiveSampling;
             var camera = ToSceneCamera(obj) with { FieldOfViewDegrees = settings.CameraFovDegrees, Orthographic = false };
             if (shot.Position is [var x, var y, var z] && shot.Target is [var tx, var ty, var tz])
@@ -111,9 +111,19 @@ internal sealed partial class ImGuiEditorWindow
                 }
             } while (shot.PathTracing ? pipeline.AccumulatedSamples < shot.Samples :
                 progressive && pipeline.RealtimeConvergedFrames < settings.SunAccumulationFrames - 1);
-            if (shot.Oidn) pipeline.DenoiseOfflineOidn(shot.Samples, shot.TemporalGroup, shot.Camera);
+            // 一次 GPU 提交可能持续较长时间。进入降噪和写盘前确认有无快速暂停或取消请求。
+            beforeWrite?.Invoke();
+            float[]? denoised = null;
+            if (shot.Oidn) denoised = pipeline.DenoiseOfflineOidn(shot.Samples, shot.TemporalGroup, shot.Camera,
+                updateDisplay: !shot.Exr);
             else pipeline.ResetOidnHistory();
             Directory.CreateDirectory(Path.GetDirectoryName(shot.Path)!);
+            if (shot.Exr)
+            {
+                pipeline.SaveDisplayExr(shot.Path, denoised);
+                complete();
+                continue;
+            }
             var temp = shot.Path + "." + Guid.NewGuid().ToString("N") + ".png";
             try
             {

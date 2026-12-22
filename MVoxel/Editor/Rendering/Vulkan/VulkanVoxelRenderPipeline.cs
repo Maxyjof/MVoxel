@@ -411,7 +411,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <summary>最近一次保存显示结果的回读耗时毫秒</summary>
     internal double LastSaveReadbackMs { get; private set; }
 
-    /// <summary>最近一次保存显示结果的类型：PNG或HDR</summary>
+    /// <summary>最近一次保存显示结果的类型：PNG、HDR 或 EXR</summary>
     internal string LastSaveKind { get; private set; } = string.Empty;
 
     /// <summary>最近一次工作集上传前等待计算空闲的毫秒数</summary>
@@ -1159,6 +1159,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         void* mapped = null;
+        WaitForComputeIdle();
         var byteCount = (ulong)(table.Length * sizeof(float));
         Check(api.MapMemory(_device, _materialTableMemory, 0, byteCount, 0, &mapped), UiText.Get("映射材质槽表缓冲"));
         try
@@ -1303,6 +1304,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         ArgumentNullException.ThrowIfNull(linearRgb);
         if (width == 0 || height == 0)
         {
+            if (_environmentWidth != 0 || _environmentHeight != 0) ResetAccumulation();
             _environmentWidth = 0;
             _environmentHeight = 0;
             return;
@@ -1328,6 +1330,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         void* mapped = null;
+        WaitForComputeIdle();
         var byteCount = (ulong)(packed.Length * sizeof(float));
         Check(api.MapMemory(_device, _environmentMemory, 0, byteCount, 0, &mapped), UiText.Get("映射环境贴图缓冲"));
         try
@@ -1354,35 +1357,38 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <param name="packed">3 个 vec4 头 + 逐探针 vec4 的浮点数组；null 或空表示清除</param>
     /// <remarks>
     /// 数据变化只发生在烘焙完成或探针体积参数改变时，不逐帧上传。
-    /// 写入前等待设备空闲，避免 GPU 正在读取时改写主机可见内存。
+    /// 调用方交出独立的打包快照。仅等待本管线在途计算，同尺寸增量按块写入。
     /// </remarks>
     internal void SetProbeVolume(float[]? packed)
     {
-        _probeVolumePacked = packed;
         if (_context is null || _api is not { } api || _context.IsDeviceLost ||
             _probeVolumeBuffer.Handle == 0) return;
 
-        var sourceBytes = (ulong)((packed?.Length ?? 0) * sizeof(float));
-        var writeBytes = Math.Max(sourceBytes, 48UL);
+        if (packed is { Length: 0 }) packed = null;
+        var previous = _probeVolumePacked;
+        if (previous.AsSpan().SequenceEqual(packed)) return;
+        var writeBytes = (ulong)(packed?.Length ?? 12) * sizeof(float);
+        WaitForComputeIdle();
+        var oldCapacity = _probeVolumeCapacity;
         EnsureProbeVolumeBuffer(writeBytes);
-        api.DeviceWaitIdle(_device);
         void* mapped = null;
         Check(api.MapMemory(_device, _probeVolumeMemory, 0, writeBytes, 0, &mapped), UiText.Get("映射探针体积缓冲"));
         try
         {
-            if (packed is { Length: > 0 })
-            {
-                fixed (float* source = packed)
-                {
-                    System.Buffer.MemoryCopy(source, mapped, (long)writeBytes, (long)sourceBytes);
-                }
-            }
+            var target = new Span<float>(mapped, packed?.Length ?? 12);
+            if (packed is null) target.Clear();
+            else if (previous is null || previous.Length != packed.Length || oldCapacity != _probeVolumeCapacity)
+                packed.AsSpan().CopyTo(target);
             else
             {
-                var zeros = new float[12];
-                fixed (float* source = zeros)
+                // 每块 16 个 vec4，避免为不连续的少量变更反复映射或读取显存。
+                const int block = 16 * 4;
+                for (var start = 0; start < packed.Length; start += block)
                 {
-                    System.Buffer.MemoryCopy(source, mapped, (long)writeBytes, 48L);
+                    var count = Math.Min(block, packed.Length - start);
+                    var next = packed.AsSpan(start, count);
+                    if (!next.SequenceEqual(previous.AsSpan(start, count)))
+                        next.CopyTo(target[start..]);
                 }
             }
         }
@@ -1393,10 +1399,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         // 探针数据不在参数块里，仅清计数会让参数比较误判为相同，
         // 下一帧把旧辐照度混进新的渐进太阳累积；同时使旧参数签名失效。
+        _probeVolumePacked = packed;
         _realtimeHistoryInvalid = true;
         _realtimeConvergedFrames = 0;
         _lastParameters = null;
-        UpdateComputeDescriptors();
+        if (oldCapacity != _probeVolumeCapacity) UpdateComputeDescriptors();
     }
 
     private void ZeroProbeVolumeHeader()
@@ -1423,12 +1430,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         if (_api is not { } api || _probeVolumeBuffer.Handle == 0) return;
         var needed = NextCapacity(Math.Max(required, InitialProbeVolumeBytes));
         if (_probeVolumeCapacity >= needed) return;
-        api.DeviceWaitIdle(_device);
-        DestroyProbeVolumeBuffer(api);
-        (_probeVolumeBuffer, _probeVolumeMemory) = CreateBuffer(
+        var replacement = CreateBuffer(
             needed,
             BufferUsageFlags.StorageBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        DestroyProbeVolumeBuffer(api);
+        (_probeVolumeBuffer, _probeVolumeMemory) = replacement;
         _probeVolumeCapacity = needed;
     }
 
@@ -1440,6 +1447,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _probeVolumeBuffer = default;
         _probeVolumeMemory = default;
         _probeVolumeCapacity = 0;
+        _probeVolumePacked = null;
     }
 
     /// <summary>
@@ -1501,6 +1509,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _sceneLightPacked = packed;
         if (_context is not null && _api is { } api && _sceneLightBuffer.Handle != 0)
         {
+            // 避免上一帧的反射和阴影查询读到正在上传的新灯光。
+            WaitForComputeIdle();
             void* mapped = null;
             Check(api.MapMemory(_device, _sceneLightMemory, 0, (ulong)SceneLightBufferBytes, 0, &mapped),
                 UiText.Get("映射场景光源缓冲"));
@@ -2187,11 +2197,23 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     }
 
     // 直接从映射的 RGBA16F 解包为连续 RGB32F。A 为标准误，既不是颜色也不是透明度。
-    private float[] ReadLinearHdr()
+    private float[] ReadLinearHdr() => ReadAccumulation(static source =>
+    {
+        var pixels = source.Length / 4;
+        var rgb = new float[checked(pixels * 3)];
+        for (int i = 0; i < pixels; i++)
+        {
+            rgb[i * 3] = (float)source[i * 4];
+            rgb[i * 3 + 1] = (float)source[i * 4 + 1];
+            rgb[i * 3 + 2] = (float)source[i * 4 + 2];
+        }
+        return rgb;
+    });
+
+    private T ReadAccumulation<T>(Func<ReadOnlySpan<Half>, T> unpack)
     {
         var api = _api!;
         var pixels = checked((int)(_outputWidth * _outputHeight));
-        var rgb = new float[checked(pixels * 3)];
         var byteCount = checked((ulong)pixels * 8);
         var (stagingBuffer, stagingMemory) = CreateBuffer(
             byteCount,
@@ -2249,14 +2271,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), UiText.Get("映射 HDR 导出暂存缓冲"));
             try
             {
-                var source = new ReadOnlySpan<Half>(mapped, checked(pixels * 4));
-                for (int i = 0; i < pixels; i++)
-                {
-                    rgb[i * 3] = (float)source[i * 4];
-                    rgb[i * 3 + 1] = (float)source[i * 4 + 1];
-                    rgb[i * 3 + 2] = (float)source[i * 4 + 2];
-                }
-                return rgb;
+                return unpack(new ReadOnlySpan<Half>(mapped, checked(pixels * 4)));
             }
             finally
             {
@@ -3347,7 +3362,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var commandBuffer = _ringCommands[slot];
         BeginGpuTiming(commandBuffer);
         TransitionOutputToGeneral(commandBuffer);
-        if (historyUsed) TransitionRealtimeHistoryToGeneral(commandBuffer);
+        // 关闭时间混合时，实时渲染可借用空闲的 A/B 图保存本像素的确定性倒影。
+        if (historyUsed || realtimeFinish)
+            TransitionRealtimeHistoryToGeneral(commandBuffer, perPixelScratch: !historyUsed);
         // 渲染窗口实时通道恒写线性 HDR 累积图与法线/深度导引图，收尾通道才能读
         if (bloomActive || selectionActive || realtimeFinish)
         {
@@ -3453,7 +3470,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         TransitionAccumulationToGeneral(commandBuffer);
         TransitionGuideToGeneral(commandBuffer);
-        TransitionRealtimeHistoryToGeneral(commandBuffer, pathResidual: true);
+        TransitionRealtimeHistoryToGeneral(commandBuffer, perPixelScratch: true);
         BindComputeTile(commandBuffer, _ringSets[slot], 0, stripY);
         var groupsX = ((uint)_pathRoundWidth + 7U) / 8U;
         var groupsY = ((uint)rowsThisBatch + 7U) / 8U;
@@ -3798,7 +3815,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _accumulationInitialized = true;
     }
 
-    private void TransitionRealtimeHistoryToGeneral(CommandBuffer commandBuffer, bool pathResidual = false)
+    private void TransitionRealtimeHistoryToGeneral(CommandBuffer commandBuffer, bool perPixelScratch = false)
     {
         var readIsA = _realtimeHistoryReadIsA;
         ImageMemoryBarrier barrierA = new()
@@ -3820,9 +3837,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         barrierB.SrcAccessMask = _realtimeHistoryBInitialized
             ? AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit | AccessFlags.TransferWriteBit : 0;
         barrierB.DstAccessMask = readIsA ? AccessFlags.ShaderWriteBit : AccessFlags.ShaderReadBit;
-        if (pathResidual)
+        if (perPixelScratch)
         {
-            // 不交换描述符。当前轮的每个像素只访问自己的试采样统计和残差。
+            // 不交换描述符。仅访问本像素的试采样统计与残差，或实时反射缓存。
             barrierA.DstAccessMask = barrierB.DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit;
         }
         ImageMemoryBarrier* historyBarriers = stackalloc ImageMemoryBarrier[2] { barrierA, barrierB };
@@ -6225,7 +6242,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         // 点光与聚光按距离平方衰减并投射一条硬阴影射线；面积灯在矩形上采样一点，
         // 采样点随样本变化，半影靠多帧累积自然形成
         bool SceneLightSample(int index, vec3 hitPoint, vec3 hitNormal,
-            out vec3 lightDirection, out vec3 radiance, inout uint state)
+            out vec3 lightDirection, out vec3 radiance, inout uint state, bool areaCenter)
         {
             SceneLightData light = sceneLights[index];
             lightDirection = vec3(0.0, 1.0, 0.0);
@@ -6248,9 +6265,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 float halfWidth = max(light.areaRight.w, 0.0);
                 float halfHeight = max(light.areaUp.w, 0.0);
                 float area = max(4.0 * halfWidth * halfHeight, 1e-6);
-                vec3 samplePoint = light.positionKind.xyz
-                    + (Random(state) * 2.0 - 1.0) * right * halfWidth
-                    + (Random(state) * 2.0 - 1.0) * up * halfHeight;
+                vec3 samplePoint = light.positionKind.xyz;
+                if (!areaCenter)
+                {
+                    samplePoint += (Random(state) * 2.0 - 1.0) * right * halfWidth;
+                    samplePoint += (Random(state) * 2.0 - 1.0) * up * halfHeight;
+                }
                 vec3 offset = samplePoint - hitPoint;
                 float distanceSquared = max(dot(offset, offset), 1e-4);
                 lightDirection = offset * inversesqrt(distanceSquared);
@@ -6318,7 +6338,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         // 场景本地光源对表面的直接光辐照度（未乘 BRDF），光源数为 0 时返回零向量
-        vec3 SceneLocalLightIrradiance(vec3 hitPoint, vec3 hitNormal, inout uint state)
+        vec3 SceneLocalLightIrradiance(vec3 hitPoint, vec3 hitNormal, inout uint state, bool areaCenter)
         {
             int lightCount = clamp(int(values[P_SCENE_LIGHT_COUNT]), 0, SCENE_LIGHT_CAPACITY);
             vec3 irradiance = vec3(0.0);
@@ -6327,7 +6347,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 if (index >= lightCount) break;
                 vec3 lightDirection;
                 vec3 radiance;
-                if (!SceneLightSample(index, hitPoint, hitNormal, lightDirection, radiance, state)) continue;
+                if (!SceneLightSample(index, hitPoint, hitNormal, lightDirection, radiance, state, areaCenter)) continue;
                 irradiance += radiance * max(dot(hitNormal, lightDirection), 0.0);
             }
             return irradiance;
@@ -6425,7 +6445,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         // 一次确定性场景反射。反射点仅求一次太阳可见性，不递归进入主材质或软阴影管线。
         // 玻璃层由透射通道处理，反射查询穿过它们，避免在薄壳内部反复弹射。
-        vec3 RealtimeReflection(vec3 origin, vec3 direction, vec3 sky, bool glass)
+        vec3 TraceRealtimeReflection(vec3 origin, vec3 direction, vec3 sky, bool glass)
         {
             float limit = values[P_FAR_CLIP];
             bool ground = false;
@@ -6470,6 +6490,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (glass) light *= values[P_GLASS_REFLECTION_AMBIENT];
             if (values[P_PROBE_GI_STRENGTH] > 0.0)
                 light += ProbeIrradiance(point + normal * 0.5).rgb * values[P_PROBE_GI_STRENGTH];
+            // 反射只取面积灯中心，保持确定性，不消耗主射线的随机序列。
+            uint unusedState = 0u;
+            light += SceneLocalLightIrradiance(point, normal, unusedState, true);
             if (values[P_SUN_ENABLED] > 0.5)
             {
                 vec3 sun = normalize(vec3(values[24], values[25], values[26]));
@@ -6478,6 +6501,31 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     light += vec3(values[28], values[29], values[30]) * (values[27] * facing);
             }
             return albedo * light + emission;
+        }
+
+        // 仅渐进太阳阴影改变采样盘，实时 AA 射线和反射点的硬阴影均固定。
+        // 每个像素的前两次反射各用一张图，不跨像素、不合并子样本或透射层。
+        // 相机、AA、几何和照明变化均将 P_SUN_REALTIME_FRAMES 归零，重算覆盖。
+        int reflectionSlot = 2;
+        vec3 RealtimeReflection(vec3 origin, vec3 direction, vec3 sky, bool glass)
+        {
+            int slot = reflectionSlot++;
+            ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) + tilePush.tileOffset;
+            bool reuse = values[P_SUN_REALTIME_FRAMES] >= 1.0;
+            if (slot < 2 && reuse)
+            {
+                vec4 stored = slot == 0 ? imageLoad(realtimeHistoryRead, pixel)
+                                       : imageLoad(realtimeHistoryWrite, pixel);
+                if (stored.a > 0.0) return stored.rgb;
+            }
+            vec3 result = TraceRealtimeReflection(origin, direction, sky, glass);
+            if (slot >= 2 || reuse) return result;
+            // 超出半精度范围的 HDR 源继续逐帧求交，不在反射缓存内钳制亮度。
+            vec4 stored = all(lessThanEqual(abs(result), vec3(65504.0)))
+                ? vec4(result, 1.0) : vec4(0.0);
+            if (slot == 0) imageStore(realtimeHistoryRead, pixel, stored);
+            else imageStore(realtimeHistoryWrite, pixel, stored);
+            return result;
         }
 
         // 实时渲染路径：对应 Eevee 的职责，使用确定性的直接光、软阴影、AO、
@@ -6520,7 +6568,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
             // 场景本地光源直接光，只有启用且强度大于 0 的光源参与；
             // 光源数为 0 时辐照度为零向量，输出与改动前一致
-            diffuse += baseColor * SceneLocalLightIrradiance(hitPoint, hitNormal, state);
+            diffuse += baseColor * SceneLocalLightIrradiance(hitPoint, hitNormal, state, false);
 
             float metallic = clamp(material.scalars.y >= 0.0 ? material.scalars.y : values[74], 0.0, 1.0);
             float roughness = clamp(material.scalars.x >= 0.0 ? material.scalars.x : values[73], 0.04, 1.0);
@@ -6599,7 +6647,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 if (index >= lightCount) break;
                 vec3 lightDirection;
                 vec3 radiance;
-                if (!SceneLightSample(index, hitPoint, hitNormal, lightDirection, radiance, state)) continue;
+                if (!SceneLightSample(index, hitPoint, hitNormal, lightDirection, radiance, state, false)) continue;
                 response += SunSurfaceResponse(baseColor, metalness, roughness,
                     hitNormal, viewDirection, lightDirection) * radiance;
             }
@@ -7949,6 +7997,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             int sunMethod = int(values[P_SUN_METHOD] + 0.5);
             bool progressiveRealtime = !pathMode && sunMethod == 0 && values[115] < 0.5 &&
                 values[33] > 0.5 && values[31] > 0.0001;
+            if (progressiveRealtime && values[P_REALTIME_TEMPORAL_WEIGHT] == 0.0)
+                reflectionSlot = 0;
             uint state = Hash(uint(pixel.x) * 1973u + uint(pixel.y) * 9277u +
                 (pathMode ? uint(values[7]) * 26699u + uint(values[88]) :
                     progressiveRealtime ? uint(values[P_SUN_REALTIME_FRAMES]) * 26699u : 0u));

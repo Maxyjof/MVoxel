@@ -6,8 +6,9 @@ namespace MVoxel.Editor.Rendering.Vulkan;
 
 internal sealed unsafe partial class VulkanVoxelRenderPipeline
 {
-    /// <summary>只为完成的离线光追镜头重做一次显示后处理，不覆盖原始累积、历史和引导图。</summary>
-    internal void DenoiseOfflineOidn(int targetSamples, string? temporalGroup = null, string? camera = null)
+    /// <summary>离线线性降噪。PNG 需要再次做显示后处理，EXR 直接保存浮点结果。</summary>
+    internal float[] DenoiseOfflineOidn(int targetSamples, string? temporalGroup = null, string? camera = null,
+        bool updateDisplay = true)
     {
         if (_context is null || _context.IsDeviceLost || _api is not { } api || _editingView ||
             !_accumulationInitialized || _pathRoundOpen || targetSamples < 1 || AccumulatedSamples != targetSamples ||
@@ -41,6 +42,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             }
         }
 
+        if (!updateDisplay)
+        {
+            _oidnHistory = current;
+            return rgb;
+        }
+
         var size = checked((ulong)_outputWidth * _outputHeight * 8);
         var (staging, memory) = CreateBuffer(size, BufferUsageFlags.TransferSrcBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
@@ -63,6 +70,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
 
             DisplayOidnResult(api, staging, snapshot);
             _oidnHistory = current;
+            return rgb;
         }
         finally
         {

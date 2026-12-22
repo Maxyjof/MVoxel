@@ -1070,7 +1070,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         using var emptyPayload = JsonDocument.Parse("{}");
         var payload = arguments.TryGetProperty("payload", out var item) ? item : emptyPayload.RootElement;
         if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException(UiText.Get("命令 ID 不能为空"));
-        return _pluginRuntime.InvokeCommand(id, payload, TimeSpan.FromSeconds(10));
+        return InvokePluginCommand(_pluginRuntime, id, payload);
     }
 
     /// <summary>
@@ -1258,7 +1258,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         try
         {
             using var payload = JsonDocument.Parse(argumentsJson);
-            var result = _pluginRuntime.InvokeCommand(commandId, payload.RootElement, TimeSpan.FromSeconds(10)).GetRawText();
+            var result = InvokePluginCommand(_pluginRuntime, commandId, payload.RootElement).GetRawText();
             if (owner is not null)
                 _pluginCommandResults[owner] = $"{commandId}\n{(result.Length > 4096 ? result[..4096] + "…" : result)}";
             _statusText = UiText.Format($"已执行插件命令：{commandId}");
@@ -1645,6 +1645,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 ImGui.Separator();
                 if (ImGui.MenuItem(UiText.Get("当前渲染相机 → PNG"))) { _requestedCenterTab = 1; ExportRenderPng(); }
                 if (ImGui.MenuItem(UiText.Get("当前渲染相机 → HDR"))) { _requestedCenterTab = 1; ExportRenderHdr(); }
+                if (ImGui.MenuItem(UiText.Get("当前渲染相机 → EXR"))) { _requestedCenterTab = 1; ExportRenderExr(); }
                 if (ImGui.MenuItem(UiText.Get("全部相机 → PNG"))) { _requestedCenterTab = 1; ExportAllCamerasPng(); }
                 ImGui.EndMenu();
             }
@@ -2411,7 +2412,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var sliceInput = HandleSliceInput(origin, size, camera,
             viewportHovered && !gizmoHovered && !floatingToolsHovered && !_screenColorSampling);
         floatingToolsHovered |= sliceInput;
-        var gizmoInput = sliceInput || _skinPaintEnd is null && !_screenColorSampling && HandleSceneGizmoInput(origin, size, camera, gizmoHovered || floatingToolsHovered);
+        var gizmoInput = sliceInput || _skinPaintEnd is null && _fullPaint is null && !_screenColorSampling &&
+            HandleSceneGizmoInput(origin, size, camera, gizmoHovered || floatingToolsHovered);
         MVoxelLog.SetRuntimeContext(
             UiText.Format($"场景视图，视口={size.X:0}x{size.Y:0}，相机位置=({camera.Position.X:0.000},{camera.Position.Y:0.000},{camera.Position.Z:0.000})，") +
             UiText.Format($"距离={_sceneCameraDistance:0.000}，体素={_world.OccupiedVoxelCount}"));
@@ -2569,7 +2571,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         DrawSceneWorldAxes(drawList, origin, size, camera);
         DrawClipOnionSkin(drawList, origin, size, camera);
         DrawSceneGizmos(drawList, origin, size, camera);
-        DrawRigOverlay(drawList, origin, size, camera);
+        ProcessRigOverlay(drawList, origin, size, camera, viewportHovered && allowVoxelInput && !gizmoInput);
         DrawSliceHandle(drawList, origin, size, camera);
 
         // 工具列在场景辅助线之后提交，避免轴线穿过图标。
@@ -4389,9 +4391,12 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (!finished) return;
             stage = UiText.Get("保存导出图像");
             Directory.CreateDirectory(Path.GetDirectoryName(job.Path)!);
-            var saved = job.Format == ExportImageFormat.Hdr
-                ? pipeline.SaveDisplayHdr(job.Path)
-                : pipeline.SaveDisplayPng(job.Path);
+            var saved = job.Format switch
+            {
+                ExportImageFormat.Hdr => pipeline.SaveDisplayHdr(job.Path),
+                ExportImageFormat.Exr => pipeline.SaveDisplayExr(job.Path),
+                _ => pipeline.SaveDisplayPng(job.Path)
+            };
             if (saved) _exportQueueStatus.RecordTaskSuccess();
             else if (_exportQueueStatus.RecordTaskFailure(stage, UiText.Format($"保存失败：{Path.GetFileName(job.Path)}"))) RefreshGpuCompatibilityFields();
             if (saved)
@@ -4492,7 +4497,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     }
 
     private void ExportRenderPng() => ExportPreviewImage(QueueRenderPng);
-    private void ExportRenderHdr() => ExportPreviewImage(QueueRenderHdr);
+    private void ExportRenderHdr() => ExportPreviewImage(() => QueueLinearImage(ExportImageFormat.Hdr));
+    private void ExportRenderExr() => ExportPreviewImage(() => QueueLinearImage(ExportImageFormat.Exr));
     private void ExportAllCamerasPng() => ExportPreviewImage(QueueAllCamerasPng);
 
     private void ExportPreviewImage(Action enqueue)
@@ -4523,20 +4529,21 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     }
 
     /// <summary>
-    /// 把当前渲染视图的 HDR 累积结果导出为 Radiance .hdr 文件加入导出队列
+    /// 当前相机的线性导出共用光追设置，EXR 还写入辅助通道。
     /// </summary>
-    private void QueueRenderHdr()
+    private void QueueLinearImage(ExportImageFormat format)
     {
         if (_project is null) { SetStatus(UiText.Get("请先打开项目")); return; }
         var projectPath = _project.RootPath;
         var fileName = UiText.Format($"渲染-{DateTime.Now:yyyyMMdd-HHmmss}-{++_exportSequence:000}.hdr");
+        if (format == ExportImageFormat.Exr) fileName = Path.ChangeExtension(fileName, ".exr");
         var path = Path.Combine(projectPath, "Assets", "Exports", fileName);
         var exportSettings = ResolveRenderSettings(GetActiveRenderCameraObject(),
             _projectSettings.ExportRenderSettings);
         exportSettings.PathTracingEnabled = true; // HDR 必须有线性累积缓冲。
         var gate = EvaluateExportGate(exportSettings, path);
         if (!gate.CanQueue) { SetStatus(gate.Reason); return; }
-        EnqueueExport(new ExportJob(path, exportSettings, ExportImageFormat.Hdr) { CameraId = GetActiveRenderCameraObject()?.Id, Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
+        EnqueueExport(new ExportJob(path, exportSettings, format) { CameraId = GetActiveRenderCameraObject()?.Id, Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
         SetStatus(gate.CanRenderNow ? UiText.Format($"已加入导出队列：{fileName}") : UiText.Format($"已加入导出队列：{fileName}；{gate.Reason}"));
     }
 
@@ -4580,7 +4587,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         SetStatus(UiText.Format($"已批量入队 {cameras.Count} 个相机的出图任务"));
     }
 
-    internal enum ExportImageFormat { Png, Hdr }
+    internal enum ExportImageFormat { Png, Hdr, Exr }
 
     private VulkanVoxelRenderPipeline? _exportPipeline;
     private VoxelWorld? _exportSnapshotSource;

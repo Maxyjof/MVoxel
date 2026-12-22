@@ -383,6 +383,8 @@ internal sealed partial class ImGuiEditorWindow
             OrthogonalRotation? gridRotation = null;
             foreach (var track in tracks)
             {
+                // IK 位置来自独立的目标和弯向轨。保持模型在编辑基准，再统一施加解算后的旋转与位移。
+                if (track.Component == "IK" || (contact?.Keyed == true && track.Parameter == "Position")) continue;
                 if (track.Component == "VoxelModel" && track.Parameter == "Scale")
                 {
                     scale = Vector3.Clamp(AnimationValueCodec.ToVector(track.Sample(geometryFrame)),

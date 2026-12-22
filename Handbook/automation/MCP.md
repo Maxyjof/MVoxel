@@ -9,16 +9,18 @@
 - 用 scene.select 选择对象，选择角色任一部件均显示所属完整骨架。用 `rig.display {"name":"夹爪","enabled":false}` 关闭辅助线。切换对象不保留上一条链。
 - 在「机械臂工作台」调用 `rig.inspect {"name":"夹爪"}`。用 `rig.solve {"name":"夹爪","target":[12,10,0],"pole":[-18,40,0]}` 预览坐标，增加 `"commit":true` 应用。选择动画片段后用 `clip.onionSkin {"enabled":true,"gap":2}` 叠加前后帧枢轴。
 - `model.modifiers.set {"name":"待抓工件","items":[{"kind":"array","axis":"Z","count":3,"gap":1},{"kind":"mirror","axis":"X"}]}` 替换堆栈。`model.modifiers.get` 按同一名称查询源与结果。传空 items 清空。
+- 在星港领航员上用 `rig.solve {"name":"左手","target":[37,77,5],"pole":[32,44,3],"keyframe":true,"frame":24,"commit":true}` 保存 IK 目标与弯向。用 `rig.inspect {"name":"左手","frame":12}` 查询中间姿势，用 `clip.seek {"name":"骨盆","frame":24}` 预览。多个角色同名时用 id 替换 name。
 - 对已有片段用 `rig.contact {"name":"夹爪","from":0,"to":10,"pole":[-18,40,0],"commit":true}` 锁定末端，用 `rig.contacts {"name":"夹爪","frame":10}` 查看实际姿势。
 - `clip.retarget` 传源对象 id 和独立目标层级 targetId，先检查预览映射。指定 preview=false、bind=true 生成并绑定新片段。接触区间和物理骨骼链会随对象映射，scaleBones=true 按骨长调整子节点位置轨。体素快照暂不支持复用。
-- 在 Humanoid 模板选中骨盆，`rig.skeleton {"enabled":true}` 显示全身。用 `rig.humanoid {"name":"骨盆"}` 检查命名和层级，核对 ready 与 mapping 后加 commit=true 绑定。
+- 在 Humanoid 模板选中骨盆，`rig.skeleton {"enabled":true}` 显示全身。用 `rig.humanoid {"name":"骨盆"}` 检查命名和层级，传 detachedOnly=true 可保护已有父级。核对 ready 与 mapping 后加 commit=true 绑定。
 - 在星港领航员上用 `rig.fullSkin {"name":"骨盆","radius":5,"from":0,"to":30,"step":5}` 查看权重统计。加 commit=true 烘焙独立副本。单体模型用 name 指向模型并提供 rootName。
+- `rig.fullSkin {"name":"骨盆","op":"get"}` 返回首格 center 及 shares。op=paint 传该 center、boneId、weight 与 brush=0–12。bind 保存驱动和半径，erase 局部恢复，clear 清空手绘。写入均需 commit=true。
 - `clip.library {"op":"save","name":"骨盆","asset":"Landing"}` 收藏层级动作，op=list 查看。op=apply 时提供 asset 和 targetId 先检查映射，再加 preview=false、bind=true 保存。体素快照不能入库。
-- `rig.dynamics` 支持 preset=hair、ponytail、ribbon。指定碰撞模型后加 collision=surface 扫掠关节路径。`cloth.bake` 可用 selfCollision=true 开启自碰撞；提供碰撞体后用 surfaceCollision=true 增加边和面采样。动画预览光照由 probe.fit 的 previewBake 查看，停止后回落静态结果。
-- 在静止姿势用 `rig.skin {"name":"左手","radius":6,"commit":true}` 打开两骨自动权重，半径 0 切回刚性。选中左手后用 `rig.paint {"name":"左手","lower":true,"center":[21,55,-2],"radius":2,"weight":0.65,"heat":true,"commit":true}` 绘制。用 op=get 查询，erase 恢复自动，clear 清空手绘。
+- `rig.dynamics` 支持 preset=hair、ponytail、ribbon。指定碰撞模型后加 collision=surface 扫掠关节路径。segmentRadius=1–4 时整段参与碰撞。`cloth.bake` 可用 selfCollision=true 开启自碰撞；提供碰撞体后用 surfaceCollision=true 增加边和面采样。动画预览光照由 probe.fit 的 previewBake 查看，停止后回落静态结果。
+- 在静止姿势用 `rig.skin {"name":"左手","radius":6,"commit":true}` 打开两骨自动权重，半径 0 切回刚性。选中左手后用 `rig.paint {"name":"左手","lower":true,"center":[21,55,-2],"radius":2,"weight":0.65,"heat":true,"commit":true}` 绘制。用 op=get 查询，erase 恢复自动，clear 清空手绘。两骨笔刷的 strength 取 0–1，默认 1。soft=true 启用柔边。
 - `rig.dynamics {"name":"上臂","frames":60,"gravity":90,"wind":55}` 预览非分叉链。用 `cloth.bake {"name":"Flag","frames":30,"wind":60,"gravity":40,"cape":true}` 检查 XY 平面矩形布片。两条命令均需 commit=true 才生成片段。物理骨骼可用 colliderName 或 colliderId 指定一个随位置轨平移的碰撞盒，返回 bodyContacts 和 movingCollider。布料可用 rootName 或 rootId 指定带位置轨或格旋转轨的根，另设 colliderName 或 colliderId 并开启 colliderFollowsRoot 可让碰撞模型和挂点一起转身。
 - `light.set {"name":"Lamp","shape":"Point","range":16,"intensity":240}` 为已有对象设置点光。自动烘焙完成后查询 probe.fit 的 lastBake。
-- `model.modifiers.set {"name":"墙","items":[{"kind":"difference","operandName":"工具"}]}` 使用工具源体素挖孔，intersection 取交集。用 `model.modifiers.apply {"name":"墙"}` 烘焙并清空堆栈，空结果需显式 confirmEmpty=true。
+- `model.modifiers.set {"name":"墙","items":[{"kind":"difference","operandName":"工具"}]}` 跟随工具堆栈挖孔，intersection 取交集。可嵌套，禁止循环引用。只取源体素时在布尔项中加 `"useStack":false`。用 `model.modifiers.apply {"name":"墙"}` 烘焙并清空堆栈，空结果需显式 confirmEmpty=true。
 - `material.presets` 列出可用预设。`material.createPreset {"preset":"frosted-glass","path":"Materials/Frost.material"}` 新建磨砂玻璃，路径相对 Assets。
 - 在「探针 GI 中庭」使用 `probe.fit {"padding":3}` 预览覆盖范围和射线数，附加 `"commit":true` 应用。多个探针时指定 id 或 name。
 
@@ -32,6 +34,7 @@
 [
   {"camera":"Studio","path":"out/glass.png","width":1280,"height":720,"samples":512},
   {"camera":"Studio","path":"out/preview.png","pathTracing":false},
+  {"camera":"Studio","path":"out/composite.exr","samples":256},
   {"project":"Dock","camera":"Dock 07","path":"out/dock.png","samples":2048,"reserveMiB":512}
 ]
 ```
@@ -43,7 +46,7 @@
 
 命令行默认项目 Lab 相对当前工作目录。清单中的 project 和 path 相对清单目录，也可用绝对路径。默认光追、降噪开启、1280×720、128 采样，可设 denoise 为 false。宽高各 16–8192，采样 1–16384。可在光追镜头中加入 `"adaptiveSampling":true` 开启自适应采样，默认关闭。按数组顺序执行，相邻同工程镜头复用场景与管线。命令逐行输出 JSON，出错停止，保留已完成图片。
 
-- 读磁盘启动场景，按静态相机出 PNG。没有编辑器窗口、时间轴播放或未保存修改。烘焙探针、动态天气时间和交互预览可能与编辑器不同。需要指定时间轴帧或查看未保存现场时，用 editor.captureView。需要带面板的截图时，用 editor.snapshot。
+- 读磁盘启动场景，按静态相机出 PNG 或 EXR。没有编辑器窗口、时间轴播放或未保存修改。烘焙探针、动态天气时间和交互预览可能与编辑器不同。需要指定时间轴帧或查看未保存现场时，用 editor.captureView。需要带面板的截图时，用 editor.snapshot。
 - 同一 Windows 会话的离线渲染进程共用一个 GPU 槽位。脚本、诊断和工程生成可另起进程。编辑器及其他程序不受此锁控制。多个清单可并发提交，不保证先后顺序。
 - 支持 VK_EXT_memory_budget 时，按本地堆预算扣减使用量，结合分辨率、体素数和额外预留 reserveMiB（默认 256）估算。预算不足让出槽位，间隔两秒重新排队。显存等待约五分钟、单次排队两小时超时。不支持时仅串行，availableMiB 为 null。估算不能保证分配成功，不自动降低画质。
 - 在另一个终端用 --render-status 或 MCP 的 `render.status`（无参数）查询同一份程序目录下的离线作业。绿色包的任务状态位于 MVoxelData/Temp/RenderJobs。不同解压目录的程序仍共用 GPU 槽位，各自显示本目录的任务。queued 表示等待槽位，loading 表示读工程，waitingForMemory 时可根据 availableMiB 和 neededMiB 改排轻量工作。rendering 包含管线准备，开始采样后约每秒更新 samples。index 从 0 开始。进程退出后条目消失，完成情况以命令输出的 completed、skipped、failed 和退出码为准。
@@ -51,6 +54,12 @@
 自适应采样只对上限至少 256 的路径追踪生效。render.settings.set 和 editor.captureView 均支持 adaptiveSampling，后者只覆盖本次截图。editor.captureStatus 返回实际启用状态。samples 是全图进度，每像素正式样本数可为上限的一半、四分之三或全额。
 
 光追镜头可设 `"oidn":true` 使用 [Intel Open Image Denoise 的 CPU 降噪](../engineering/rendering/OIDN.md)。它优先于 denoise，只在最终出图时执行。实时镜头不支持此项。
+
+### 多通道 EXR
+
+离线清单与 `editor.captureView` 按 path 的扩展名选择格式。实时只支持 PNG，光追支持 PNG 与 EXR。要取动画中的一帧，可传 `{"path":"D:/Shots/pose-024.exr","timelineFrame":24,"width":1920,"height":1080,"samples":256}`，再用同一路径查询 `editor.captureStatus`。输出目录应有足够的可用空间，已有文件不会被覆盖。
+
+EXR 主图保存线性 RGB，不应用显示用降噪、辉光或色调映射。另有 Albedo.R/G/B、Normal.X/Y/Z、Z 和 StdError。仅离线清单可加 `"oidn":true`，额外保存线性 Denoised.R/G/B，保留原始 RGB。通道含义与占用空间见[资产与渲染](../../MVoxel/Editor/Guide/Docs/参考资料/资产与渲染.md)。
 
 ### 从未完成的镜头继续
 
@@ -60,10 +69,10 @@
 .\MVoxel.Cli.exe --render Lab shots.json --resume
 ```
 
-每张成图旁会生成完成记录，例如 `glass.png.mvoxel.json`。再次执行时会核对渲染程序构建、镜头参数（允许调整 reserveMiB）、工程路径及内容、PNG 内容。匹配的镜头输出 `skipped`，保留原图和清单序号。全部匹配时无需排队使用 GPU。可修正失败镜头的相机名后重试。
+每张成图旁会生成完成记录，例如 `glass.png.mvoxel.json`。再次执行时会核对渲染程序构建、镜头参数（允许调整 reserveMiB）、工程路径及内容、PNG 或 EXR 内容。匹配的镜头输出 `skipped`，保留原图和清单序号。全部匹配时无需排队使用 GPU。可修正失败镜头的相机名后重试。
 
 - 将图片和清单放在各工程的 Assets 之外。校验会读取 Project.mvoxproj、项目设置和整个 Assets，未使用的资产有改动也会影响校验。Assets 内的链接文件和目录不支持续做。排队和渲染期间请保持工程、图片与记录不变。
-- 缺少图片或记录中的任一个、校验不符时会停止。换用新的输出路径，或将旧图片和记录一同移到备份目录再重试。记录含本机绝对路径，对外分享成图时只需发送 PNG。
+- 缺少图片或记录中的任一个、校验不符时会停止。换用新的输出路径，或将旧图片和记录一同移到备份目录再重试。记录含本机绝对路径，对外分享成图时只需发送图片。
 - 不带 `--resume` 时不会写入完成记录，已有输出仍会阻止执行。此时重试可从清单中移除已完成条目。
 
 ## 批量出图前检查工程

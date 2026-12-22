@@ -325,6 +325,7 @@ public sealed class SceneObject
     internal void RemapModelReferences(Func<StableId, StableId?> resolve)
     {
         VoxelModifiers.RemapOperands(this, resolve);
+        FullSkinBinding.Remap(this, resolve);
         if (IkBinding is { } binding)
             IkBinding = binding with { UpperId = resolve(binding.UpperId) ?? binding.UpperId,
                 LowerId = resolve(binding.LowerId) ?? binding.LowerId };

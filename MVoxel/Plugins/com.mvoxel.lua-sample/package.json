@@ -4,5 +4,5 @@
   "version": "1.0.0",
   "main": "index.lua",
   "engine": "mvoxel",
-  "permissions": ["automation.register", "editor.command", "editor.panel", "scene.component"]
+  "permissions": ["automation.register", "editor.command", "editor.panel", "scene.component", "editor.voxelTool"]
 }

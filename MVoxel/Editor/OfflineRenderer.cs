@@ -14,8 +14,13 @@ public static class OfflineRenderer
     internal sealed record Shot(string Camera, string Path, int Width = 1280, int Height = 720,
         int Samples = 128, bool PathTracing = true, bool Denoise = true, string? Project = null, int ReserveMiB = 256,
         bool AdaptiveSampling = false, bool Oidn = false, string? TemporalGroup = null,
-        float[]? Position = null, float[]? Target = null);
-    private sealed record Receipt(Guid Renderer, Shot Shot, string ProjectSha256, string PngSha256);
+        float[]? Position = null, float[]? Target = null)
+    {
+        [JsonIgnore] internal bool Exr => Path.EndsWith(".exr", StringComparison.OrdinalIgnoreCase);
+    }
+    private sealed record Receipt(Guid Renderer, Shot Shot, string ProjectSha256,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PngSha256,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExrSha256);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     private static readonly string Folder = System.IO.Path.Combine(
@@ -49,12 +54,13 @@ public static class OfflineRenderer
     }
 
     // 按稳定顺序计入整个资产目录，外部引用的模型或材质变化也会让完成记录失效。
-    private static string ProjectHash(string root)
+    private static string ProjectHash(string root, Action? poll)
     {
         var project = ProjectLayout.Open(root, ensureDirectories: false);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string path)
         {
+            poll?.Invoke();
             hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(Path.GetRelativePath(project.RootPath, path)));
             hash.AppendData(FileHash(path));
         }
@@ -75,9 +81,12 @@ public static class OfflineRenderer
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private static Receipt Completion(Shot shot, string projectHash) =>
-        new(typeof(OfflineRenderer).Module.ModuleVersionId, shot with { ReserveMiB = 0 },
-            projectHash, Convert.ToHexString(FileHash(shot.Path)));
+    private static Receipt Completion(Shot shot, string projectHash)
+    {
+        var hash = Convert.ToHexString(FileHash(shot.Path));
+        return new(typeof(OfflineRenderer).Module.ModuleVersionId, shot with { ReserveMiB = 0 },
+            projectHash, shot.Exr ? null : hash, shot.Exr ? hash : null);
+    }
 
     private static void RecordCompletion(Shot shot, string projectHash)
     {
@@ -101,8 +110,11 @@ public static class OfflineRenderer
 
         public enum Result { Completed, HigherPriority, MemoryPressure, Control, Sampling }
 
-        /// <summary>清单开头检查优先级。等待与镜头间允许暂停或取消，采样中仅允许取消。</summary>
-        public Result RenderQueued(string project, string manifest, Func<Result, int, bool> shouldYield)
+        public int? VerifiedPrefix { get; internal set; }
+        public int? ShotCount { get; internal set; }
+
+        /// <summary>镜头间检查优先级。采样中可请求快速暂停或取消，常规暂停等当前镜头完成。</summary>
+        public Result RenderQueued(string project, string manifest, Func<Result, int, bool> shouldYield, Guid? queueJobId = null)
         {
             ArgumentNullException.ThrowIfNull(shouldYield);
             lock (_sync)
@@ -110,9 +122,10 @@ public static class OfflineRenderer
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_running) throw new InvalidOperationException("The render session is busy.");
                 _running = true;
+                VerifiedPrefix = ShotCount = null;
                 try
                 {
-                    RenderCore(project, manifest, true, this, shouldYield);
+                    RenderCore(project, manifest, true, this, shouldYield, queueJobId);
                     return Result.Completed;
                 }
                 catch (YieldRequest request) { return request.Reason; }
@@ -165,10 +178,11 @@ public static class OfflineRenderer
     }
 
     private static void RenderCore(string project, string manifest, bool resume, RenderSession session,
-        Func<RenderSession.Result, int, bool>? shouldYield)
+        Func<RenderSession.Result, int, bool>? shouldYield, Guid? queueJobId = null)
     {
         var shots = JsonSerializer.Deserialize<Shot[]>(File.ReadAllText(manifest), Json);
         if (shots is not { Length: > 0 }) throw new ArgumentException("Expected a nonempty array of shots.");
+        session.ShotCount = shots.Length;
         var root = Path.GetDirectoryName(Path.GetFullPath(manifest))!;
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < shots.Length; i++)
@@ -176,8 +190,10 @@ public static class OfflineRenderer
             var s = shots[i];
             if (s is null || string.IsNullOrWhiteSpace(s.Camera) || string.IsNullOrWhiteSpace(s.Path) ||
                 s.ReserveMiB is < 0 or > 131072 || s.Width is < 16 or > 8192 || s.Height is < 16 or > 8192 || s.Samples is < 1 or > 16384 ||
-                !s.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException($"Invalid camera, PNG path, size or samples at index {i}.");
+                (!s.Exr && !s.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"Invalid camera, PNG/EXR path, size or samples at index {i}.");
+            if (s.Exr && !s.PathTracing)
+                throw new ArgumentException($"EXR requires path tracing at index {i}.");
             if (s.TemporalGroup != null && (resume || !s.Oidn || string.IsNullOrWhiteSpace(s.TemporalGroup)))
                 throw new ArgumentException($"Temporal groups require OIDN without --resume at index {i}.");
             if (s.Position != null || s.Target != null)
@@ -202,11 +218,22 @@ public static class OfflineRenderer
         bool acquired = false;
         bool publish = true;
         long? lastFree = null, lastNeed = null;
+        long sampleStarted = 0;
         void CheckControl(RenderSession.Result point = RenderSession.Result.Control)
         {
             if (shouldYield?.Invoke(point, index) == true)
                 throw new YieldRequest(point);
         }
+        long nextPoll = 0;
+        void PollVerification()
+        {
+            // 大型工程和长清单的核验可能持续数分钟。限制队列锁频率，避免逐文件读取队列。
+            var now = Environment.TickCount64;
+            if (now < nextPoll) return;
+            nextPoll = now + 500;
+            CheckControl();
+        }
+        Action? poll = shouldYield is null ? null : PollVerification;
         void Acquire(bool betweenLists = false)
         {
             try
@@ -234,10 +261,21 @@ public static class OfflineRenderer
         void Report(string state, long? availableMiB = null, long? neededMiB = null, int? samples = null)
         {
             var shot = shots[index];
-            if (samples is null) { lastFree = availableMiB; lastNeed = neededMiB; }
-            var line = JsonSerializer.Serialize(new { pid = self.Id, started, state, index, count = shots.Length,
+            if (samples is null)
+            {
+                lastFree = availableMiB;
+                lastNeed = neededMiB;
+                if (state == "rendering") sampleStarted = Environment.TickCount64;
+            }
+            // 只估计本镜头采样，包含该镜头的初始化成本，不把降噪和写盘算入预计剩余时间。
+            long? samplingSecondsLeft = shot.PathTracing && samples is > 0
+                ? (long)Math.Ceiling((Environment.TickCount64 - sampleStarted) / 1000d *
+                    Math.Max(0, shot.Samples - samples.Value) / samples.Value)
+                : null;
+            var line = JsonSerializer.Serialize(new { pid = self.Id, started, queueJobId, state, index, count = shots.Length,
                 shot.Project, shot.Camera, shot.Path, shot.Width, shot.Height, shot.ReserveMiB, shot.PathTracing, shot.AdaptiveSampling, shot.Oidn, shot.TemporalGroup,
-                availableMiB = lastFree, neededMiB = lastNeed, samples, target = shot.PathTracing ? shot.Samples : 0 }, Json);
+                availableMiB = lastFree, neededMiB = lastNeed, samples, target = shot.PathTracing ? shot.Samples : 0,
+                samplingSecondsLeft }, Json);
             if (publish)
             {
                 try
@@ -261,6 +299,7 @@ public static class OfflineRenderer
                 Report("skipped");
                 index++;
             }
+            session.VerifiedPrefix = index;
         }
         try
         {
@@ -270,18 +309,19 @@ public static class OfflineRenderer
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 for (; index < shots.Length; index++)
                 {
+                    poll?.Invoke();
                     var shot = shots[index];
                     if (assetRoots.Any(rootPath => shot.Path.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase)))
                         throw new IOException($"Use an output folder outside project Assets with --resume: {shot.Path}");
                     var receipt = ReceiptPath(shot);
                     if (!File.Exists(shot.Path) && !File.Exists(receipt)) continue;
                     if (!File.Exists(shot.Path) || !File.Exists(receipt))
-                        throw new IOException($"Incomplete output pair. Move the existing PNG or receipt aside: {shot.Path}");
+                        throw new IOException($"Incomplete output pair. Move the existing image or receipt aside: {shot.Path}");
                     if (!verifiedProjects.TryGetValue(shot.Project!, out var hash))
-                        verifiedProjects[shot.Project!] = hash = ProjectHash(shot.Project!);
+                        verifiedProjects[shot.Project!] = hash = ProjectHash(shot.Project!, poll);
                     var saved = JsonSerializer.Deserialize<Receipt>(File.ReadAllText(receipt), Json);
                     if (JsonSerializer.Serialize(saved, Json) != JsonSerializer.Serialize(Completion(shot, hash), Json))
-                        throw new IOException($"Shot, renderer, project or PNG changed. Choose a new output: {shot.Path}");
+                        throw new IOException($"Shot, renderer, project or image changed. Choose a new output: {shot.Path}");
                     skip[index] = true;
                 }
                 index = 0;
@@ -290,9 +330,8 @@ public static class OfflineRenderer
             }
             Report("queued");
             Acquire(betweenLists: true);
-            // 锁等待期间队列可能已调整。只在清单开头让位，不打断已提交的镜头。
-            if (shouldYield?.Invoke(RenderSession.Result.HigherPriority, index) == true)
-                throw new YieldRequest(RenderSession.Result.HigherPriority);
+            // 锁等待期间队列可能已调整。镜头边界也重新检查，不打断已提交的镜头。
+            CheckControl(RenderSession.Result.HigherPriority);
             Report(session.CanReuse ? "reusingContext" : "initializing");
             var context = session.GetContext();
             var budget = VulkanHardwareRayTracing.EnumerateExtensions(context.Api, context.PhysicalDevice)
@@ -306,7 +345,7 @@ public static class OfflineRenderer
                 string? hash = null;
                 if (resume)
                 {
-                    hash = ProjectHash(first.Project!);
+                    hash = ProjectHash(first.Project!, poll);
                     if (verifiedProjects.TryGetValue(first.Project!, out var previous) && hash != previous)
                         throw new IOException($"Project changed during this render job: {first.Project}");
                     verifiedProjects[first.Project!] = hash;
@@ -336,7 +375,7 @@ public static class OfflineRenderer
                 }, samples =>
                 {
                     Report("rendering", samples: samples);
-                    // 约每秒一次，在写 PNG 前退出。已开始写文件时先让 PNG 与完成记录成对落盘。
+                    // 约每秒一次，在写图前退出。已开始写文件时先让图片与完成记录成对落盘。
                     CheckControl(RenderSession.Result.Sampling);
                 }, () =>
                 {
@@ -344,8 +383,8 @@ public static class OfflineRenderer
                     Report("completed");
                     index++;
                     AdvanceCompleted();
-                    if (index < shots.Length) CheckControl();
-                });
+                    if (index < shots.Length) CheckControl(RenderSession.Result.HigherPriority);
+                }, () => CheckControl(RenderSession.Result.Sampling));
             }
         }
         catch (YieldRequest request)

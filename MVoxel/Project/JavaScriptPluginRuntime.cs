@@ -16,7 +16,7 @@ public sealed record PluginAutomation(string Id, string Name, string PluginId);
 /// <summary>
 /// 插件向编辑器注册的命令
 /// </summary>
-public sealed record PluginCommand(string Id, string Name, string PluginId);
+public sealed record PluginCommand(string Id, string Name, string PluginId, bool IsVoxelTool = false);
 
 /// <summary>
 /// 插件向编辑器注册的面板
@@ -30,6 +30,7 @@ public sealed record PluginComponent(string Id, string Name, string Category, st
 /// </summary>
 public sealed class PluginScriptRuntime : IDisposable
 {
+    private const string VoxelToolFunction = "runVoxelTool";
     private readonly List<EditorPluginPackage> _active = new();
     private readonly List<PluginAutomation> _automations = new();
     private readonly Dictionary<string, EditorPluginPackage> _automationOwners = new(StringComparer.Ordinal);
@@ -122,14 +123,20 @@ public sealed class PluginScriptRuntime : IDisposable
                 }
                 foreach (var item in extensions.Commands)
                 {
-                    if (!package.Permissions.Contains("editor.command", StringComparer.Ordinal)) continue;
+                    if (item.IsVoxelTool)
+                    {
+                        EnsureInvocationPermission(package, "editor.voxelTool", item.Id);
+                        if (string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.Name) || _commandOwners.ContainsKey(item.Id))
+                            throw new InvalidDataException($"registerVoxelTool: {item.Id} ({item.Name})");
+                    }
+                    else if (!package.Permissions.Contains("editor.command", StringComparer.Ordinal)) continue;
                     if (string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.Name)) continue;
                     if (_commandOwners.ContainsKey(item.Id))
                     {
                         MVoxelLog.Warn($"插件命令 ID 冲突，跳过重复注册：{item.Id}");
                         continue;
                     }
-                    _commands.Add(new PluginCommand(item.Id, item.Name, package.Id));
+                    _commands.Add(new PluginCommand(item.Id, item.Name, package.Id, item.IsVoxelTool));
                     _commandOwners[item.Id] = package;
                 }
                 if (package.Permissions.Contains("editor.panel", StringComparer.Ordinal))
@@ -223,11 +230,13 @@ public sealed class PluginScriptRuntime : IDisposable
     {
         if (!_commandOwners.TryGetValue(commandId, out var package))
             throw new InvalidOperationException(UiText.Format($"未找到已启用的编辑器命令：{commandId}"));
-        EnsureInvocationPermission(package, "editor.command", commandId);
+        var tool = _commands.First(item => item.Id == commandId).IsVoxelTool;
+        EnsureInvocationPermission(package, tool ? "editor.voxelTool" : "editor.command", commandId);
+        var entry = tool ? VoxelToolFunction : "runCommand";
         ValidatePluginPayload(arguments);
         var result = package.Entry.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)
-            ? InvokeLua(package, "runCommand", commandId, arguments, timeout)
-            : InvokeJavaScript(package, "runCommand", commandId, arguments, timeout);
+            ? InvokeLua(package, entry, commandId, arguments, timeout)
+            : InvokeJavaScript(package, entry, commandId, arguments, timeout);
         ValidatePluginPayload(result);
         return result;
     }
@@ -259,6 +268,7 @@ var host = {
     })(JSON.parse(__mvoxelCapabilities).registrations),
     registerAutomation: function(id, name) { __mvoxelRegistrationHost.RegisterAutomation(id, name); },
     registerCommand: function(id, name) { __mvoxelRegistrationHost.RegisterCommand(id, name); },
+    registerVoxelTool: function(id, name) { __mvoxelRegistrationHost.RegisterVoxelTool(id, name); },
     registerPanel: function(id, name, content) {
         __mvoxelRegistrationHost.RegisterPanel(id, name, content === undefined ? "" : content);
     },
@@ -269,6 +279,7 @@ var host = {
 };
 host.RegisterAutomation = host.registerAutomation;
 host.RegisterCommand = host.registerCommand;
+host.RegisterVoxelTool = host.registerVoxelTool;
 host.RegisterPanel = host.registerPanel;
 host.RegisterComponent = host.registerComponent;
 host.CanRegister = host.canRegister;
@@ -276,6 +287,8 @@ host.CanRegister = host.canRegister;
         engine.Execute(ToJavaScriptSource(File.ReadAllText(entry)));
         var activate = engine.GetValue("activate");
         if (!activate.IsUndefined() && !activate.IsNull()) engine.Invoke("activate", engine.GetValue("host"));
+        if (commands.Any(item => item.IsVoxelTool) && engine.Evaluate("typeof runVoxelTool === 'function'").ToObject() is not true)
+            throw new InvalidOperationException(UiText.Format($"JavaScript 插件没有导出 {VoxelToolFunction} 函数"));
         return new PluginExtensionData(automations, commands, panels, components);
     }
 
@@ -326,6 +339,7 @@ host.CanRegister = host.canRegister;
 
         public void RegisterAutomation(string id, string name) => _automations.Add(new(id, name));
         public void RegisterCommand(string id, string name) => _commands.Add(new(id, name));
+        public void RegisterVoxelTool(string id, string name) => _commands.Add(new(id, name, IsVoxelTool: true));
         public void RegisterPanel(string id, string name, string content = "") =>
             _panels.Add(new(id, name, LimitPanelContent(content)));
         public void RegisterComponent(string id, string name, string category = "插件", string defaultDataJson = "{}") =>
@@ -349,6 +363,8 @@ host.CanRegister = host.canRegister;
         script.DoString(File.ReadAllText(entry), null, entry);
         var activate = script.Globals.Get("activate");
         if (activate.Type == DataType.Function) script.Call(activate, host);
+        if (commands.Any(item => item.IsVoxelTool) && script.Globals.Get(VoxelToolFunction).Type != DataType.Function)
+            throw new InvalidOperationException(UiText.Format($"Lua 插件没有导出 {VoxelToolFunction} 函数"));
         return new PluginExtensionData(automations, commands, panels, components);
     }
 
@@ -439,6 +455,12 @@ host.CanRegister = host.canRegister;
         host.Set("registerCommand", DynValue.NewCallback((_, args) =>
         {
             if (args.Count >= 2) commands.Add(new PluginExtensionItem(args[0].String ?? string.Empty, args[1].String ?? string.Empty));
+            return DynValue.Nil;
+        }));
+        host.Set("registerVoxelTool", DynValue.NewCallback((_, args) =>
+        {
+            if (args.Count < 2) throw new ArgumentException("registerVoxelTool(id, name)");
+            commands.Add(new PluginExtensionItem(args[0].String ?? string.Empty, args[1].String ?? string.Empty, IsVoxelTool: true));
             return DynValue.Nil;
         }));
         host.Set("registerPanel", DynValue.NewCallback((_, args) =>
@@ -560,7 +582,7 @@ host.CanRegister = host.canRegister;
         return content ?? string.Empty;
     }
 
-    private sealed record PluginExtensionItem(string Id, string Name, string Content = "");
+    private sealed record PluginExtensionItem(string Id, string Name, string Content = "", bool IsVoxelTool = false);
     private sealed record PluginExtensionComponent(string Id, string Name, string Category, string DefaultDataJson);
 
     /// <summary>

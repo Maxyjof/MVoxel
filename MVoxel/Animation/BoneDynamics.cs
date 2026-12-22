@@ -14,6 +14,7 @@ internal static class BoneDynamics
     internal sealed class BodyCollider(Vec minimum, Vec maximum, Vec[] offsets, VoxelCoord64 origin, VoxelWorld? surface)
     {
         internal int Contacts { get; private set; }
+        internal int GridCorrections { get; private set; }
         internal bool Moving => offsets.Any(p => p != offsets[0]);
         internal bool UsesSurface => surface is not null;
         private int _remainingQueries = 4_000_000;
@@ -60,6 +61,148 @@ internal static class BoneDynamics
             }
             if (candidate) return true;
             throw new InvalidOperationException(UiText.Get("关节相对碰撞体移动过快，请放慢动作或缩短骨段。"));
+        }
+
+        // 正半径使用体素坐标下的方形余量。线段与扩张盒相切允许通过，穿入才算接触。
+        private static bool Clip(double p, double v, double lo, double hi, ref double enter, ref double exit)
+        {
+            if (v == 0) return p > lo && p < hi;
+            double a = (lo - p) / v, b = (hi - p) / v;
+            enter = Math.Max(enter, Math.Min(a, b));
+            exit = Math.Min(exit, Math.Max(a, b));
+            return enter < exit;
+        }
+
+        internal bool LinkHit(Vec a, Vec b, int width)
+        {
+            var v = b - a;
+            double enter = 0, exit = 1;
+            double margin = surface is null ? width : width - .5;
+            int major = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                if (!Clip(a[i], v[i], minimum[i] - margin, maximum[i] + margin, ref enter, ref exit))
+                    return false;
+                if (Math.Abs(v[i]) > Math.Abs(v[major])) major = i;
+            }
+            if (surface is null) return true;
+
+            // 沿主轴逐层求交。长斜骨段只检查靠近中心线的窄带，不扫描整块外接盒。
+            int u = (major + 1) % 3, w = (major + 2) % 3;
+            double h = width + .5;
+            static long First(double x, double y, double bound, double pad) =>
+                checked((long)Math.Max(bound + 1, Math.Ceiling(Math.Min(x, y) - pad)));
+            static long Last(double x, double y, double bound, double pad) =>
+                checked((long)Math.Min(bound - 1, Math.Floor(Math.Max(x, y) + pad)));
+            double from = a[major] + enter * v[major], to = a[major] + exit * v[major];
+            long upper = Last(from, to, maximum[major], h);
+            var center = Vec.Zero;
+            for (long x = First(from, to, minimum[major], h); x <= upper; x++)
+            {
+                double minX = enter, maxX = exit;
+                if (!Clip(a[major], v[major], x - h, x + h, ref minX, ref maxX)) continue;
+                center[major] = x;
+                double y0 = a[u] + minX * v[u], y1 = a[u] + maxX * v[u];
+                long yMax = Last(y0, y1, maximum[u], h);
+                for (long y = First(y0, y1, minimum[u], h); y <= yMax; y++)
+                {
+                    double minY = minX, maxY = maxX;
+                    if (!Clip(a[u], v[u], y - h, y + h, ref minY, ref maxY)) continue;
+                    center[u] = y;
+                    double z0 = a[w] + minY * v[w], z1 = a[w] + maxY * v[w];
+                    long zMax = Last(z0, z1, maximum[w], h);
+                    for (long z = First(z0, z1, minimum[w], h); z <= zMax; z++)
+                    {
+                        double minZ = minY, maxZ = maxY;
+                        if (!Clip(a[w], v[w], z - h, z + h, ref minZ, ref maxZ)) continue;
+                        center[w] = z;
+                        if (Contains(center)) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        internal Vec ConstrainLink(Vec parent, Vec desired, Vec translation, Vec oldParent, Vec oldTip,
+            double length, double ground, int width)
+        {
+            var root = parent - translation;
+            if (LinkHit(oldParent, root, width)) throw LinkBlocked();
+            bool Clear(Vec offset, bool proposed = false)
+            {
+                var tip = root + offset;
+                // 大幅度转动时在相邻姿势之间加采，避免仅检查两端漏掉中间的障碍。
+                double travel = Math.Max((root - oldParent).Length, (tip - oldTip).Length);
+                if (travel > 96)
+                {
+                    if (!proposed) return false;
+                    throw new InvalidOperationException(UiText.Get("关节相对碰撞体移动过快，请放慢动作或缩短骨段。"));
+                }
+                if (parent.Y + offset.Y < ground || LinkHit(root, tip, width) || LinkHit(oldTip, tip, width))
+                    return false;
+                int count = (int)Math.Ceiling(travel);
+                for (int j = 1; j < count; j++)
+                {
+                    double t = (double)j / count;
+                    if (LinkHit(oldParent + (root - oldParent) * t, oldTip + (tip - oldTip) * t, width))
+                        return false;
+                }
+                return true;
+            }
+            if (Clear(desired, proposed: true)) return desired;
+            // 先尝试上一姿势。挂点随身体移动时原方向可能受阻，改从可达方向中选择最近的。
+            var safe = oldTip - oldParent;
+            if (!Clear(safe))
+            {
+                double best = double.PositiveInfinity;
+                for (int i = -1; i <= 1; ++i)
+                for (int j = -1; j <= 1; ++j)
+                for (int k = -1; k <= 1; ++k)
+                {
+                    if (i == 0 && j == 0 && k == 0) continue;
+                    var option = new Vec(i, j, k).Normalized() * length;
+                    var error = (option - desired).LengthSquared;
+                    if (error >= best || !Clear(option)) continue;
+                    safe = option;
+                    best = error;
+                }
+                if (!double.IsFinite(best)) throw LinkBlocked();
+            }
+            var blocked = desired;
+            for (int i = 0; i < 10 && (safe - blocked).LengthSquared > .0001; i++)
+            {
+                var middle = safe + blocked;
+                if (middle.LengthSquared < 1e-16) break;
+                middle = middle.Normalized() * length;
+                if (Clear(middle)) safe = middle;
+                else blocked = middle;
+            }
+            Contacts++;
+            return safe;
+        }
+
+        internal VoxelCoord64 SnapLink(VoxelCoord64 parent, VoxelCoord64 rounded, Vec target, Vec translation,
+            int width, double ground)
+        {
+            var root = TwoBoneIk.Difference(parent, origin) - translation;
+            var tip = TwoBoneIk.Difference(rounded, origin);
+            if (rounded != parent && tip.Y >= ground && !LinkHit(root, tip - translation, width)) return rounded;
+            double best = double.PositiveInfinity;
+            var result = rounded;
+            for (int i = -1; i <= 1; ++i)
+            for (int j = -1; j <= 1; ++j)
+            for (int k = -1; k <= 1; ++k)
+            {
+                var candidate = tip + new Vec(i, j, k);
+                double error = (candidate - target).LengthSquared;
+                if (candidate.Y < ground || error >= best || candidate - translation == root ||
+                    LinkHit(root, candidate - translation, width)) continue;
+                result = TwoBoneIk.Offset(origin, candidate);
+                best = error;
+            }
+            if (!double.IsFinite(best)) throw LinkBlocked();
+            GridCorrections++;
+            return result;
         }
 
         internal Vec Constrain(Vec parent, Vec offset, Vec translation, Vec start, double radius, double ground)
@@ -126,15 +269,19 @@ internal static class BoneDynamics
         }
     }
 
+    private static InvalidOperationException LinkBlocked() =>
+        new(UiText.Get("骨段无法避开身体，请减小半径、调整挂点或放慢动作。"));
+
     // 连续求解使用双精度相对坐标，只在生成位置键时取整。根沿原轨道的相邻采样点插值。
     internal static IEnumerable<VoxelCoord64[]> Bake(VoxelCoord64[] rest, VoxelCoord64[] anchors,
-        int fps, int stiffness, int damping, int gravity, int wind, long? floor, BodyCollider? body = null)
+        int fps, int stiffness, int damping, int gravity, int wind, long? floor, BodyCollider? body = null,
+        int segmentRadius = 0)
     {
         var steps = Math.Max(1, (120 + fps - 1) / fps);
         var dt = 1d / (steps * fps);
         var drag = Math.Exp(-damping * dt);
         var origin = anchors[0];
-        var ground = floor.HasValue ? (double)((decimal)floor.Value - origin.Y) : double.NegativeInfinity;
+        var ground = floor.HasValue ? (double)((decimal)floor.Value - origin.Y) + segmentRadius : double.NegativeInfinity;
         var points = rest.Select(p => TwoBoneIk.Difference(p, rest[0])).ToArray();
         var previous = points.ToArray();
         var bones = new Vec[rest.Length];
@@ -144,12 +291,18 @@ internal static class BoneDynamics
             if (bones[i].LengthSquared < 1)
                 throw new InvalidOperationException(UiText.Get("相邻关节不能重合，请调整模型枢轴。"));
         }
-        if (points.Any(p => p.Y < ground) || anchors.Any(p => floor.HasValue && p.Y < floor.Value))
+        if (points.Any(p => p.Y < ground) || anchors.Any(p => floor.HasValue && p.Y < floor.Value + (decimal)segmentRadius))
             throw new InvalidOperationException(UiText.Get("请将地面设在初始关节和根轨迹下方。"));
         if (body is not null)
         {
             for (int i = 1; i < points.Length; i++)
-                if (body.Contains(points[i] - body.At(0, 0)))
+                if (segmentRadius > 0)
+                {
+                    var translation = body.At(0, 0);
+                    if (body.LinkHit(points[i - 1] - translation, points[i] - translation, segmentRadius))
+                        throw LinkBlocked();
+                }
+                else if (body.Contains(points[i] - body.At(0, 0)))
                     throw new InvalidOperationException(body.UsesSurface
                         ? UiText.Get("初始关节位于身体体素内，请先分开。")
                         : UiText.Get("初始关节位于身体碰撞盒内，请先分开。"));
@@ -163,6 +316,7 @@ internal static class BoneDynamics
                 var delta = TwoBoneIk.Difference(anchors[frame], anchors[frame - 1]);
                 for (int step = 1; step <= steps; step++)
                 {
+                    var priorParent = points[0];
                     points[0] = from + delta * ((double)step / steps);
                     var translation = body?.At(frame, (double)step / steps) ?? default;
                     var priorTranslation = body?.At(frame, (double)(step - 1) / steps) ?? default;
@@ -187,7 +341,11 @@ internal static class BoneDynamics
                             offset = dir * Math.Sqrt(Math.Max(0, radius * radius - h * h)) + Vec.UnitY * h;
                         }
                         if (body is not null)
-                            offset = body.Constrain(parent, offset, translation, p - priorTranslation, radius, ground);
+                            offset = segmentRadius == 0
+                                ? body.Constrain(parent, offset, translation, p - priorTranslation, radius, ground)
+                                : body.ConstrainLink(parent, offset, translation, priorParent - priorTranslation,
+                                    p - priorTranslation, radius, ground, segmentRadius);
+                        priorParent = p;
                         points[i] = parent + offset;
                     }
                 }
@@ -197,9 +355,15 @@ internal static class BoneDynamics
             for (int i = 1; i < pose.Length; ++i)
             {
                 pose[i] = TwoBoneIk.Offset(origin, points[i]);
-                if (pose[i] == pose[i - 1])
+                if (pose[i] == pose[i - 1] && (segmentRadius == 0 || body is null))
+                {
                     pose[i] = TwoBoneIk.Offset(pose[i - 1], points[i] - points[i - 1]);
-                if (body is { UsesSurface: true } &&
+                    if (segmentRadius > 0 && floor.HasValue && pose[i].Y < floor.Value + (decimal)segmentRadius)
+                        pose[i] = TwoBoneIk.Offset(pose[i - 1], Vec.UnitY);
+                }
+                if (segmentRadius > 0 && body is not null)
+                    pose[i] = body.SnapLink(pose[i - 1], pose[i], points[i], body.At(frame, 1), segmentRadius, ground);
+                else if (body is { UsesSurface: true } &&
                     body.Contains(TwoBoneIk.Difference(pose[i], origin) - body.At(frame, 1)))
                     throw new InvalidOperationException(UiText.Get("关节无法避开体素表面，请移开碰撞模型或调整骨长。"));
             }

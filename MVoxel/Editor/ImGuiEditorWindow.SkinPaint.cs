@@ -12,7 +12,9 @@ namespace MVoxel.Editor;
 internal sealed partial class ImGuiEditorWindow
 {
     private StableId? _skinPaintEnd;
-    private bool _skinLower = true, _skinErase;
+    private bool _skinLower = true, _skinErase, _skinSoft;
+    private float _skinStrength = 1;
+    private readonly Dictionary<VoxelCoord64, float> _skinCoverage = [];
     private float _skinWeight = .5f;
     private int _skinBrushRadius = 2;
     private HashSet<VoxelCoord64>? _skinStroke;
@@ -27,6 +29,8 @@ internal sealed partial class ImGuiEditorWindow
             Param("center", "integer[3]", false, UiText.Get("笔刷中心的世界格坐标")),
             Param("radius", "integer", false, "0–12"),
             Param("weight", "number", false, "0–1"),
+            Param("strength", "number", false, "0–1"),
+            Param("soft", "boolean", false, UiText.Get("柔边")),
             Param("heat", "boolean", false, UiText.Get("权重热图和笔刷")),
             Param("commit", "boolean", false, UiText.Get("默认预览，true 提交为一次可撤销操作"))])
     ];
@@ -54,7 +58,7 @@ internal sealed partial class ImGuiEditorWindow
     }
 
     private static void CollectSkinDab(VoxelWorld world, VoxelCoord64 pivot, VoxelCoord64 point, int radius,
-        HashSet<VoxelCoord64> cells)
+        HashSet<VoxelCoord64> cells, Dictionary<VoxelCoord64, float>? coverage = null)
     {
         for (int z = -radius; z <= radius; z++)
         for (int y = -radius; y <= radius; y++)
@@ -62,7 +66,13 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (x * x + y * y + z * z > radius * radius) continue;
             var p = new VoxelCoord64(checked(point.X + x), checked(point.Y + y), checked(point.Z + z));
-            if (world.TryGet(p, out var value) && !value.IsEmpty) cells.Add(SkinOffset(p, pivot));
+            if (!world.TryGet(p, out var value) || value.IsEmpty) continue;
+            var key = SkinOffset(p, pivot);
+            cells.Add(key);
+            if (coverage == null) continue;
+            // 取整笔最大覆盖率，停留时不会随帧率增大权重。
+            var t = 1 - MathF.Sqrt(x * x + y * y + z * z) / (radius + .5f);
+            coverage[key] = Math.Max(coverage.GetValueOrDefault(key), t * t * (3 - 2 * t));
         }
     }
 
@@ -75,7 +85,7 @@ internal sealed partial class ImGuiEditorWindow
     }
 
     private int ChangeSkinWeights(IkChain chain, bool lower, HashSet<VoxelCoord64> cells, float weight,
-        bool erase, bool clear, bool commit)
+        bool erase, bool clear, bool commit, float strength, Dictionary<VoxelCoord64, float>? coverage)
     {
         RequirePaintPose(chain);
         var end = chain.End;
@@ -90,9 +100,22 @@ internal sealed partial class ImGuiEditorWindow
             {
                 if (after.Remove(key)) changed++;
             }
-            else if (!after.TryGetValue(key, out var old) || old != weight)
+            else if (strength > 0)
             {
-                after[key] = weight;
+                var hasManual = after.TryGetValue(key, out var old);
+                var mix = strength * (coverage?[offset] ?? 1);
+                if (mix < 1 && !hasManual)
+                {
+                    var pivot = (lower ? chain.Lower : chain.Upper).Transform.Grid.Position;
+                    var delta = TwoBoneIk.Difference(pivot, chain.Joint);
+                    delta.X += offset.X;
+                    delta.Y += offset.Y;
+                    delta.Z += offset.Z;
+                    old = (float)TwoBoneSkin.AutomaticWeight(delta.Length, end.IkSkinRadius > 0 ? end.IkSkinRadius : 6);
+                }
+                var next = mix >= 1 ? weight : old + (weight - old) * mix;
+                if (hasManual && old == next) continue;
+                after[key] = next;
                 changed++;
             }
         }
@@ -122,6 +145,9 @@ internal sealed partial class ImGuiEditorWindow
         var radius = args.TryGetProperty("radius", out var r) ? CellInteger(r, "radius", 0, 12) : 0;
         var weight = args.TryGetProperty("weight", out _) ? ReadNumber(args, "weight") : .5;
         if (weight is not (>= 0 and <= 1)) throw new ArgumentException("weight");
+        var strength = args.TryGetProperty("strength", out _) ? ReadNumber(args, "strength") : 1;
+        if (strength is not (>= 0 and <= 1)) throw new ArgumentException("strength");
+        var coverage = CellBoolean(args, "soft") ? new Dictionary<VoxelCoord64, float>() : null;
         var item = lower ? chain.Lower : chain.Upper;
         var cells = new HashSet<VoxelCoord64>();
         VoxelCoord64? offset = null;
@@ -130,11 +156,11 @@ internal sealed partial class ImGuiEditorWindow
         {
             var p = CellPoint(center);
             offset = SkinOffset(p, item.Transform.Grid.Position);
-            CollectSkinDab(IkWorld(item), item.Transform.Grid.Position, p, radius, cells);
+            CollectSkinDab(IkWorld(item), item.Transform.Grid.Position, p, radius, cells, coverage);
             automatic = TwoBoneSkin.AutomaticWeight(TwoBoneIk.Difference(p, chain.Joint).Length, chain.End.IkSkinRadius);
         }
         else if (op is "paint" or "erase") throw new ArgumentException("center");
-        var changed = op == "get" ? 0 : ChangeSkinWeights(chain, lower, cells, (float)weight.Value, op == "erase", op == "clear", commit);
+        var changed = op == "get" ? 0 : ChangeSkinWeights(chain, lower, cells, (float)weight.Value, op == "erase", op == "clear", commit, (float)strength.Value, coverage);
         if (args.TryGetProperty("heat", out _))
         {
             _skinPaintEnd = heat ? chain.End.Id : null;
@@ -160,7 +186,13 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.Checkbox(UiText.Get("恢复自动权重"), ref _skinErase);
         ImGui.SliderInt(UiText.Get("笔刷半径"), ref _skinBrushRadius, 0, 12);
         _skinBrushRadius = Math.Clamp(_skinBrushRadius, 0, 12);
-        if (!_skinErase) ImGui.SliderFloat(UiText.Get("另一骨权重"), ref _skinWeight, 0, 1);
+        if (!_skinErase)
+        {
+            ImGui.SliderFloat(UiText.Get("另一骨权重"), ref _skinWeight, 0, 1);
+            ImGui.SliderFloat(UiText.Get("笔刷强度"), ref _skinStrength, 0, 1);
+            _skinStrength = Math.Clamp(_skinStrength, 0, 1);
+            ImGui.Checkbox(UiText.Get("柔边"), ref _skinSoft);
+        }
         _skinWeight = Math.Clamp(_skinWeight, 0, 1);
         ImGui.TextWrapped(UiText.Get("蓝色为本骨，红色为另一骨。左键拖动，Esc 退出。"));
     }
@@ -169,6 +201,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private bool HandleSkinPaint(ImDrawListPtr draw, Vector2 origin, Vector2 size, SceneCamera camera, bool hovered)
     {
+        if (HandleFullPaint(draw, origin, size, camera, hovered)) return true;
         if (_skinPaintEnd is not { } endId) return false;
         if (_selectedSceneObjectId != endId || ImGui.IsKeyPressed(ImGuiKey.Escape) ||
             GetSelectedSceneObject() is not { } end || FindIkChain(end) is not { } chain)
@@ -187,16 +220,20 @@ internal sealed partial class ImGuiEditorWindow
             var hit = hovered && !_sceneMouseCaptured ? PickVoxel(mouse, origin, size, camera) : null;
             var target = hit is { } h && world.TryGet(h.Coordinate, out var cell) && !cell.IsEmpty
                 ? hit : null;
-            if (target is not null && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) _skinStroke = [];
+            if (target is not null && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            {
+                _skinStroke = [];
+                _skinCoverage.Clear();
+            }
             if (_skinStroke is { } stroke)
             {
                 if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
                 {
                     _skinStroke = null;
-                    ChangeSkinWeights(chain, _skinLower, stroke, _skinWeight, _skinErase, false, true);
+                    ChangeSkinWeights(chain, _skinLower, stroke, _skinWeight, _skinErase, false, true, _skinStrength, _skinSoft ? _skinCoverage : null);
                 }
                 else if (target is { } dab)
-                    CollectSkinDab(world, pivot, dab.Coordinate, _skinBrushRadius, stroke);
+                    CollectSkinDab(world, pivot, dab.Coordinate, _skinBrushRadius, stroke, _skinSoft ? _skinCoverage : null);
             }
             CachePaint(end.IkWeights);
             var center = target?.Coordinate ?? chain.Joint;
@@ -220,7 +257,11 @@ internal sealed partial class ImGuiEditorWindow
                     var weight = (float)TwoBoneSkin.AutomaticWeight(TwoBoneIk.Difference(p, chain.Joint).Length, radius);
                     if (_skinStroke?.Contains(offset) == true)
                     {
-                        if (!_skinErase) weight = _skinWeight;
+                        if (!_skinErase)
+                        {
+                            weight = _skinOverrides.GetValueOrDefault((_skinLower, offset), weight);
+                            weight += (_skinWeight - weight) * _skinStrength * (_skinSoft ? _skinCoverage[offset] : 1);
+                        }
                     }
                     else if (_skinOverrides.TryGetValue((_skinLower, offset), out var manual)) weight = manual;
                     samples[key] = (pixel, depth, weight);

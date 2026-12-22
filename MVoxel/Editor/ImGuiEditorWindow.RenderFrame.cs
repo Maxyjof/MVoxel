@@ -174,7 +174,8 @@ internal sealed partial class ImGuiEditorWindow
         else
         {
             ImGui.TextUnformatted(UiText.Get("图像格式"));
-            foreach (var (id, label) in new[] { ("png", UiText.Get("当前相机 · PNG")), ("hdr", UiText.Get("当前相机 · HDR")), ("all", UiText.Get("全部相机 · PNG")) })
+            foreach (var (id, label) in new[] { ("png", UiText.Get("当前相机 · PNG")), ("hdr", UiText.Get("当前相机 · HDR")),
+                         ("exr", UiText.Get("当前相机 · EXR")), ("all", UiText.Get("全部相机 · PNG")) })
                 if (ImGui.RadioButton(label, settings.ExportDialogFormat == id)) settings.ExportDialogFormat = id;
         }
 
@@ -288,6 +289,9 @@ internal sealed partial class ImGuiEditorWindow
                 {
                 case "hdr":
                     ExportRenderHdr();
+                    break;
+                case "exr":
+                    ExportRenderExr();
                     break;
                 case "all":
                     ExportAllCamerasPng();

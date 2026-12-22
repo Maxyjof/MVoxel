@@ -13,7 +13,7 @@ internal static class FlagCloth
     {
         internal bool Self { get; } = selfCollision;
         internal bool Surface { get; } = surfaceCollision;
-        internal int SelfContacts, SurfaceContacts;
+        internal int SelfContacts, SweptSelfContacts, SurfaceContacts;
         private int _remainingPairs = 12_000_000;
 
         internal void CheckBudget(int cells, int frames, Pose[]? poses)
@@ -39,57 +39,114 @@ internal static class FlagCloth
     private sealed class LayerGrid(int count, int width, Contacts contacts)
     {
         private const float Thickness = 1.08f;
+        private const int Slots = 16;
         private readonly Dictionary<(int, int, int), int> _heads = new(count);
-        private readonly int[] _next = new int[count];
+        private readonly int[] _next = new int[count * Slots];
+        private readonly int[] _seen = new int[count];
+        private readonly int[] _longPaths = new int[count];
         private readonly Vector3[] _push = new Vector3[count];
         private readonly int[] _hits = new int[count];
 
         internal void Separate(Vector3[] points, Vector3[] start, float[] radii)
         {
             _heads.Clear();
+            Array.Clear(_seen);
             Array.Clear(_push);
             Array.Clear(_hits);
+            // 去掉公共平移不会改变任意点对的相对运动，可避免整张布快速移动时访问大量空桶。
+            Vector3 translation = default;
+            for (int i = 0; i < points.Length; i++) translation += points[i] - start[i];
+            translation /= points.Length;
+            int longCount = 0;
             for (int i = 0; i < points.Length; i++)
             {
                 var p = points[i];
-                int cx = Bucket(p.X), cy = Bucket(p.Y), cz = Bucket(p.Z);
-                // 桶宽为两倍厚度，查询区间在每轴最多涉及两个桶。
-                int x0 = Bucket(p.X - Thickness), x1 = Bucket(p.X + Thickness);
-                int y0 = Bucket(p.Y - Thickness), y1 = Bucket(p.Y + Thickness);
-                int z0 = Bucket(p.Z - Thickness), z1 = Bucket(p.Z + Thickness);
+                var a = Vector3.Min(p, start[i] + translation);
+                var b = Vector3.Max(p, start[i] + translation);
+                int ax = Bucket(a.X), ay = Bucket(a.Y), az = Bucket(a.Z);
+                int bx = Bucket(b.X), by = Bucket(b.Y), bz = Bucket(b.Z);
+                // 过长的扫掠盒退回线性查找，仍受总配对预算约束，不按包围盒体积申请内存。
+                if ((long)(bx - ax + 1) * (by - ay + 1) * (bz - az + 1) > Slots)
+                {
+                    for (int j = 0; j < i; j++) Resolve(i, j);
+                    _longPaths[longCount++] = i;
+                    continue;
+                }
+                for (int k = 0; k < longCount; k++) Resolve(i, _longPaths[k]);
+                int x0 = Bucket(a.X - Thickness), x1 = Bucket(b.X + Thickness);
+                int y0 = Bucket(a.Y - Thickness), y1 = Bucket(b.Y + Thickness);
+                int z0 = Bucket(a.Z - Thickness), z1 = Bucket(b.Z + Thickness);
                 for (int z = z0; z <= z1; z++)
                 for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++)
                 {
                     if (!_heads.TryGetValue((x, y, z), out var head)) continue;
-                    for (int j = head; j >= 0; j = _next[j])
+                    for (int slot = head; slot >= 0; slot = _next[slot])
                     {
-                        contacts.CountPair();
-                        if (Math.Abs(i / width - j / width) <= 1 && Math.Abs(i % width - j % width) <= 1)
-                            continue; // 同一面片中的结构邻居由抗拉、抗剪约束处理。
-                        if (radii[i] == 0 && radii[j] == 0) continue;
-                        var delta = p - points[j];
-                        var length2 = delta.LengthSquared();
-                        if (length2 >= Thickness * Thickness) continue;
-                        // 两层已互换方向时按子步起点的法线推回原侧；完全重合时也有确定的分离方向。
-                        var old = start[i] - start[j];
-                        var normal = length2 < 1e-10f || Vector3.Dot(old, delta) < 0 ? old : delta;
-                        normal = normal.LengthSquared() < 1e-10f ? Vector3.UnitZ : Vector3.Normalize(normal);
-                        var push = normal * (Thickness - Vector3.Dot(normal, delta));
-                        if (radii[i] > 0 && radii[j] > 0) push *= .5f;
-                        if (radii[i] > 0) { _push[i] += push; _hits[i]++; }
-                        if (radii[j] > 0) { _push[j] -= push; _hits[j]++; }
-                        contacts.SelfContacts++;
+                        int j = slot / Slots;
+                        if (_seen[j] == i) continue;
+                        _seen[j] = i;
+                        Resolve(i, j);
                     }
                 }
-                var key = (cx, cy, cz);
-                _next[i] = _heads.GetValueOrDefault(key, -1);
-                _heads[key] = i;
+                int entry = i * Slots;
+                for (int z = az; z <= bz; z++)
+                for (int y = ay; y <= by; y++)
+                for (int x = ax; x <= bx; x++)
+                {
+                    var key = (x, y, z);
+                    _next[entry] = _heads.GetValueOrDefault(key, -1);
+                    _heads[key] = entry++;
+                }
             }
             for (int i = 0; i < points.Length; i++)
                 if (_hits[i] > 0) points[i] += _push[i] / _hits[i];
 
             static int Bucket(float value) => (int)MathF.Floor(value / (2 * Thickness));
+
+            void Resolve(int i, int j)
+            {
+                contacts.CountPair();
+                if (Math.Abs(i / width - j / width) <= 1 && Math.Abs(i % width - j % width) <= 1)
+                    return; // 同一面片中的结构邻居由抗拉、抗剪约束处理。
+                if (radii[i] == 0 && radii[j] == 0) return;
+                var delta = points[i] - points[j];
+                var old = start[i] - start[j];
+                bool separated = delta.LengthSquared() >= Thickness * Thickness;
+                float gap = old.LengthSquared() - Thickness * Thickness;
+                Vector3 normal;
+                if (gap > 0)
+                {
+                    // |old + t * v|² = 厚度²。取进入时刻的法线，只去除朝里运动的分量。
+                    var v = delta - old;
+                    float approach = -Vector3.Dot(old, v);
+                    if (approach <= 0) return;
+                    float speed2 = v.LengthSquared();
+                    // 最近时刻仍在子步之后，且末端未接触，无需计算交点。
+                    if (separated && approach >= speed2) return;
+                    float discriminant = approach * approach - speed2 * gap;
+                    if (discriminant <= 0) return;
+                    float time = gap / (approach + MathF.Sqrt(discriminant));
+                    if (time > 1) return;
+                    normal = old + time * v;
+                }
+                else
+                {
+                    // 已经接触的质点允许沿切线分开，但不能互换前后侧。
+                    bool exchanged = Vector3.Dot(old, delta) < 0;
+                    if (separated && !exchanged) return;
+                    normal = exchanged || delta.LengthSquared() < 1e-10f ? old : delta;
+                }
+                normal = normal.LengthSquared() < 1e-10f ? Vector3.UnitZ : Vector3.Normalize(normal);
+                float depth = Thickness - Vector3.Dot(normal, delta);
+                if (depth <= 0) return;
+                var push = normal * depth;
+                if (radii[i] > 0 && radii[j] > 0) push *= .5f;
+                if (radii[i] > 0) { _push[i] += push; _hits[i]++; }
+                if (radii[j] > 0) { _push[j] -= push; _hits[j]++; }
+                contacts.SelfContacts++;
+                if (separated) contacts.SweptSelfContacts++;
+            }
         }
     }
 

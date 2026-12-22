@@ -258,7 +258,7 @@ public sealed class ProjectSettingsDocument
     /// <summary>当前选中的分辨率预设 Id，空表示跟随视图；预览不使用它，仅导出对话框的默认值</summary>
     public string RenderResolutionPresetId = string.Empty;
 
-    /// <summary>导出对话框上次使用的格式：png / hdr / all / video</summary>
+    /// <summary>导出对话框上次使用的格式：png / hdr / exr / all / video</summary>
     public string ExportDialogFormat = "png";
 
     /// <summary>视频导出使用的时间轴资产相对Assets路径</summary>
@@ -353,7 +353,7 @@ public sealed class ProjectSettingsDocument
 
         ExportDialogWidth = Math.Clamp(ExportDialogWidth, 16, 8192);
         ExportDialogHeight = Math.Clamp(ExportDialogHeight, 16, 8192);
-        if (ExportDialogFormat is not ("png" or "hdr" or "all" or "video")) ExportDialogFormat = "png";
+        if (ExportDialogFormat is not ("png" or "hdr" or "exr" or "all" or "video")) ExportDialogFormat = "png";
         ExportDialogVideoFrameRate = Math.Clamp(ExportDialogVideoFrameRate, 1, 240);
         ExportDialogVideoStartFrame = Math.Max(0, ExportDialogVideoStartFrame);
         ExportDialogVideoEndFrame = Math.Max(ExportDialogVideoStartFrame, ExportDialogVideoEndFrame);

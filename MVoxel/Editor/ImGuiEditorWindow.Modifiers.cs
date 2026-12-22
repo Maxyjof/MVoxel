@@ -72,13 +72,16 @@ internal sealed partial class ImGuiEditorWindow
             else if (item.IsBoolean)
             {
                 var operand = FindSceneObject(item.OperandId, null);
-                BeginInspectorField(UiText.Get("运算对象"), UiText.Get("按世界格读取工具模型的源体素，隐藏后仍参与运算。"));
+                BeginInspectorField(UiText.Get("运算对象"), UiText.Get("按世界格读取工具模型，隐藏后仍参与运算。"));
                 if (ImGui.BeginCombo("##Operand", operand?.Name ?? UiText.Get("选择另一个模型")))
                 {
                     if (SelectModifierOperand(target, scene, operand) is { } selected)
                         item = item with { OperandId = selected.Id.ToString() };
                     ImGui.EndCombo();
                 }
+                var useStack = item.UseStack;
+                if (ImGui.Checkbox(UiText.Get("跟随工具堆栈"), ref useStack))
+                    item = item with { UseStack = useStack };
             }
             else
             {
@@ -140,7 +143,7 @@ internal sealed partial class ImGuiEditorWindow
                 if (!ImGui.BeginPopup(kind)) return;
                 ImGui.TextDisabled(UiText.Get("选择另一个模型"));
                 if (SelectModifierOperand(target, scene, null) is { } tool)
-                    next = [.. items, new VoxelModifier(kind, "X", OperandId: tool.Id.ToString())];
+                    next = [.. items, new VoxelModifier(kind, "X", OperandId: tool.Id.ToString(), UseStack: true)];
                 ImGui.EndPopup();
             }
             AddBoolean("difference");
@@ -300,7 +303,7 @@ internal sealed partial class ImGuiEditorWindow
         new("model.modifiers.set", UiText.Get("模型"), UiText.Get("设置修改器"),
             UiText.Get("按顺序替换整个修改器列表，传空数组可清空。"),
             [.. TargetIdOrName, Param("items", "object[]", true,
-                "[{kind:array|mirror, axis:X|Y|Z, count?:2..64 (mirror=2), gap?:0..4096, enabled?:boolean} | {kind:difference|intersection, operandId or operandName, enabled?:boolean} | {kind:hollow|dilate|erode, radius?:1..16, enabled?:boolean}]")]),
+                "[{kind:array|mirror, axis:X|Y|Z, count?:2..64 (mirror=2), gap?:0..4096, enabled?:boolean} | {kind:difference|intersection, operandId or operandName, useStack?:boolean (default true), enabled?:boolean} | {kind:hollow|dilate|erode, radius?:1..16, enabled?:boolean}]")]),
         new("model.modifiers.apply", UiText.Get("模型"), UiText.Get("应用整个堆栈"),
             UiText.Get("将结果写入当前实例的内嵌模型并清空修改器，保留外部资产。"),
             [.. TargetIdOrName, Param("confirmEmpty", "boolean", false, UiText.Get("是否允许应用空结果并清空源模型。"))])
@@ -320,7 +323,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         if (kind is "difference" or "intersection")
         {
-            RequireAutomationArguments(item, "items", "kind", "enabled", "operandId", "operandName");
+            RequireAutomationArguments(item, "items", "kind", "enabled", "operandId", "operandName", "useStack");
             if (item.TryGetProperty("operandId", out _) == item.TryGetProperty("operandName", out _))
                 throw new ArgumentException("operandId | operandName");
             string operand;
@@ -338,7 +341,8 @@ internal sealed partial class ImGuiEditorWindow
                 if (candidates.Length > 1) throw new ArgumentException(UiText.Get("对象名称重复，请使用 id 指定模型"));
                 operand = candidates[0].Id.ToString();
             }
-            return new VoxelModifier(kind, "X", Enabled: enabled, OperandId: operand);
+            return new VoxelModifier(kind, "X", Enabled: enabled, OperandId: operand,
+                UseStack: CellBoolean(item, "useStack", true));
         }
         RequireAutomationArguments(item, "items", "kind", "axis", "count", "gap", "enabled");
         return new VoxelModifier(kind, CellString(item, "axis"),
@@ -349,7 +353,7 @@ internal sealed partial class ImGuiEditorWindow
     private static object DescribeModifier(VoxelModifier m) => m switch
     {
         { IsMorphology: true } => new { kind = m.Kind, radius = m.Radius, enabled = m.Enabled },
-        { IsBoolean: true } => new { kind = m.Kind, operandId = m.OperandId, enabled = m.Enabled },
+        { IsBoolean: true } => new { kind = m.Kind, operandId = m.OperandId, enabled = m.Enabled, useStack = m.UseStack },
         _ => new { kind = m.Kind, axis = m.Axis, count = m.Count, gap = m.Gap, enabled = m.Enabled }
     };
 

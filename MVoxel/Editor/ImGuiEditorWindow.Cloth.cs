@@ -85,6 +85,7 @@ internal sealed partial class ImGuiEditorWindow
             rootId = driver?.Id.ToString(), colliderFollowsRoot = plan.Follow,
             selfCollision = contacts.Self, surfaceCollision = contacts.Surface,
             selfContacts = commit ? (int?)contacts.SelfContacts : null,
+            sweptSelfContacts = commit ? (int?)contacts.SweptSelfContacts : null,
             surfaceContacts = commit ? (int?)contacts.SurfaceContacts : null,
             endOffset = plan.Poses is null ? null : AnimationValueCodec.FromVector(plan.Poses[^1].Offset),
             endLeftOffset = plan.Poses is null ? null : AnimationValueCodec.FromVector(Vector3.Round(plan.Poses[^1].Move(Vector3.Zero))),

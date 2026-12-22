@@ -188,6 +188,37 @@ internal sealed partial class ImGuiEditorWindow
             foreach (var track in keys.GroupBy(k => k.Parameter))
             {
                 var parameter = track.Key;
+                if (parameter is "IkTarget" or "IkPole")
+                {
+                    if (node.ParentId is not { } mid || !parents.TryGetValue(mid, out var elbow) ||
+                        elbow.ParentId is not { } top || !parents.TryGetValue(top, out var shoulder) ||
+                        !mapping.TryGetValue(top, out var mapped) || FindIkChain(destination) is not { } chain ||
+                        mapped.Node != chain.Upper || track.GroupBy(k => k.Frame).Any(g => g.Skip(1).Any()))
+                        throw InvalidChain();
+                    var origin = shoulder.Transform.Grid.Position;
+                    var joint = elbow.Transform.Grid.Position;
+                    var first = TwoBoneIk.Difference(joint, origin);
+                    var second = TwoBoneIk.Difference(node.Transform.Grid.Position, joint);
+                    var nextFirst = TwoBoneIk.Difference(chain.Joint, chain.Root);
+                    var nextSecond = TwoBoneIk.Difference(chain.Tip, chain.Joint);
+                    if (first.Length == 0 || second.Length == 0 || nextFirst.Length == 0 || nextSecond.Length == 0)
+                        throw InvalidChain();
+                    var factor = scaleBones ? (nextFirst.Length + nextSecond.Length) / (first.Length + second.Length) : 1;
+                    var rotation = scaleBones && humanoid ? BoneDynamics.Swing(first, nextFirst) : Quaternion.Identity;
+                    positions.TryGetValue(top, out var shoulderTracks);
+                    foreach (var key in track)
+                    {
+                        if (key.ComponentType != "IK" || key.GridPosition is not [var x, var y, var z]) throw InvalidChain();
+                        var sourcePivot = shoulderTracks.Original?.SampleGridPosition(key.Frame) ?? origin;
+                        var targetPivot = shoulderTracks.Copy?.SampleGridPosition(key.Frame) ?? chain.Root;
+                        var local = TwoBoneIk.Difference(new(x, y, z), sourcePivot);
+                        var p = TwoBoneIk.Offset(targetPivot, TwoBoneIk.Rotate(local, rotation) * factor);
+                        key.GridPosition = [p.X, p.Y, p.Z];
+                        key.Values = [p.X, p.Y, p.Z];
+                        key.ObjectId = destination.Id.ToString();
+                    }
+                    continue;
+                }
                 RequireClipChannel(destination, parameter);
                 if (track.Any(k => k.ComponentType != CommandClipComponent(parameter)) ||
                     track.GroupBy(k => k.Frame).Any(g => g.Skip(1).Any()))

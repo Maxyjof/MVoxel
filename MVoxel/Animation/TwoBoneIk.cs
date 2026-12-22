@@ -25,10 +25,13 @@ internal static class TwoBoneIk
         return v + q.W * t + Vec.Cross(axis, t);
     }
 
-    private static Vec Perpendicular(Vec direction, Vec preferred)
+    private static Vec Perpendicular(Vec direction, Vec preferred, Vec rest = default)
     {
         var projected = preferred - direction * Vec.Dot(direction, preferred);
         if (projected.LengthSquared > 1e-16 * preferred.LengthSquared) return projected.Normalized();
+        // 弯向点落在目标轴上时优先保留原来的肘平面，避免弯曲突跳到世界轴。
+        projected = rest - direction * Vec.Dot(direction, rest);
+        if (projected.LengthSquared > 1e-16 * rest.LengthSquared) return projected.Normalized();
         var axis = Math.Abs(direction.Y) < .9 ? Vec.UnitY : Vec.UnitX;
         return (axis - direction * Vec.Dot(direction, axis)).Normalized();
     }
@@ -60,7 +63,7 @@ internal static class TwoBoneIk
         var goal = Difference(target, root);
         var direction = goal.LengthSquared > 0 ? goal.Normalized() :
             (upper + lower).LengthSquared > 0 ? (upper + lower).Normalized() : upper.Normalized();
-        var side = Perpendicular(direction, Difference(pole, root));
+        var side = Perpendicular(direction, Difference(pole, root), upper);
         double d = Math.Clamp(goal.Length, Math.Abs(a - b), a + b);
         // 目标在根部且两段等长时可完全折叠，弯曲参考点直接决定肘部方向。
         var along = d == 0 ? 0 : Math.Clamp(((a - b) * (a + b) / d + d) * .5, -a, a);

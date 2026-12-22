@@ -475,6 +475,8 @@ internal sealed partial class ImGuiEditorWindow
         "Scale" => UiText.Get("体素相对缩放"),
         "Visible" => UiText.Get("可见性"),
         "Position" => UiText.Get("位置"),
+        "IkTarget" => UiText.Get("IK 目标"),
+        "IkPole" => UiText.Get("IK 弯向"),
         "GridRotation" => UiText.Get("格旋转"),
         "Rotation" => UiText.Get("欧拉角"),
         "Quaternion" => UiText.Get("旋转"),

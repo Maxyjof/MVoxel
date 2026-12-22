@@ -2999,6 +2999,9 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
+        if (_activeTool == EditorTool.Pick && ImGui.IsMouseClicked(ImGuiMouseButton.Left) &&
+            TryPickRigJoint(origin, size, camera)) return;
+
         if (_activeTool == EditorTool.Pick && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
             var hit = PickVoxel(mouse, origin, size, camera);

@@ -45,24 +45,82 @@ internal sealed class ObjectVoxelStore
             items.ToArray(), operands, result, null);
     }
 
-    private VoxelModifiers.Operand[] ResolveOperands(StableId id, VoxelModifier[] items, SceneDocument? scene,
-        StableId moving, VoxelCoord64 shift)
+    private sealed class ModifierFrame(StableId id, VoxelModifier[] items, string? key = null)
     {
-        List<VoxelModifiers.Operand>? operands = null;
-        foreach (var item in items)
+        internal readonly StableId Id = id;
+        internal readonly VoxelModifier[] Items = items;
+        internal readonly string? Key = key;
+        internal readonly List<VoxelModifiers.Operand> Operands = [];
+        internal int Index;
+    }
+
+    private VoxelModifiers.Operand[] ResolveOperands(StableId id, VoxelModifier[] items, SceneDocument? scene,
+        StableId moving, VoxelCoord64 shift, CancellationToken cancellation = default)
+    {
+        if (!items.Any(item => item.IsBoolean && item.Enabled)) return [];
+
+        // 显式深度优先遍历。直到工具求值成功才允许上层读取，不能用出错时的源模型代替。
+        // 写入时根节点持有候选配方，即使磁盘上还没有堆栈也能拦住回到自身的边。
+        var pending = new Stack<ModifierFrame>();
+        var path = new HashSet<StableId> { id };
+        var completed = new Dictionary<StableId, VoxelWorld>();
+        Dictionary<StableId, SceneObject>? index = null;
+        var lookups = 0;
+        pending.Push(new(id, items));
+        while (true)
         {
-            if (!item.IsBoolean || !item.Enabled) continue;
+            cancellation.ThrowIfCancellationRequested();
+            var frame = pending.Peek();
+            if (frame.Index == frame.Items.Length)
+            {
+                var operands = frame.Operands.ToArray();
+                if (frame.Key is null) return operands;
+                var source = _objects[frame.Id];
+                var cached = EvaluateResolved(frame.Id, source, source.ContentVersion, frame.Key,
+                    frame.Items, operands, cancellation);
+                if (cached.Error is not null) throw new InvalidDataException(cached.Error);
+                completed.Add(frame.Id, cached.Result);
+                path.Remove(frame.Id);
+                pending.Pop();
+                continue;
+            }
+            var item = frame.Items[frame.Index];
+            if (!item.IsBoolean || !item.Enabled)
+            {
+                frame.Index++;
+                continue;
+            }
             var tool = StableId.Parse(item.OperandId!);
-            if (tool == id) throw new InvalidDataException(UiText.Get("布尔工具模型不能是自身"));
-            // 只引用源，不递归进入另一个堆栈。即使两模型互相引用也没有循环求值。
-            var obj = scene?.Objects.FirstOrDefault(o => o.Id == tool);
+            if (tool == frame.Id) throw new InvalidDataException(UiText.Get("布尔工具模型不能是自身"));
+            // 短链沿用直接查找，长链避免为每条边反复扫描整个场景。
+            if (++lookups == 5) index = scene?.Objects.ToDictionary(o => o.Id);
+            var obj = index is null ? scene?.Objects.FirstOrDefault(o => o.Id == tool) : index.GetValueOrDefault(tool);
             if (obj is null || !obj.Components.Any(c => c.Enabled && SceneComponentTypes.IsVoxelModel(c)) ||
                 !_objects.TryGetValue(tool, out var world))
                 throw new InvalidDataException(UiText.Get("布尔工具模型缺失或未启用，请重新指定或禁用此项"));
-            var offset = id == moving ? shift : tool == moving ? VoxelCoord64.Zero - shift : default;
-            (operands ??= []).Add(new(tool, world, world.ContentVersion, offset));
+            if (item.UseStack)
+            {
+                if (path.Contains(tool))
+                    throw new InvalidDataException(UiText.Format($"布尔工具“{obj.Name}”形成循环引用，请关闭跟随工具堆栈或更换对象。"));
+                if (completed.TryGetValue(tool, out var evaluated)) world = evaluated;
+                else
+                {
+                    var recipe = VoxelModifiers.Recipe(obj);
+                    if (recipe.ValueKind != JsonValueKind.Undefined)
+                    {
+                        var key = recipe.GetRawText();
+                        var nested = _evaluated.TryGetValue(tool, out var previous) && previous.Error is null &&
+                            previous.Recipe == key ? previous.Items : VoxelModifiers.Decode(recipe);
+                        path.Add(tool);
+                        pending.Push(new(tool, nested, key));
+                        continue;
+                    }
+                }
+            }
+            var offset = frame.Id == moving ? shift : tool == moving ? VoxelCoord64.Zero - shift : default;
+            frame.Operands.Add(new(tool, world, world.ContentVersion, offset));
+            frame.Index++;
         }
-        return operands?.ToArray() ?? [];
     }
 
     private VoxelWorld? EvaluatedWorld(StableId id, JsonElement recipe, SceneDocument? scene,
@@ -77,30 +135,34 @@ internal sealed class ObjectVoxelStore
         var version = source.ContentVersion;
         var key = recipe.GetRawText();
         _evaluated.TryGetValue(id, out var cached);
-        VoxelModifier[]? items = null;
-        VoxelModifiers.Operand[] operands = [];
-        VoxelWorld result;
-        string? error = null;
         try
         {
-            items = cached is { Error: null } && key == cached.Recipe ? cached.Items : VoxelModifiers.Decode(recipe);
-            operands = ResolveOperands(id, items, scene, moving, shift);
-            // 先解析引用再比较缓存。工具恢复后先前的缺失错误立即失效；几何超限等
-            // 已经解析完引用的失败则可以缓存，避免检查器逐帧求值同一份超限模型。
-            if (cached is not null && ReferenceEquals(source, cached.Source) && version == cached.Version &&
-                key == cached.Recipe && operands.AsSpan().SequenceEqual(cached.Operands)) return cached.Result;
-            result = VoxelModifiers.Evaluate(items, source, operands, cancellation);
+            var items = cached is { Error: null } && key == cached.Recipe ? cached.Items : VoxelModifiers.Decode(recipe);
+            var operands = ResolveOperands(id, items, scene, moving, shift, cancellation);
+            return EvaluateResolved(id, source, version, key, items, operands, cancellation).Result;
         }
         catch (InvalidDataException ex)
         {
-            // 无法解释的配方保留在场景里，检查器报告问题，编辑器仍允许修复源模型。
-            result = source;
-            error = ex.Message;
+            // 依赖错误只在最外层回退到源模型；下次重新解析引用，恢复工具即可自动修复。
+            _evaluated[id] = new(source, version, key, [], [], source, ex.Message);
+            return source;
         }
+    }
+
+    private Evaluated EvaluateResolved(StableId id, VoxelWorld source, int version, string key,
+        VoxelModifier[] items, VoxelModifiers.Operand[] operands, CancellationToken cancellation)
+    {
+        // 工具结果引用、源版本和拖动偏移都一致时才可复用。几何超限等失败也可缓存。
+        if (_evaluated.TryGetValue(id, out var cached) && ReferenceEquals(source, cached.Source) &&
+            version == cached.Version && key == cached.Recipe && operands.AsSpan().SequenceEqual(cached.Operands))
+            return cached;
+        VoxelWorld result;
+        string? error = null;
+        try { result = VoxelModifiers.Evaluate(items, source, operands, cancellation); }
+        catch (InvalidDataException ex) { result = source; error = ex.Message; }
         if (source.ContentVersion != version || operands.Any(tool => tool.World.ContentVersion != tool.Version))
             throw new InvalidOperationException(UiText.Get("拆分期间体素世界发生变化，请重新尝试"));
-        _evaluated[id] = new(source, version, key, items ?? [], operands, result, error);
-        return result;
+        return _evaluated[id] = new(source, version, key, items, operands, result, error);
     }
 
     /// <summary>
