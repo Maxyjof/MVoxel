@@ -12,7 +12,7 @@ Windows 绿色包请完整解压到可写目录。个人数据位于程序旁的
 
 **[用 CLI 隐藏编辑器并录制动画](Handbook/automation/CLI.md)**　运行 `MVoxel.Cli.exe --tools` 查看 AI 可调用的工具。用 `--headless 项目目录 --screenshot 界面.png` 抓取完整界面，或用 `--record 动作.mp4 --clip 骨盆` 逐帧录制角色动作。
 
-**0.18.0 · 角色动画与物理烘焙**　打开[星港领航员](MVoxel/Editor/Guide/Docs/人体骨架.md)，选中任一身体部件查看全身骨架，选择骨盆播放下蹲动作。自己的分件角色可用[人体绑定](MVoxel/Editor/Guide/Docs/人体绑定.md)建立层级，按关节选择刚性或[柔性蒙皮和权重笔刷](MVoxel/Editor/Guide/Docs/权重.md)。在[两节 IK 摆姿](MVoxel/Editor/Guide/Docs/骨骼.md)中给手脚打目标和弯向关键帧。在[全身蒙皮](MVoxel/Editor/Guide/Docs/全身蒙皮.md)中逐格调整骨段权重，保存绑定并烘焙动作副本。原骨架的动作可在动画窗口收藏和重定向。用[物理骨骼](MVoxel/Editor/Guide/Docs/物理骨骼.md)烘焙发束、尾巴与挂饰，用[布料](MVoxel/Editor/Guide/Docs/布料.md)制作旗帜和披风。
+**0.18.0 · 角色动画与物理烘焙**　打开[星港领航员](MVoxel/Editor/Guide/Docs/人体骨架.md)，选中任一身体部件查看全身骨架，选择骨盆播放下蹲动作。选中左手，打开检查器的「骨骼与变形 → 摆姿」调整手腕目标。绑定、蒙皮和物理工具在同一分区。自己的分件角色可用[人体绑定](MVoxel/Editor/Guide/Docs/人体绑定.md)建立层级，按关节选择刚性或[柔性蒙皮和权重笔刷](MVoxel/Editor/Guide/Docs/权重.md)。在[两节 IK 摆姿](MVoxel/Editor/Guide/Docs/骨骼.md)中给手脚打目标和弯向关键帧。在[全身蒙皮](MVoxel/Editor/Guide/Docs/全身蒙皮.md)中逐格调整骨段权重，保存绑定并烘焙动作副本。原骨架的动作可在动画窗口收藏和重定向。用[物理骨骼](MVoxel/Editor/Guide/Docs/物理骨骼.md)烘焙发束、尾巴与挂饰，用[布料](MVoxel/Editor/Guide/Docs/布料.md)制作旗帜和披风。
 
 **0.17.0 · 布尔建模与动作复用**　用隐藏工具体切孔、取交集或烘焙堆栈。动画支持接触区间和同名层级动作复用。连续镜头可用时域 OIDN，局部编辑可复用部分光照探针。
 

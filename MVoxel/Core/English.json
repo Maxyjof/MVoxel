@@ -1,4 +1,13 @@
 {
+  "骨骼与变形": "Rig & Deformation",
+  "两节 IK": "Two-bone IK",
+  "摆姿": "Pose",
+  "蒙皮": "Skin",
+  "绑定": "Bind",
+  "物理": "Physics",
+  "选择手脚或其他两节链的末端进行 IK 摆姿。": "Select a hand, foot or another two-bone chain tip to pose with IK.",
+  "骨架根": "Rig root",
+  "选择骨盆模型作为人体骨架的根。": "Select a pelvis model as the humanoid root.",
   "骨段碰撞半径": "Link collision radius",
   "0 只检查关节。1–4 格让整段避开身体和地面。": "Use 0 for joints only or 1–4 cells for the entire link against the body and floor.",
   "骨段无法避开身体，请减小半径、调整挂点或放慢动作。": "A link cannot clear the body. Reduce the radius, move the anchor or slow the motion.",

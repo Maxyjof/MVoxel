@@ -5125,7 +5125,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         DrawPrefabInspectorSection(selectedObject);
 
         var removeComponentIndex = -1;
-        if (_inspectorExpansionObjectId != selectedObject.Id)
+        var selectionChanged = _inspectorExpansionObjectId != selectedObject.Id;
+        if (selectionChanged)
         {
             _inspectorExpansionObjectId = selectedObject.Id;
             _expandedInspectorComponents.Clear();
@@ -5155,30 +5156,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             var actionWidth = menuWidth + (isTransformComponent ? 8F : controlHeight + 12F);
             var headerWidth = Math.Max(40F, totalHeaderWidth - actionWidth);
             var headerHeight = controlHeight + 8F;
-            var headerClicked = ImGui.InvisibleButton("##InspectorComponentHeader", new Vector2(headerWidth, headerHeight));
-            var headerMax = headerMin + new Vector2(totalHeaderWidth, headerHeight);
-            var expansionKey = GetInspectorComponentExpansionKey(component, componentIndex);
-            var expanded = _expandedInspectorComponents.Contains(expansionKey);
-            if (headerClicked)
-            {
-                if (expanded) _expandedInspectorComponents.Remove(expansionKey);
-                else _expandedInspectorComponents.Add(expansionKey);
-                expanded = !expanded;
-            }
-            var draw = ImGui.GetWindowDrawList();
-            var headerColor = ImGui.IsItemHovered() ? EditorPalette.AccentSoft : EditorPalette.PanelHeader;
-            draw.AddRectFilled(headerMin, headerMax, ToPackedColor(headerColor));
-            draw.AddLine(new Vector2(headerMin.X, headerMax.Y), headerMax,
-                ToPackedColor(EditorPalette.Border));
-            var triangleCenter = new Vector2(headerMin.X + 12F, headerMin.Y + headerHeight / 2F);
-            if (expanded)
-                draw.AddTriangleFilled(triangleCenter + new Vector2(-4F, -2F), triangleCenter + new Vector2(4F, -2F),
-                    triangleCenter + new Vector2(0F, 4F), ToPackedColor(EditorPalette.Text));
-            else
-                draw.AddTriangleFilled(triangleCenter + new Vector2(-2F, -4F), triangleCenter + new Vector2(-2F, 4F),
-                    triangleCenter + new Vector2(4F, 0F), ToPackedColor(EditorPalette.Text));
-            draw.AddText(headerMin + new Vector2(25F,
-                (headerHeight - ImGui.GetTextLineHeight()) * .5F), ToPackedColor(EditorPalette.Text), label);
+            var expanded = DrawInspectorHeader("##InspectorComponentHeader", label,
+                GetInspectorComponentExpansionKey(component, componentIndex), headerMin,
+                totalHeaderWidth, headerWidth, headerHeight, out var headerMax, out var draw);
 
             var resetComponent = false;
             ImGui.SetCursorScreenPos(new Vector2(headerMax.X - actionWidth,
@@ -5262,6 +5242,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             draw.AddRect(headerMin, new Vector2(headerMax.X, cardBottom), ToPackedColor(EditorPalette.Border), 2F);
             ImGui.Dummy(new Vector2(0F, Math.Max(4F, ImGui.GetStyle().ItemSpacing.Y)));
             ImGui.PopID();
+            if (isTransformComponent && HumanPart(selectedObject))
+                DrawRigInspector(selectedObject, selectionChanged);
         }
         ImGui.PopStyleVar();
 
@@ -5653,13 +5635,41 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         return _voxelModelReferenceCache;
     }
 
+    private bool DrawInspectorHeader(string id, string label, string expansionKey, Vector2 headerMin,
+        float totalHeaderWidth, float headerWidth, float headerHeight, out Vector2 headerMax, out ImDrawListPtr draw)
+    {
+        var headerClicked = ImGui.InvisibleButton(id, new Vector2(headerWidth, headerHeight));
+        headerMax = headerMin + new Vector2(totalHeaderWidth, headerHeight);
+        var expanded = _expandedInspectorComponents.Contains(expansionKey);
+        if (headerClicked)
+        {
+            if (expanded) _expandedInspectorComponents.Remove(expansionKey);
+            else _expandedInspectorComponents.Add(expansionKey);
+            expanded = !expanded;
+        }
+        draw = ImGui.GetWindowDrawList();
+        var headerColor = ImGui.IsItemHovered() ? EditorPalette.AccentSoft : EditorPalette.PanelHeader;
+        draw.AddRectFilled(headerMin, headerMax, ToPackedColor(headerColor));
+        draw.AddLine(new Vector2(headerMin.X, headerMax.Y), headerMax,
+            ToPackedColor(EditorPalette.Border));
+        var triangleCenter = new Vector2(headerMin.X + UiScale.Px(12F), headerMin.Y + headerHeight / 2F);
+        if (expanded)
+            draw.AddTriangleFilled(triangleCenter + new Vector2(-4F, -2F), triangleCenter + new Vector2(4F, -2F),
+                triangleCenter + new Vector2(0F, 4F), ToPackedColor(EditorPalette.Text));
+        else
+            draw.AddTriangleFilled(triangleCenter + new Vector2(-2F, -4F), triangleCenter + new Vector2(-2F, 4F),
+                triangleCenter + new Vector2(4F, 0F), ToPackedColor(EditorPalette.Text));
+        draw.AddText(headerMin + new Vector2(UiScale.Px(25F),
+            (headerHeight - ImGui.GetTextLineHeight()) * .5F), ToPackedColor(EditorPalette.Text), label);
+
+        return expanded;
+    }
+
     private void DrawComponentSummary(SceneObject selectedObject, ComponentRecord component)
     {
         if (SceneComponentTypes.IsTransform(component))
         {
             DrawTransformInputs(selectedObject);
-            DrawTwoBoneIk(selectedObject);
-            DrawHumanRig(selectedObject);
             return;
         }
 
@@ -5737,9 +5747,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 ? objectWorld.OccupiedVoxelCount : data.VoxelCount;
             ImGui.TextDisabled($"{voxelCount:N0}");
             DrawVoxelModifiers(selectedObject);
-            DrawFullSkin(selectedObject);
-            DrawFlagCloth(selectedObject);
-            DrawBoneDynamics(selectedObject);
             DrawModelBoolean(selectedObject);
             DrawModelMaterialSlots(selectedObject);
             if (changed)

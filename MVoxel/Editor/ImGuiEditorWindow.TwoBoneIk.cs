@@ -357,14 +357,13 @@ internal sealed partial class ImGuiEditorWindow
     private readonly double[] _ikPole = new double[3];
     private bool _ikRebind;
 
-    private void DrawTwoBoneIk(SceneObject item)
+    private void DrawTwoBoneIk(IkChain chain)
     {
-        var chain = FindIkChain(item);
-        if (chain is null || !ImGui.TreeNode(UiText.Get("两节 IK 摆姿"))) return;
+        var item = chain.End;
         _ikInspectorFrame = ImGui.GetFrameCount();
         try
         {
-            ImGui.Checkbox(UiText.Get("显示骨骼"), ref _showRig);
+            DrawChainSummary(chain);
             static VoxelCoord64 Point(double[] p) => new(checked((long)p[0]), checked((long)p[1]), checked((long)p[2]));
             void SetFields(VoxelCoord64 end, VoxelCoord64 pole)
             {
@@ -386,6 +385,7 @@ internal sealed partial class ImGuiEditorWindow
                             channels.FirstOrDefault(t => t.Parameter == "IkPole")?.SampleGridPosition(frame) ?? chain.Joint);
                 }
             }
+            if (chain.Binding != null) SameLineIfFits(UiText.Get("恢复绑定姿势"));
             if (chain.Binding is { } rest && ImGui.Button(UiText.Get("恢复绑定姿势")))
             {
                 var joint = TwoBoneIk.Offset(chain.Root, TwoBoneIk.Difference(rest.UpperVector, default));
@@ -397,8 +397,7 @@ internal sealed partial class ImGuiEditorWindow
             DrawTransformRow(UiText.Get("弯向"), _ikPole, 1, 12, (axis, value) => _ikPole[axis] = Math.Round(value),
                 UiText.Get("关节弯向的参考点，默认使用当前中间关节"));
             if (chain.Binding is not null) ImGui.Checkbox(UiText.Get("用当前姿势重新绑定"), ref _ikRebind);
-            DrawSkin(chain);
-            DrawContactRanges(chain);
+            if (chain.Binding != null) SameLineIfFits(UiText.Get("翻转弯向"));
             var binding = BindIk(chain, _ikRebind);
             if (ImGui.Button(UiText.Get("翻转弯向")))
             {
@@ -435,15 +434,17 @@ internal sealed partial class ImGuiEditorWindow
             if (!_ikRebind && ContactClip(chain) is { } context)
             {
                 var frame = AnimationEditFrame(context.Root, context.Animation);
-                ImGui.TextWrapped(context.Animation.ClipAsset);
-                if (ImGui.Button(UiText.Get("插入 IK 关键帧") + $" · {frame}###ik-key"))
+                var keyLabel = UiText.Get("插入 IK 关键帧") + $" · {frame}";
+                SameLineIfFits(keyLabel);
+                if (ImGui.Button(keyLabel + "###ik-key"))
                     KeyIk(chain, Point(_ikGoal), Point(_ikPole), frame, true, false);
+                ImGui.TextWrapped(context.Animation.ClipAsset);
             }
+            DrawContactRanges(chain);
         }
         catch (Exception ex) when (AnimationEditError(ex))
         {
             ImGui.TextWrapped(ex.Message);
         }
-        finally { ImGui.TreePop(); }
     }
 }
