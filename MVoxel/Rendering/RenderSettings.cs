@@ -4,6 +4,9 @@ using System.Text.Json.Serialization;
 
 namespace MVoxel.Rendering;
 
+/// <summary>OIDN 只处理完整的光追采样轮次。静帧导出始终在最终采样后执行。</summary>
+public enum OidnTrigger { Final, Progressive, Manual }
+
 /// <summary>
 /// 渲染相机的投影方式
 /// </summary>
@@ -634,6 +637,23 @@ public sealed class RenderSettings
     /// </summary>
     public float PathDenoiseStrength = 0.65F;
 
+    public bool PathOidn;
+    public OidnTrigger OidnTrigger = OidnTrigger.Final;
+    public int OidnStartSamples = 32;
+    public int OidnInterval = 64;
+    public float OidnBlend = 1F;
+
+    public void CopyDenoisingFrom(RenderSettings other)
+    {
+        PathOidn = other.PathOidn;
+        PathDenoising = other.PathDenoising;
+        PathDenoiseStrength = other.PathDenoiseStrength;
+        OidnTrigger = other.OidnTrigger;
+        OidnStartSamples = other.OidnStartSamples;
+        OidnInterval = other.OidnInterval;
+        OidnBlend = other.OidnBlend;
+    }
+
     /// <summary>
     /// 是否启用渲染视图的 Bloom 辉光，实时渲染和路径追踪都可使用
     /// </summary>
@@ -973,6 +993,10 @@ public sealed class RenderSettings
         GlassReflectionBounces = Math.Clamp(GlassReflectionBounces, 1, 3);
         GlassReflectionAmbient = Math.Clamp(GlassReflectionAmbient, 0F, 2F);
         GlassReflectionOcclusion = Math.Clamp(GlassReflectionOcclusion, 0F, 1F);
+        if (!Enum.IsDefined(OidnTrigger)) OidnTrigger = OidnTrigger.Final;
+        OidnStartSamples = Math.Clamp(OidnStartSamples, 1, 16384);
+        OidnInterval = Math.Clamp(OidnInterval, 1, 16384);
+        OidnBlend = float.IsFinite(OidnBlend) ? Math.Clamp(OidnBlend, 0F, 1F) : 1F;
         PathDenoiseStrength = Math.Clamp(PathDenoiseStrength, 0F, 1F);
         BloomIntensity = Math.Clamp(BloomIntensity, 0F, 2F);
         BloomThreshold = Math.Clamp(BloomThreshold, 0F, 8F);

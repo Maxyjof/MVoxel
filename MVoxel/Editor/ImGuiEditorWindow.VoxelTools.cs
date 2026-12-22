@@ -58,8 +58,6 @@ internal sealed partial class ImGuiEditorWindow
     private bool _settingsToggleAo;
     private bool _settingsTogglePalette;
     private bool _settingsToggleGround;
-    private bool _settingsTogglePath;
-    private bool _settingsTogglePathDenoise;
     private bool _settingsToggleDof;
     private bool _settingsToggleMis;
     private bool _settingsToggleEmissive;
@@ -270,8 +268,6 @@ internal sealed partial class ImGuiEditorWindow
         _settingsToggleAo = settings.AmbientOcclusionEnabled;
         _settingsTogglePalette = settings.PaletteShading;
         _settingsToggleGround = settings.ShowGround;
-        _settingsTogglePath = settings.PathTracingEnabled;
-        _settingsTogglePathDenoise = settings.PathDenoising;
         _settingsToggleDof = settings.DepthOfField;
         _settingsToggleMis = settings.SunDirectLighting;
         _settingsToggleEmissive = settings.EmissiveVoxels;
@@ -2833,7 +2829,11 @@ internal sealed partial class ImGuiEditorWindow
 
             StartupTimeline.Mark(StartupTimeline.MilestoneRenderFrame);
             renderHealth.MarkDrawable(_gpuState.DeviceGeneration);
-            if (_renderViewportDrawn) DrawPipelineImage(drawList, pipeline, frameOrigin, frameSize);
+            if (_renderViewportDrawn)
+            {
+                if (_capturePath is null) UpdatePreviewDenoise(pipeline, renderSettings, cameraNavigating || settingsInteracting);
+                DrawDenoiseImage(drawList, pipeline, frameOrigin, frameSize);
+            }
             if (pathFrameWatch.Elapsed.TotalMilliseconds >= 30.0)
             {
                 MVoxelLog.Info($"渲染视图帧分解：总计 {pathFrameWatch.Elapsed.TotalMilliseconds:0.0}ms，" +
@@ -4831,12 +4831,9 @@ internal sealed partial class ImGuiEditorWindow
     private void DrawPathTraceSection(RenderSettings settings)
     {
         ImGui.SeparatorText(UiText.Get("渐进式路径追踪"));
-        Toggle(UiText.Get("启用路径追踪渲染"), ref _settingsTogglePath, value =>
-        {
-            settings.PathTracingEnabled = value;
-        });
+        InspectorToggle(UiText.Get("启用路径追踪渲染"), ref settings.PathTracingEnabled);
         SliderInt(UiText.Get("每帧样本数"), ref settings.PathSamplesPerFrame, 1, 8);
-        SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 64, 16384, "%d spp");
+        SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 16, 16384, "%d spp");
         InspectorToggle(UiText.Get("自适应采样"), ref settings.PathAdaptiveSampling);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("上限至少 256 时，按像素噪声分配样本。更改上限会重新累积。"));
         SliderFloat(UiText.Get("内部分辨率倍率"), ref settings.ResolutionScale, 0.25F, 1F, "%.2f×");
@@ -4847,10 +4844,7 @@ internal sealed partial class ImGuiEditorWindow
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("路径权重低于此值时提前终止，并做无偏存活判定"));
         SliderFloat(UiText.Get("辐射度截断（消防萤火虫）"), ref settings.RadianceClamp, 1F, 200F, "%.1f");
-        Toggle(UiText.Get("快速降噪（渲染视图）"), ref _settingsTogglePathDenoise, value => settings.PathDenoising = value);
-        SliderFloat(UiText.Get("降噪强度"), ref settings.PathDenoiseStrength, 0F, 1F, "%.2f");
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(UiText.Get("保边缘邻域滤波，不增加路径样本，导出画面也使用"));
+        DrawDenoiseSettings(settings, _project is null ? _editorSettings.ExportRenderSettings : _projectSettings.ExportRenderSettings);
     }
 
     private void DrawGlobalMaterialSection(RenderSettings settings)

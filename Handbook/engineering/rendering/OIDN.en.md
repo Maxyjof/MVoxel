@@ -2,13 +2,31 @@
 
 [中文操作指南](OIDN.md) · [Download MVoxel for Windows](https://maxyjof.itch.io/mvoxel)
 
-Look at the reflection just below the red umbrella. The left half and the right half both use 32 samples. We’ll export this pair and inspect the light, surface and depth data in MVoxel 0.19.0 for Windows.
+Look at the reflection just below the red umbrella. The left half and the right half both use 32 samples. We’ll export this pair and inspect the light, surface and depth data in MVoxel 0.20.0 for Windows. The export screenshots show the 0.19.0 layout. You can still follow the same steps.
 
 ![The same street at 32 samples, unfiltered on the left and denoised on the right](images/oidn/split.jpg)
 
 ## 1. Keep the camera still
 
 Create a project from **Neon Street**. Open the **Render** tab. Check the camera at the top of the view and set **Aspect Ratio** to **16:9**. Keep the shop signs and the puddles in frame. Leave this camera in place for every export.
+
+## Compare denoising in the Render view
+
+1. Click **Denoising Settings** at the bottom of the Render view. Set **Denoiser** to **Intel OIDN (CPU)**. This enables path tracing.
+2. Set **Run OIDN** to **Manual**. Return to the view, hold the camera still and click **Denoise Now**. Once the result appears, choose **Original**, **Denoised** or **Split View** at the bottom.
+3. The left side shows the original and the right shows the result from the same samples. Drag the divider across the lettering and reflections. Double-click the divider to center it. If fine lines soften, lower **OIDN Blend** and denoise again. A value of 0 keeps the original and 1 uses the full result.
+
+The status shows samples per pixel (spp) for the processed image. The time in milliseconds covers the entire operation from image readback through CPU filtering to display, including time waiting for the view to update. Widen the view if the comparison controls or timing are hidden.
+
+For automatic updates, choose **After Sampling** or **Progressive**. Progressive mode first runs at **Start at Sample**, then tries again after each **Sample interval** and processes the final image when sampling finishes. A starting value at or above the sample limit gives only the final pass. **Interactive Fast Denoise** uses the GPU while you wait. OIDN still works from the raw samples.
+
+## Set preview and export independently
+
+In Project Settings, **Render View** controls the preview and **Render Export View** controls output. **Copy Denoising to Export** transfers the denoising settings, keeps the export sample limit and clears temporary overrides. OIDN runs after sampling for current-camera PNG and EXR and all-camera PNG. HDR and video skip OIDN.
+
+Editing sampling or denoising in **Render → Export → Image** changes the heading to **Sampling & Denoise · Temporary**. The changes survive closing the dialog and last only while this project stays open. Click **Use Project Settings** to clear them. The **Project → Export** shortcuts use the project export settings.
+
+In the image export dialog, **Configure Export Denoising** opens the project defaults. If temporary overrides are active, select **Use Project Settings** first.
 
 ## 2. Save an unfiltered reference
 

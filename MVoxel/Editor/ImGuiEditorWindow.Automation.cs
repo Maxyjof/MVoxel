@@ -153,11 +153,28 @@ internal sealed partial class ImGuiEditorWindow
         new("environment.preset", UiText.Get("渲染"), UiText.Get("环境预设库"), UiText.Get("导入预设"),
             [Param("action", "string", true, "export / import / apply"), Param("path", "string", true, "*.mvenv"),
              Param("name", "string", false, UiText.Get("预设名称")), Param("cover", "string", false, "PNG")]),
+        new("render.denoise", UiText.Get("渲染"), UiText.Get("OIDN 降噪"), "Preview / Export · GPU / OIDN",
+            [Param("target", "string", false, "preview / export"),
+             Param("pathTracing", "boolean", false, UiText.Get("启用路径追踪")),
+             Param("maxSamples", "integer", false, "16–16384 spp"),
+             Param("denoise", "boolean", false, UiText.Get("快速降噪")),
+             Param("strength", "number", false, "GPU · 0–1"),
+             Param("oidn", "boolean", false, "Intel Open Image Denoise"),
+             Param("blend", "number", false, "OIDN · 0–1"),
+             Param("trigger", "string", false, "preview · Final / Progressive / Manual"),
+             Param("startSamples", "integer", false, "preview · 1–16384 spp"),
+             Param("interval", "integer", false, "preview · 1–16384 spp"),
+             Param("view", "string", false, "preview · result / original / split"),
+             Param("split", "number", false, "preview · 0.02–0.98"),
+             Param("now", "boolean", false, "preview · OIDN")]),
         new("render.exportDialog", UiText.Get("渲染"), UiText.Get("导出对话框"), "PNG / EXR · OIDN",
             [Param("format", "string", false, "png / exr"),
              Param("oidn", "boolean", false, "Intel Open Image Denoise"),
              Param("pathTracing", "boolean", false, UiText.Get("启用路径追踪")),
              Param("denoise", "boolean", false, "PNG · GPU"),
+             Param("blend", "number", false, "OIDN · 0–1"),
+             Param("strength", "number", false, "GPU · 0–1"),
+             Param("reset", "boolean", false, UiText.Get("恢复项目设置")),
              Param("samples", "integer", false, "16–16384 spp"),
              Param("width", "integer", false, "16–8192 px"),
              Param("height", "integer", false, "16–8192 px"),
@@ -723,6 +740,7 @@ internal sealed partial class ImGuiEditorWindow
             "model.materials.get" => GetModelMaterials(payload),
             "model.materials.bind" => BindModelMaterial(payload),
             "environment.preset" => ManageEnvironmentPreset(payload),
+            "render.denoise" => ControlDenoising(payload),
             "render.exportDialog" => ControlImageExportDialog(payload),
             "render.settings.get" => DescribeRenderSettings(),
             "render.effectiveSettings" => DescribeEffectiveRenderSettings(),
@@ -1924,39 +1942,120 @@ internal sealed partial class ImGuiEditorWindow
                 throw new ArgumentException(UiText.Format($"不支持参数：{property.Name}，材质参数请用 material.set 修改"));
     }
 
+    // 先验证完整请求，再更新项目或会话临时设置。缺省与传入无效值需要区分。
+    private static bool? RenderFlag(JsonElement args, string name) =>
+        !args.TryGetProperty(name, out _) ? null : ReadBoolean(args, name) ?? throw new ArgumentException($"{name}: boolean");
+
+    private static int? RenderInteger(JsonElement args, string name, int min, int max)
+    {
+        if (!args.TryGetProperty(name, out var value)) return null;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var n) || n < min || n > max)
+            throw new ArgumentException($"{name}: {min}–{max}");
+        return n;
+    }
+
+    private static float? RenderRatio(JsonElement args, string name, double min = 0, double max = 1)
+    {
+        if (!args.TryGetProperty(name, out _)) return null;
+        if (ReadNumber(args, name) is not { } n || !double.IsFinite(n) || n < min || n > max)
+            throw new ArgumentException($"{name}: {min}–{max}");
+        return (float)n;
+    }
+
+    private object ControlDenoising(JsonElement args) => RunOnUi(() =>
+    {
+        RequireProject();
+        var target = args.TryGetProperty("target", out _) ? ReadString(args, "target") : "preview";
+        if (target is not ("preview" or "export")) throw new ArgumentException("target: preview / export");
+        var preview = target == "preview";
+        if (preview)
+            RequireAutomationArguments(args, "render.denoise", "commandId", "target", "pathTracing", "maxSamples",
+                "oidn", "denoise", "strength", "blend", "trigger", "startSamples", "interval", "view", "split", "now");
+        else
+            RequireAutomationArguments(args, "render.denoise", "commandId", "target", "pathTracing", "maxSamples",
+                "oidn", "denoise", "strength", "blend");
+        var render = preview ? _renderSettings : _projectSettings.ExportRenderSettings;
+        var pathTracing = RenderFlag(args, "pathTracing");
+        var samples = RenderInteger(args, "maxSamples", 16, 16384);
+        var oidn = RenderFlag(args, "oidn");
+        var denoise = RenderFlag(args, "denoise");
+        var strength = RenderRatio(args, "strength");
+        var blend = RenderRatio(args, "blend");
+        OidnTrigger? trigger = args.TryGetProperty("trigger", out _) ? ReadString(args, "trigger")?.ToLowerInvariant() switch
+        {
+            "final" => OidnTrigger.Final,
+            "progressive" => OidnTrigger.Progressive,
+            "manual" => OidnTrigger.Manual,
+            _ => throw new ArgumentException("trigger: Final / Progressive / Manual")
+        } : null;
+        var startSamples = RenderInteger(args, "startSamples", 1, 16384);
+        var interval = RenderInteger(args, "interval", 1, 16384);
+        var view = ReadString(args, "view");
+        if (args.TryGetProperty("view", out _) && view is not ("result" or "original" or "split"))
+            throw new ArgumentException("view: result / original / split");
+        var split = RenderRatio(args, "split", .02, .98);
+        var now = RenderFlag(args, "now") ?? false;
+        if (now && (!(pathTracing ?? render.PathTracingEnabled) || !(oidn ?? render.PathOidn)))
+            throw new ArgumentException("now: pathTracing=true + oidn=true");
+
+        if (pathTracing.HasValue || samples.HasValue || oidn.HasValue || denoise.HasValue ||
+            strength.HasValue || blend.HasValue || trigger.HasValue || startSamples.HasValue || interval.HasValue)
+        {
+            render.PathTracingEnabled = pathTracing ?? render.PathTracingEnabled;
+            render.PathMaxAccumulatedSamples = samples ?? render.PathMaxAccumulatedSamples;
+            render.PathOidn = oidn ?? render.PathOidn;
+            render.PathDenoising = denoise ?? render.PathDenoising;
+            render.PathDenoiseStrength = strength ?? render.PathDenoiseStrength;
+            render.OidnBlend = blend ?? render.OidnBlend;
+            render.OidnTrigger = trigger ?? render.OidnTrigger;
+            render.OidnStartSamples = startSamples ?? render.OidnStartSamples;
+            render.OidnInterval = interval ?? render.OidnInterval;
+            if (preview) SyncSettingsToggles();
+            else ResetDialogRenderSettings();
+            SaveProjectSettings(propagateErrors: true);
+        }
+        if (view is not null) _oidnView = view;
+        if (split.HasValue) _oidnSplit = split.Value;
+        if (now) RequestPreviewDenoise();
+        return new
+        {
+            target, pathTracing = render.PathTracingEnabled, maxSamples = render.PathMaxAccumulatedSamples,
+            oidn = render.PathOidn, denoise = render.PathDenoising, strength = render.PathDenoiseStrength, blend = render.OidnBlend,
+            trigger = preview ? render.OidnTrigger.ToString() : null,
+            startSamples = preview ? render.OidnStartSamples : (int?)null,
+            interval = preview ? render.OidnInterval : (int?)null,
+            view = preview ? _oidnView : null, split = preview ? _oidnSplit : (float?)null,
+            preview = preview ? DescribeOidnPreview() : null
+        };
+    });
+
     private object ControlImageExportDialog(JsonElement args) => RunOnUi(() =>
     {
         RequireProject();
         RequireScene();
         RequireAutomationArguments(args, "render.exportDialog", "commandId", "format", "oidn", "pathTracing",
-            "denoise", "samples", "width", "height", "visible", "submit");
+            "denoise", "samples", "width", "height", "visible", "submit", "reset", "blend", "strength");
         var settings = _projectSettings ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
-        var render = settings.ExportRenderSettings;
-
-        bool? Flag(string name) => !args.TryGetProperty(name, out _) ? null :
-            ReadBoolean(args, name) ?? throw new ArgumentException($"{name}: boolean");
-        int? Number(string name, int max)
-        {
-            if (!args.TryGetProperty(name, out var value)) return null;
-            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var n) || n < 16 || n > max)
-                throw new ArgumentException($"{name}: 16–{max}");
-            return n;
-        }
-
         var format = ReadString(args, "format");
-        var submit = Flag("submit") ?? false;
+        var submit = RenderFlag(args, "submit") ?? false;
         if ((args.TryGetProperty("format", out _) && format is not ("png" or "exr")) ||
             (submit && (format ?? settings.ExportDialogFormat) is not ("png" or "exr")))
             throw new ArgumentException("format: png / exr");
-        var width = Number("width", 8192);
-        var height = Number("height", 8192);
+        var width = RenderInteger(args, "width", 16, 8192);
+        var height = RenderInteger(args, "height", 16, 8192);
         if (width.HasValue != height.HasValue) throw new ArgumentException("width + height");
-        var samples = Number("samples", 16384);
-        var visible = Flag("visible");
-        var oidn = Flag("oidn");
-        var pathTracing = Flag("pathTracing");
-        var denoise = Flag("denoise");
-
+        var samples = RenderInteger(args, "samples", 16, 16384);
+        var visible = RenderFlag(args, "visible");
+        var oidn = RenderFlag(args, "oidn");
+        var pathTracing = RenderFlag(args, "pathTracing");
+        var denoise = RenderFlag(args, "denoise");
+        var blend = RenderRatio(args, "blend");
+        var strength = RenderRatio(args, "strength");
+        if (RenderFlag(args, "reset") == true) ResetDialogRenderSettings();
+        var render = GetDialogRenderSettings(oidn.HasValue || samples.HasValue || pathTracing.HasValue ||
+            denoise.HasValue || blend.HasValue || strength.HasValue);
+        if (strength.HasValue) render.PathDenoiseStrength = strength.Value;
+        if (blend.HasValue) render.OidnBlend = blend.Value;
         if (format is not null) settings.ExportDialogFormat = format;
         if (width.HasValue && height.HasValue)
         {
@@ -1967,7 +2066,7 @@ internal sealed partial class ImGuiEditorWindow
         if (samples.HasValue) render.PathMaxAccumulatedSamples = samples.Value;
         if (pathTracing.HasValue) render.PathTracingEnabled = pathTracing.Value;
         if (denoise.HasValue) render.PathDenoising = denoise.Value;
-        if (oidn.HasValue) settings.ExportDialogOidn = oidn.Value;
+        if (oidn.HasValue) render.PathOidn = oidn.Value;
         if (visible.HasValue) _showExportDialog = visible.Value;
         string? path = null;
         if (submit)
@@ -1981,7 +2080,8 @@ internal sealed partial class ImGuiEditorWindow
         var (size, scale) = ResolveExportCanvas();
         return new
         {
-            format = settings.ExportDialogFormat, oidn = settings.ExportDialogOidn,
+            format = settings.ExportDialogFormat, oidn = render.PathOidn, blend = render.OidnBlend,
+            overrides = HasDialogRenderOverrides, strength = render.PathDenoiseStrength,
             pathTracing = render.PathTracingEnabled, denoise = render.PathDenoising,
             samples = render.PathMaxAccumulatedSamples, visible = _showExportDialog,
             width = Math.Max(16, (int)(size.X * scale)), height = Math.Max(16, (int)(size.Y * scale)),
@@ -2134,6 +2234,12 @@ internal sealed partial class ImGuiEditorWindow
             softFillDistance = settings.SoftFillDistance,
             adaptiveSampling = settings.PathAdaptiveSampling,
             denoise = settings.PathDenoising,
+            strength = settings.PathDenoiseStrength,
+            oidn = settings.PathOidn,
+            blend = settings.OidnBlend,
+            trigger = settings.OidnTrigger.ToString(),
+            startSamples = settings.OidnStartSamples,
+            interval = settings.OidnInterval,
         };
     }
 

@@ -27,6 +27,28 @@
 - `material.presets` 列出可用预设。`material.createPreset {"preset":"frosted-glass","path":"Materials/Frost.material"}` 新建磨砂玻璃，路径相对 Assets。
 - 在「探针 GI 中庭」使用 `probe.fit {"padding":3}` 预览覆盖范围和射线数，附加 `"commit":true` 应用。多个探针时指定 id 或 name。
 
+## 预览与导出降噪配置
+
+打开项目后，使用 `editor.exec` 调用 `render.denoise`。默认目标 `preview` 是项目渲染窗口，`export` 是项目静帧导出默认值。只传目标即可查询，修改参数会保存到当前项目。以下请求各自独立执行。
+
+```json
+{"commandId":"render.denoise","arguments":{"target":"preview","pathTracing":true,"maxSamples":128,"denoise":true,"strength":0.65,"oidn":true,"blend":1,"trigger":"Progressive","startSamples":32,"interval":32}}
+```
+
+```json
+{"commandId":"render.denoise","arguments":{"target":"export","pathTracing":true,"maxSamples":256,"oidn":true,"blend":0.9}}
+```
+
+两种目标都接受 `maxSamples`（16–16384）、`pathTracing`、`denoise`（快速降噪）、`strength`（快速降噪强度，0–1）、`oidn` 和 `blend`（OIDN 混合比例，0 为原图，1 为完全降噪）。开启 OIDN 后，预览累积期间可以使用快速降噪，静帧导出跳过快速降噪。`render.settings.get` 和 `render.effectiveSettings` 也返回预览配置字段。
+
+预览专用的 `trigger` 接受 `Final`（采样结束）、`Progressive`（从 `startSamples` 开始、每隔 `interval` 个样本）或 `Manual`（手动）。起始样本数和间隔均为 1–16384 的整数。先用 `ui.setCenterTab` 切到 `render`，启用路径追踪和 OIDN，再请求立即处理并查看分屏。
+
+```json
+{"commandId":"render.denoise","arguments":{"now":true,"view":"split","split":0.5}}
+```
+
+`view` 可选 `original`、`result` 或 `split`，`split` 为分隔线相对位置（0.02–0.98）。只切换显示或移动分隔线不会修改项目配置。发送空参数 `{}` 后检查返回的 `preview` 状态。`requested` 表示等待处理，`running` 表示后台处理中，`error` 为失败原因。确认 `ready=true` 后再截图。渐进模式下 `samples` 是预览图的采样数，可能落后于正在累积的 `accumulated`。要取最终结果，请等待 `samples` 达到 `maxSamples`。
+
 ## 编辑器静帧导出
 
 在已打开的项目中用 `editor.exec` 配置当前相机的导出对话框。下面的请求会显示窗口，便于确认出图设置。
@@ -36,6 +58,8 @@
 ```
 
 再次调用同一命令，传入 `{"submit":true}` 即可按当前设置排队。返回的 `path` 是项目 `Assets/Exports` 下的预定路径。用空参数 `{}` 查看当前设置、等待数量 `queued`、正在导出的 `activePath`、暂停标志 `paused` 和状态栏 `status`。提交成功仅表示进入队列，交付前请确认已生成文件。
+
+默认继承项目静帧导出配置。传入 `oidn`、`blend`、`strength`、`samples`、`pathTracing` 或 `denoise` 会产生会话临时覆盖，返回 `overrides` 表明是否启用。传 `{"reset":true}` 恢复继承，格式和尺寸仍保留。同一次请求设置新的临时参数时，先恢复继承再应用新值。
 
 格式可选 `png` 或 `exr`，采样上限为 16–16384。自定义尺寸需同时提供宽和高，各为 16–8192 像素。其余参数按需修改。要导出未降噪的光追 PNG 作为对照，可传入 `{"format":"png","pathTracing":true,"denoise":false,"oidn":false,"submit":true}`。
 

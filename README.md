@@ -10,7 +10,9 @@ MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯�
 
 Windows 绿色包请完整解压到可写目录。个人数据位于程序旁的 `MVoxelData`，新工程默认在 `Projects`。升级前请备份这两个目录及另存的项目。
 
-**Windows 0.19.0 · [在编辑器中降噪与导出多通道 EXR](MVoxel/Editor/Guide/Docs/资产与渲染.md#雨夜霓虹降噪与分层合成)**　在「雨夜霓虹商业街」打开「渲染 → 导出 → 图像」，选择当前相机的 PNG 或 EXR，勾选「OIDN 降噪」并设置采样数。在「项目资产 → 导出」选中成图，可在检查器中预览 PNG，或用 EXR 的「预览通道」切换 RGB 和 Denoised，对比同一次采样的原图和降噪图。
+**Windows 0.20.0 · [在渲染视图对比 OIDN 降噪](Handbook/engineering/rendering/OIDN.md)**　点击「渲染 → 降噪设置」，选择 Intel OIDN (CPU)，回到视图点击「立即降噪」。选择「分屏对比」，拖动分隔线查看原图和结果，双击分隔线复位。预览和导出独立设置。点击「复制降噪到导出」可沿用预览效果，保留导出采样数。
+
+**[在编辑器中降噪与导出多通道 EXR](MVoxel/Editor/Guide/Docs/资产与渲染.md#雨夜霓虹降噪与分层合成)**　在「雨夜霓虹商业街」打开「渲染 → 导出 → 图像」，选择当前相机的 PNG 或 EXR，勾选「OIDN 降噪」并设置采样数。在「项目资产 → 导出」选中成图，可在检查器中预览 PNG，或用 EXR 的「预览通道」切换 RGB 和 Denoised，对比同一次采样的原图和降噪图。
 
 **[用 CLI 隐藏编辑器并录制动画](Handbook/automation/CLI.md)**　运行 `MVoxel.Cli.exe --tools` 查看 AI 可调用的工具。用 `--headless 项目目录 --screenshot 界面.png` 抓取完整界面，或用 `--record 动作.mp4 --clip 骨盆` 逐帧录制角色动作。
 

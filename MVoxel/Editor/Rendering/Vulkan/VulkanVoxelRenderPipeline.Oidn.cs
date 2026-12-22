@@ -53,19 +53,134 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         return rgb;
     }
 
+    private static long _nextOidnGeneration;
+    internal long OidnGeneration { get; private set; } = Interlocked.Increment(ref _nextOidnGeneration);
+    private bool _oidnPreviewReady;
+    private float[]? _oidnDisplayParameters;
+    private OidnOutput? _oidnRaw, _oidnFiltered;
+    internal nint OidnRawTextureId => _oidnPreviewReady ? _oidnRaw!.Texture : 0;
+    internal nint OidnPreviewTextureId => _oidnPreviewReady ? _oidnFiltered!.Texture : 0;
+    internal bool CanBeginPreviewDenoise => !_disposed && !_editingView && _context is { IsDeviceLost: false } &&
+        _imguiRenderer != null && _accumulationInitialized && !_displayRefreshPending && !_pathRoundOpen &&
+        AccumulatedSamples > 0 && _postPipeline.Handle != 0 && _lastParameters is { } snapshot &&
+        snapshot[VoxelRenderParameters.ModePath] > .5F;
+
+    private void InvalidateOidnPreview()
+    {
+        OidnGeneration = Interlocked.Increment(ref _nextOidnGeneration);
+        _oidnDisplayParameters = null;
+        _oidnPreviewReady = false;
+    }
+
+    // 原图和滤波图来自同一完整轮。后台计算时允许正常采样，不能重新从正在写入的累积图取原图。
+    internal sealed record OidnPreview(float[] Raw, float[] Denoised, long Generation, int Samples, float[] Parameters);
+
+    internal Task<OidnPreview> BeginPreviewDenoise(float blend)
+    {
+        if (!CanBeginPreviewDenoise) throw new InvalidOperationException("OIDN requires a complete path-traced image.");
+        int width = checked((int)_outputWidth), height = checked((int)_outputHeight);
+        var generation = OidnGeneration;
+        var samples = AccumulatedSamples;
+        var snapshot = (float[])(_oidnDisplayParameters ?? _lastParameters!).Clone();
+        var source = ReadLinearHdr();
+        return Task.Run(() => new OidnPreview(source, Filter(source, width, height, blend), generation, samples, snapshot));
+    }
+
     // 只有 CPU 滤波在工作线程运行。导出管线在结果返回前保留原始累积与辅助通道。
-    internal Task<float[]> BeginExportDenoise(int targetSamples)
+    internal Task<float[]> BeginExportDenoise(int targetSamples, float blend = 1F)
     {
         if (!_accumulationInitialized || _pathRoundOpen || AccumulatedSamples != targetSamples)
             throw new InvalidOperationException("OIDN requires a complete path-traced image.");
         int width = checked((int)_outputWidth), height = checked((int)_outputHeight);
         var source = ReadLinearHdr();
-        return Task.Run(() => OidnDenoiser.Denoise(source, width, height));
+        return Task.Run(() => Filter(source, width, height, blend));
     }
 
-    internal void ShowDenoisedExport(float[] rgb)
+    private static float[] Filter(float[] source, int width, int height, float blend)
     {
-        if (_api is not { } api || _lastParameters is not { } snapshot ||
+        if (!float.IsFinite(blend) || blend < 0F || blend > 1F) throw new ArgumentOutOfRangeException(nameof(blend));
+        if (blend == 0F) return source;
+        var result = OidnDenoiser.Denoise(source, width, height);
+        if (blend < 1F)
+            for (var i = 0; i < result.Length; i++) result[i] = float.Lerp(source[i], result[i], blend);
+        return result;
+    }
+
+    // 两个独立的显示目标按输出尺寸复用，切换比较或继续采样都不改写正常视口。
+    private sealed class OidnOutput
+    {
+        internal Image Image;
+        internal DeviceMemory Memory;
+        internal ImageView View;
+        internal nint Texture;
+        internal bool Readable;
+    }
+
+    private OidnOutput CreateOidnOutput(Vk api)
+    {
+        ImageCreateInfo info = new()
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            Extent = new Extent3D(_outputWidth, _outputHeight, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit,
+            Tiling = ImageTiling.Optimal,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit,
+            SharingMode = SharingMode.Exclusive,
+            InitialLayout = ImageLayout.Undefined
+        };
+        OidnOutput? output = new();
+        try
+        {
+            Check(api.CreateImage(_device, in info, null, out var image), "Create OIDN preview");
+            output.Image = image;
+            api.GetImageMemoryRequirements(_device, image, out var requirements);
+            output.Memory = AllocateMemory(requirements, MemoryPropertyFlags.DeviceLocalBit);
+            Check(api.BindImageMemory(_device, image, output.Memory, 0), "Bind OIDN preview");
+            output.View = CreateImageView(image, info.Format);
+            output.Texture = _imguiRenderer!.RegisterExternalTexture(output.View);
+            return output;
+        }
+        catch
+        {
+            ReleaseOidnOutput(api, ref output);
+            throw;
+        }
+    }
+
+    private void ReleaseOidnOutput(Vk api, ref OidnOutput? output)
+    {
+        if (output == null) return;
+        if (output.Texture != 0) _imguiRenderer?.UnregisterTexture(output.Texture);
+        if (output.View.Handle != 0) api.DestroyImageView(_device, output.View, null);
+        if (output.Image.Handle != 0) api.DestroyImage(_device, output.Image, null);
+        if (output.Memory.Handle != 0) api.FreeMemory(_device, output.Memory, null);
+        output = null;
+    }
+
+    internal bool ShowDenoisedPreview(OidnPreview result)
+    {
+        if (_disposed || _context is not { IsDeviceLost: false } || _api is not { } api ||
+            result.Generation != OidnGeneration || result.Samples > AccumulatedSamples) return false;
+        // 后台滤波期间可能又发出了采样提交，先等环形参数槽和描述符不再被读取。
+        WaitForComputeIdle();
+        _oidnPreviewReady = false;
+        _oidnRaw ??= CreateOidnOutput(api);
+        _oidnFiltered ??= CreateOidnOutput(api);
+        UploadOidnDisplay(result.Raw, result.Parameters, _oidnRaw);
+        UploadOidnDisplay(result.Denoised, result.Parameters, _oidnFiltered);
+        _oidnPreviewReady = true;
+        return true;
+    }
+
+    internal void ShowDenoisedExport(float[] rgb) => UploadOidnDisplay(rgb, _lastParameters, null);
+
+    private void UploadOidnDisplay(float[] rgb, float[]? snapshot, OidnOutput? output)
+    {
+        if (_api is not { } api || snapshot == null ||
             rgb.LongLength != (long)_outputWidth * _outputHeight * 3)
             throw new InvalidOperationException("Invalid OIDN export target.");
         var size = checked((ulong)_outputWidth * _outputHeight * 8);
@@ -88,7 +203,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             }
             finally { api.UnmapMemory(_device, memory); }
 
-            DisplayOidnResult(api, staging, snapshot);
+            DisplayOidnResult(api, staging, snapshot, output);
         }
         finally
         {
@@ -101,7 +216,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             : throw new InvalidDataException("OIDN returned a non-finite color.");
     }
 
-    private void DisplayOidnResult(Vk api, VkBuffer staging, float[] snapshot)
+    private void DisplayOidnResult(Vk api, VkBuffer staging, float[] snapshot, OidnOutput? output)
     {
         ImageCreateInfo info = new()
         {
@@ -128,7 +243,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             memory = AllocateMemory(requirements, MemoryPropertyFlags.DeviceLocalBit);
             Check(api.BindImageMemory(_device, image, memory, 0), "Bind OIDN HDR image");
             view = CreateImageView(image, info.Format);
-            RenderOidnDisplayPass(api, staging, image, view, snapshot);
+            RenderOidnDisplayPass(api, staging, image, view, snapshot, output);
         }
         finally
         {
@@ -138,17 +253,17 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         }
     }
 
-    private void RenderOidnDisplayPass(Vk api, VkBuffer staging, Image image, ImageView view, float[] snapshot)
+    private void RenderOidnDisplayPass(Vk api, VkBuffer staging, Image image, ImageView view, float[] snapshot, OidnOutput? output)
     {
-        // ReadLinearHdr 的同队列立即提交已等完所有采样和预览提交，离线管线没有并行录制。
-        // 只替换一个已空闲槽位的 binding 4，立即提交栅栏完成后恢复，再释放临时图。
+        // 调用者已等待采样提交。只替换空闲槽位的输入和输出，栅栏完成后恢复。
         const int slot = 0;
         var set = _ringSets[slot];
         var parameters = (float[])snapshot.Clone();
         parameters[VoxelRenderParameters.DenoiseEnabled] = 0F;
         parameters[VoxelRenderParameters.DisplayPass] = 1F;
         UploadParameters(slot, parameters);
-        BindHdr(view);
+        BindImage(4, view);
+        if (output != null) BindImage(2, output.View);
         try
         {
             _context!.ExecuteImmediate(command =>
@@ -178,20 +293,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
                 barrier.DstAccessMask = AccessFlags.ShaderReadBit;
                 api.CmdPipelineBarrier(command, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit,
                     0, 0, null, 0, null, 1, in barrier);
-                RecordDisplayPass(api, command, set, (int)_outputWidth, (int)_outputHeight);
+                RecordDisplayPass(api, command, set, (int)_outputWidth, (int)_outputHeight, output);
             });
             if (_context.IsDeviceLost) throw new InvalidOperationException("Vulkan device lost during OIDN upload.");
         }
-        finally { BindHdr(_accumulationView); }
+        finally
+        {
+            BindImage(4, _accumulationView);
+            if (output != null) BindImage(2, _outputView);
+        }
 
-        void BindHdr(ImageView target)
+        void BindImage(uint binding, ImageView target)
         {
             DescriptorImageInfo input = new(default, target, ImageLayout.General);
             WriteDescriptorSet write = new()
             {
                 SType = StructureType.WriteDescriptorSet,
                 DstSet = set,
-                DstBinding = 4,
+                DstBinding = binding,
                 DescriptorType = DescriptorType.StorageImage,
                 DescriptorCount = 1,
                 PImageInfo = &input

@@ -1815,6 +1815,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// </summary>
     internal void ResetAccumulation()
     {
+        InvalidateOidnPreview();
         // 丢掉未完成的轮或短时间内再次重置，说明相机或采样参数在连续变化：
         // 连续两次才把下一轮升级为整幅一帧，单次编辑仍按横条推进，避免每次改参数都付整帧开销
         var now = Environment.TickCount64;
@@ -1851,6 +1852,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// </summary>
     internal void RequestDisplayRefresh()
     {
+        InvalidateOidnPreview();
         _displayRefreshPending = true;
     }
 
@@ -1863,7 +1865,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var limit = Math.Max(0, maximumSamples);
         // 自适应预算按上限确定；改变上限后不能再用全局进度解释已停止的像素。
         if (_adaptivePathLimit > 0 && _adaptivePathLimit != limit) ResetAccumulation();
-        if (AccumulatedSamples > limit) AccumulatedSamples = limit;
+        if (AccumulatedSamples > limit)
+        {
+            InvalidateOidnPreview();
+            AccumulatedSamples = limit;
+        }
     }
 
     /// <summary>
@@ -1872,6 +1878,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     internal bool RenderSceneView(RenderSettings settings, in VoxelRenderParameters.FrameState frameState,
         int widthPixels, int heightPixels)
     {
+        if (_lastParameters is { } previous && previous[VoxelRenderParameters.ModePath] > .5F)
+            InvalidateOidnPreview();
         _usingHardwareRayTracing = false;
         if (_context?.IsDeviceLost == true) return false;
         // 实时模式会把累积图当作 Bloom 的 HDR 输入整张改写，
@@ -2025,7 +2033,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         if (!_accumulationInitialized || AccumulatedSamples <= 0) return true;
         // 一轮采样还没跑完时累积图里是新旧样本混在一起的，不能拿来刷新显示
         if (_pathRoundOpen) return true;
-        DispatchDisplayPass(api, BuildParameters(settings, frameState), widthPixels, heightPixels);
+        var parameters = BuildParameters(settings, frameState);
+        DispatchDisplayPass(api, parameters, widthPixels, heightPixels);
+        // 这里只构造了显示参数，不替换保存太阳阴影及采样状态的上轮完整参数。
+        _oidnDisplayParameters = parameters;
         return true;
     }
 
@@ -2049,9 +2060,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     }
 
     // 调用方保证 binding 4 指向可读取的线性 HDR 图，来源可以是累积或离线降噪结果。
-    private void RecordDisplayPass(Vk api, CommandBuffer commandBuffer, DescriptorSet set, int widthPixels, int heightPixels)
+    private void RecordDisplayPass(Vk api, CommandBuffer commandBuffer, DescriptorSet set, int widthPixels, int heightPixels,
+        OidnOutput? output = null)
     {
-        TransitionOutputToGeneral(commandBuffer);
+        TransitionOutputToGeneral(commandBuffer, output);
         TransitionGuideToGeneral(commandBuffer);
         BindComputeTile(commandBuffer, set, 0, 0, post: !_editingView);
         var groupX = ((uint)widthPixels + 7U) / 8U;
@@ -2059,7 +2071,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         api.CmdDispatch(commandBuffer, groupX, groupY, 1);
         LastDispatchCount++;
         LastWorkgroupCount += (long)groupX * groupY;
-        TransitionOutputToShaderRead(commandBuffer);
+        TransitionOutputToShaderRead(commandBuffer, output);
     }
 
     /// <summary>
@@ -2296,6 +2308,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         _disposed = true;
+        InvalidateOidnPreview();
         // A pending vkCreateComputePipelines uses this device and pipeline layout.
         // Join before destroying either, including on the device-lost path.
         CompletePostCreation(wait: true);
@@ -3344,6 +3357,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         }
 
         _lastParameters = parameters;
+        _oidnDisplayParameters = null;
         return true;
     }
 
@@ -3743,22 +3757,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// 把当前图像转换为计算着色器可写布局
     /// </summary>
     /// <param name="commandBuffer">当前命令缓冲</param>
-    private void TransitionOutputToGeneral(CommandBuffer commandBuffer)
+    /// <param name="output">比较预览使用独立纹理，默认写入普通视口。</param>
+    private void TransitionOutputToGeneral(CommandBuffer commandBuffer, OidnOutput? output = null)
     {
         var api = _api!;
+        var readable = output?.Readable ?? _outputIsShaderReadOnly;
         ImageMemoryBarrier barrier = new()
         {
             SType = StructureType.ImageMemoryBarrier,
-            OldLayout = _outputIsShaderReadOnly ? ImageLayout.ShaderReadOnlyOptimal : ImageLayout.Undefined,
+            OldLayout = readable ? ImageLayout.ShaderReadOnlyOptimal : ImageLayout.Undefined,
             NewLayout = ImageLayout.General,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
             DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            Image = _outputImage,
+            Image = output?.Image ?? _outputImage,
             SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
-            SrcAccessMask = _outputIsShaderReadOnly ? AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit : 0,
+            SrcAccessMask = readable ? AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit : 0,
             DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit
         };
-        var sourceStage = _outputIsShaderReadOnly ? PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit : PipelineStageFlags.TopOfPipeBit;
+        var sourceStage = readable ? PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit : PipelineStageFlags.TopOfPipeBit;
         api.CmdPipelineBarrier(commandBuffer, sourceStage, PipelineStageFlags.ComputeShaderBit,
             0, 0, null, 0, null, 1, in barrier);
     }
@@ -3767,7 +3783,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// 把计算结果转换为 ImGui 采样布局
     /// </summary>
     /// <param name="commandBuffer">当前命令缓冲</param>
-    private void TransitionOutputToShaderRead(CommandBuffer commandBuffer)
+    /// <param name="output">与本次计算写入的目标一致。</param>
+    private void TransitionOutputToShaderRead(CommandBuffer commandBuffer, OidnOutput? output = null)
     {
         var api = _api!;
         ImageMemoryBarrier barrier = new()
@@ -3777,14 +3794,15 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             NewLayout = ImageLayout.ShaderReadOnlyOptimal,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
             DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            Image = _outputImage,
+            Image = output?.Image ?? _outputImage,
             SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
             SrcAccessMask = AccessFlags.ShaderWriteBit,
             DstAccessMask = AccessFlags.ShaderReadBit
         };
         api.CmdPipelineBarrier(commandBuffer, PipelineStageFlags.ComputeShaderBit,
             PipelineStageFlags.FragmentShaderBit, 0, 0, null, 0, null, 1, in barrier);
-        _outputIsShaderReadOnly = true;
+        if (output is null) _outputIsShaderReadOnly = true;
+        else output.Readable = true;
     }
 
     /// <summary>
@@ -4620,6 +4638,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// <param name="api">Vulkan API</param>
     private void DestroyOutputImage(Vk api)
     {
+        InvalidateOidnPreview();
+        ReleaseOidnOutput(api, ref _oidnRaw);
+        ReleaseOidnOutput(api, ref _oidnFiltered);
         if (_realtimeHistoryView.Handle != 0) api.DestroyImageView(_device, _realtimeHistoryView, null);
         if (_realtimeHistoryImage.Handle != 0) api.DestroyImage(_device, _realtimeHistoryImage, null);
         if (_realtimeHistoryMemory.Handle != 0) api.FreeMemory(_device, _realtimeHistoryMemory, null);

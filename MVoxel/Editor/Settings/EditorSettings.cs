@@ -260,7 +260,12 @@ public sealed class ProjectSettingsDocument
 
     /// <summary>导出对话框上次使用的格式：png / hdr / exr / all / video</summary>
     public string ExportDialogFormat = "png";
+    /// <summary>读取 0.19.0 的对话框偏好，归一化时迁移到导出画面。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ExportDialogOidn;
+
+    /// <summary>仅当前工程会话的采样与降噪覆盖，排队时只采用这组字段。</summary>
+    [JsonIgnore] internal RenderSettings? DialogRenderOverride;
 
     /// <summary>视频导出使用的时间轴资产相对Assets路径</summary>
     public string ExportDialogTimelineAsset = string.Empty;
@@ -354,6 +359,11 @@ public sealed class ProjectSettingsDocument
 
         ExportDialogWidth = Math.Clamp(ExportDialogWidth, 16, 8192);
         ExportDialogHeight = Math.Clamp(ExportDialogHeight, 16, 8192);
+        if (ExportDialogOidn)
+        {
+            ExportRenderSettings.PathOidn = true;
+            ExportDialogOidn = false;
+        }
         if (ExportDialogFormat is not ("png" or "hdr" or "exr" or "all" or "video")) ExportDialogFormat = "png";
         ExportDialogVideoFrameRate = Math.Clamp(ExportDialogVideoFrameRate, 1, 240);
         ExportDialogVideoStartFrame = Math.Max(0, ExportDialogVideoStartFrame);

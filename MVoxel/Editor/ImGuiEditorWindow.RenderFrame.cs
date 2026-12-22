@@ -2,6 +2,7 @@ using System.Numerics;
 using ImGuiNET;
 using MVoxel.Editor.Settings;
 using MVoxel.Animation;
+using MVoxel.Rendering;
 using MVoxel.Scene;
 
 namespace MVoxel.Editor;
@@ -179,40 +180,8 @@ internal sealed partial class ImGuiEditorWindow
                          ("exr", UiText.Get("当前相机 · EXR")), ("all", UiText.Get("全部相机 · PNG")) })
                 if (ImGui.RadioButton(label, settings.ExportDialogFormat == id)) settings.ExportDialogFormat = id;
 
-            if (settings.ExportDialogFormat is "png" or "exr")
-            {
-                ImGui.Separator();
-                var render = settings.ExportRenderSettings;
-                var png = settings.ExportDialogFormat == "png";
-                if (png)
-                {
-                    ImGui.BeginDisabled(settings.ExportDialogOidn);
-                    var path = settings.ExportDialogOidn || render.PathTracingEnabled;
-                    if (ImGui.Checkbox(UiText.Get("启用路径追踪"), ref path)) render.PathTracingEnabled = path;
-                    if (settings.ExportDialogOidn && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                        ImGui.SetTooltip(UiText.Get("光追完成后在 CPU 上降噪，跳过快速降噪。"));
-                    ImGui.SameLine();
-                    ImGui.BeginDisabled(!path);
-                    var fast = !settings.ExportDialogOidn && path && render.PathDenoising;
-                    if (ImGui.Checkbox(UiText.Get("快速降噪"), ref fast)) render.PathDenoising = fast;
-                    if ((!path || settings.ExportDialogOidn) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                        ImGui.SetTooltip(settings.ExportDialogOidn ? UiText.Get("光追完成后在 CPU 上降噪，跳过快速降噪。")
-                            : UiText.Get("只在启用路径追踪时产生明显影响"));
-                    ImGui.EndDisabled();
-                    ImGui.EndDisabled();
-                }
-                ImGui.Checkbox(UiText.Get("OIDN 降噪"), ref settings.ExportDialogOidn);
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("光追完成后在 CPU 上降噪，跳过快速降噪。"));
-                if (!png || settings.ExportDialogOidn || render.PathTracingEnabled)
-                {
-                    var samples = render.PathMaxAccumulatedSamples;
-                    if (InlineInt(UiText.Get("采样数"), ref samples, 1, 16, 16384))
-                        render.PathMaxAccumulatedSamples = Math.Clamp(samples, 16, 16384);
-                }
-                if (!png) ImGui.TextWrapped(settings.ExportDialogOidn
-                    ? UiText.Get("多通道 EXR · 原始 RGB、辅助通道和 Denoised RGB")
-                    : UiText.Get("多通道 EXR · 原始 RGB 和辅助通道"));
-            }
+            if (settings.ExportDialogFormat is "png" or "exr" or "all")
+                DrawStillDenoiseOptions(settings.ExportDialogFormat == "exr");
         }
 
         ImGui.Separator();
@@ -485,16 +454,104 @@ internal sealed partial class ImGuiEditorWindow
         SaveProjectSettings();
     }
 
+    private bool HasDialogRenderOverrides => _projectSettings.DialogRenderOverride is not null;
+
+    // 初次编辑才分离副本。关闭再打开时保留对照实验的参数，不写回工程或快捷导出。
+    private RenderSettings GetDialogRenderSettings(bool edit = false)
+    {
+        if (edit) _projectSettings.DialogRenderOverride ??= _projectSettings.ExportRenderSettings.CloneForExport();
+        return _projectSettings.DialogRenderOverride ?? _projectSettings.ExportRenderSettings;
+    }
+
+    private void ResetDialogRenderSettings() => _projectSettings.DialogRenderOverride = null;
+
+    private void DrawStillDenoiseOptions(bool exr)
+    {
+        ImGui.Separator();
+        ImGui.AlignTextToFramePadding();
+        var title = HasDialogRenderOverrides
+            ? UiText.Get("采样与降噪 · 临时调整")
+            : UiText.Get("采样与降噪 · 项目设置");
+        var reset = UiText.Get("恢复项目设置");
+        var width = ImGui.GetContentRegionAvail().X;
+        var style = ImGui.GetStyle();
+        ImGui.TextWrapped(title);
+        if (!HasDialogRenderOverrides)
+        {
+            var edit = UiText.Get("配置导出降噪");
+            if (ImGui.CalcTextSize(title).X + style.ItemSpacing.X + ImGui.CalcTextSize(edit).X + 2 * style.FramePadding.X <= width)
+                ImGui.SameLine();
+            if (ImGui.Button(edit))
+            {
+                _showExportDialog = false;
+                OpenDenoiseSettings(export: true);
+            }
+        }
+        else
+        {
+            if (ImGui.CalcTextSize(title).X + style.ItemSpacing.X + ImGui.CalcTextSize(reset).X + 2 * style.FramePadding.X <= width)
+                ImGui.SameLine();
+            if (ImGui.Button(reset)) ResetDialogRenderSettings();
+        }
+
+        var render = GetDialogRenderSettings();
+        var oidn = render.PathOidn;
+        var path = render.PathTracingEnabled;
+        var fast = render.PathDenoising;
+        var hint = UiText.Get("光追完成后在 CPU 上降噪，跳过快速降噪。");
+        if (!exr)
+        {
+            var pathLabel = UiText.Get("启用路径追踪");
+            var fastLabel = UiText.Get("快速降噪");
+            ImGui.BeginDisabled(oidn);
+            var showPath = oidn || path;
+            if (ImGui.Checkbox(pathLabel, ref showPath)) GetDialogRenderSettings(true).PathTracingEnabled = path = showPath;
+            if (oidn && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(hint);
+            if (2 * (ImGui.GetFrameHeight() + style.ItemInnerSpacing.X) + style.ItemSpacing.X +
+                ImGui.CalcTextSize(pathLabel).X + ImGui.CalcTextSize(fastLabel).X <= width)
+                ImGui.SameLine();
+            ImGui.BeginDisabled(!path);
+            var showFast = !oidn && path && fast;
+            if (ImGui.Checkbox(fastLabel, ref showFast)) GetDialogRenderSettings(true).PathDenoising = fast = showFast;
+            if ((oidn || !path) && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(oidn ? hint : UiText.Get("只在启用路径追踪时产生明显影响"));
+            ImGui.EndDisabled();
+            ImGui.EndDisabled();
+        }
+        if (ImGui.Checkbox(UiText.Get("OIDN 降噪"), ref oidn)) GetDialogRenderSettings(true).PathOidn = oidn;
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
+        if (!path && !oidn && !exr) return;
+
+        var samples = render.PathMaxAccumulatedSamples;
+        if (InlineInt(UiText.Get("采样数"), ref samples, 1, 16, 16384))
+            GetDialogRenderSettings(true).PathMaxAccumulatedSamples = Math.Clamp(samples, 16, 16384);
+        if (oidn)
+        {
+            var blend = render.OidnBlend;
+            if (SliderFloat(UiText.Get("OIDN 混合强度"), ref blend, 0F, 1F, "%.2f"))
+                GetDialogRenderSettings(true).OidnBlend = blend;
+        }
+        else if (!exr && fast)
+        {
+            var strength = render.PathDenoiseStrength;
+            if (SliderFloat(UiText.Get("降噪强度"), ref strength, 0F, 1F, "%.2f"))
+                GetDialogRenderSettings(true).PathDenoiseStrength = strength;
+        }
+        if (exr) ImGui.TextWrapped(oidn
+            ? UiText.Get("多通道 EXR · 原始 RGB、辅助通道和 Denoised RGB")
+            : UiText.Get("多通道 EXR · 原始 RGB 和辅助通道"));
+    }
+
     private void SubmitDialogImage()
     {
         switch (_projectSettings.ExportDialogFormat)
         {
-            case "all": ExportAllCamerasPng(); break;
+            case "all": ExportPreviewImage(() => QueueAllCamerasPng(_projectSettings.DialogRenderOverride)); break;
             case "hdr": ExportRenderHdr(); break;
             case "png":
             case "exr":
                 var format = _projectSettings.ExportDialogFormat == "exr" ? ExportImageFormat.Exr : ExportImageFormat.Png;
-                ExportPreviewImage(() => QueueCameraImage(format, _projectSettings.ExportDialogOidn));
+                ExportPreviewImage(() => QueueCameraImage(format, _projectSettings.DialogRenderOverride));
                 break;
         }
     }

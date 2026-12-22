@@ -338,6 +338,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private void OpenSettings(int scope, int category = 0, string? subTab = null)
     {
+        _revealDenoiseSettings = null;
         if (scope == 1 && _project is null)
             scope = 0;
 
@@ -632,13 +633,13 @@ internal sealed partial class ImGuiEditorWindow
 
             if (BeginSettingsSubTab(UiText.Get("渲染画面"), "editor.visual.render"))
             {
-                DrawEditorRenderConfiguration(_editorSettings.RenderViewSettings, "渲染窗口");
+                DrawFullRenderConfiguration(_editorSettings.RenderViewSettings, _editorSettings.ExportRenderSettings);
                 ImGui.EndTabItem();
             }
 
             if (BeginSettingsSubTab(UiText.Get("渲染导出画面"), "editor.visual.export"))
             {
-                DrawEditorRenderConfiguration(_editorSettings.ExportRenderSettings, UiText.Get("导出画面"));
+                DrawFullRenderConfiguration(_editorSettings.ExportRenderSettings);
                 ImGui.EndTabItem();
             }
 
@@ -646,20 +647,18 @@ internal sealed partial class ImGuiEditorWindow
         }
     }
 
-    private void DrawEditorRenderConfiguration(RenderSettings settings, string context)
+    private void DrawFullRenderConfiguration(RenderSettings settings, RenderSettings? copyToExport = null)
     {
-        DrawFullRenderConfiguration(settings, context);
-    }
-
-    private void DrawFullRenderConfiguration(RenderSettings settings, string context)
-    {
+        var context = copyToExport is null ? UiText.Get("导出画面") : UiText.Get("渲染窗口");
+        var revealDenoise = ReferenceEquals(_revealDenoiseSettings, settings);
+        if (revealDenoise) _requestedRenderSettingsSection = "path";
         ImGui.PushID(context);
 
         DrawSettingsPageHeader(context, settings.Backend == RenderBackend.Gpu
             ? UiText.Get("显卡计算 · 修改后实时生效")
             : UiText.Get("CPU 计算 · 适合调试和无显卡环境"));
 
-        if (context == "渲染窗口")
+        if (copyToExport is not null)
         {
             var selected = RenderQualityPresets.Identify(settings);
             var selectedLabel = selected switch { RenderQualityPreset.Low => UiText.Get("低"), RenderQualityPreset.Medium => UiText.Get("中"), RenderQualityPreset.High => UiText.Get("高"), RenderQualityPreset.Ultra => UiText.Get("超高"), _ => UiText.Get("自定义") };
@@ -746,19 +745,20 @@ internal sealed partial class ImGuiEditorWindow
         DrawRenderSettingsAccordion("path", UiText.Get("路径追踪"), () =>
         {
                 DrawSettingsSectionHeader(UiText.Get("路径追踪质量"), UiText.Get("只在启用路径追踪时产生明显影响"));
-                InspectorToggle(UiText.Get("启用路径追踪"), ref settings.PathTracingEnabled);
+                var exportChanged = InspectorToggle(UiText.Get("启用路径追踪"), ref settings.PathTracingEnabled);
                 SliderInt(UiText.Get("每帧样本数"), ref settings.PathSamplesPerFrame, 1, 8);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(UiText.Get("导出时每帧写入的路径样本数，渲染窗口交互预览固定每帧 1 个"));
-                SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 64, 16384);
+                exportChanged |= SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 16, 16384);
                 InspectorToggle(UiText.Get("自适应采样"), ref settings.PathAdaptiveSampling);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("上限至少 256 时，按像素噪声分配样本。更改上限会重新累积。"));
                 SliderFloat(UiText.Get("内部分辨率倍率"), ref settings.ResolutionScale, 0.25F, 1F, "%.2f×");
                 SliderInt(UiText.Get("最大弹射次数"), ref settings.MaxBounces, 1, 12);
                 SliderFloat(UiText.Get("俄罗斯轮盘阈值"), ref settings.RussianRouletteThreshold, 0.0005F, 0.05F, "%.4f");
                 SliderFloat(UiText.Get("辐射度截断"), ref settings.RadianceClamp, 1F, 200F, "%.1f");
-                InspectorToggle(UiText.Get("快速降噪"), ref settings.PathDenoising);
-                SliderFloat(UiText.Get("降噪强度"), ref settings.PathDenoiseStrength, 0F, 1F, "%.2f");
+                exportChanged |= DrawDenoiseSettings(settings, copyToExport, revealDenoise);
+                if (exportChanged && ReferenceEquals(settings, _projectSettings.ExportRenderSettings))
+                    ResetDialogRenderSettings();
         });
 
         DrawRenderSettingsAccordion("material", UiText.Get("全局材质"), () =>
@@ -1183,13 +1183,13 @@ internal sealed partial class ImGuiEditorWindow
             if (BeginSettingsSubTab(UiText.Get("渲染画面"), "project.visual.render"))
             {
                 DrawProjectRenderPresets();
-                DrawFullRenderConfiguration(_projectSettings.RenderSettings, "渲染窗口");
+                DrawFullRenderConfiguration(_projectSettings.RenderSettings, _projectSettings.ExportRenderSettings);
                 ImGui.EndTabItem();
             }
 
             if (BeginSettingsSubTab(UiText.Get("渲染导出画面"), "project.visual.export"))
             {
-                DrawFullRenderConfiguration(_projectSettings.ExportRenderSettings, UiText.Get("导出画面"));
+                DrawFullRenderConfiguration(_projectSettings.ExportRenderSettings);
                 ImGui.EndTabItem();
             }
 

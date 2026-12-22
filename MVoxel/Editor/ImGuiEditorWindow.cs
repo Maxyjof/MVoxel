@@ -4446,7 +4446,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (job.Oidn)
             {
                 stage = UiText.Get("OIDN 降噪");
-                job.Denoising = pipeline.BeginExportDenoise(settings.PathMaxAccumulatedSamples);
+                job.Denoising = pipeline.BeginExportDenoise(settings.PathMaxAccumulatedSamples, settings.OidnBlend);
                 SetStatus(stage);
                 return;
             }
@@ -4493,6 +4493,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var spacing = ImGui.GetStyle().ItemSpacing.X;
 
         DrawRenderSampleProgress(origin, activeRenderSettings, gpuRendered);
+        DrawDenoiseToolbar(origin, size, activeRenderSettings, gpuRendered);
 
         // 导出与信息按钮都贴右上角排列，左上角留给采样进度
         ImGui.SetCursorScreenPos(origin + new Vector2(size.X - buttonWidth * 2F - spacing - 12F, 10F));
@@ -4566,7 +4567,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private void ExportRenderPng() => ExportPreviewImage(QueueRenderPng);
     private void ExportRenderHdr() => ExportPreviewImage(() => QueueCameraImage(ExportImageFormat.Hdr));
     private void ExportRenderExr() => ExportPreviewImage(() => QueueCameraImage(ExportImageFormat.Exr));
-    private void ExportAllCamerasPng() => ExportPreviewImage(QueueAllCamerasPng);
+    private void ExportAllCamerasPng() => ExportPreviewImage(() => QueueAllCamerasPng());
 
     private void ExportPreviewImage(Action enqueue)
     {
@@ -4583,20 +4584,42 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
     private void QueueRenderPng() => QueueCameraImage(ExportImageFormat.Png);
 
-    private void QueueCameraImage(ExportImageFormat format, bool oidn = false)
+    private RenderSettings ResolveStillSettings(SceneObject? camera, ExportImageFormat format, RenderSettings? dialog)
+    {
+        // 临时修改不应冻结其他设置。按入队时最新的项目环境、相机和后处理栈构建快照。
+        var settings = ResolveRenderSettings(camera, _projectSettings.ExportRenderSettings);
+        if (dialog is not null)
+        {
+            settings.PathTracingEnabled = dialog.PathTracingEnabled;
+            settings.PathMaxAccumulatedSamples = dialog.PathMaxAccumulatedSamples;
+            settings.CopyDenoisingFrom(dialog);
+        }
+        // HDR 只保存原始线性光照。EXR 的原始通道同样不应用快速降噪。
+        if (format == ExportImageFormat.Hdr) settings.PathOidn = false;
+        if (settings.PathOidn || format != ExportImageFormat.Png)
+        {
+            settings.PathTracingEnabled = true;
+            settings.PathDenoising = false;
+        }
+        return settings;
+    }
+
+    private void QueueCameraImage(ExportImageFormat format, RenderSettings? dialog = null)
     {
         if (_project is null) { SetStatus(UiText.Get("请先打开项目")); return; }
         var projectPath = _project.RootPath;
         var extension = format.ToString().ToLowerInvariant();
         var fileName = $"{UiText.Get("渲染")}-{DateTime.Now:yyyyMMdd-HHmmss}-{++_exportSequence:000}.{extension}";
         var path = Path.Combine(projectPath, "Assets", "Exports", fileName);
-        var exportSettings = ResolveRenderSettings(GetActiveRenderCameraObject(),
-            _projectSettings.ExportRenderSettings);
-        if (oidn || format != ExportImageFormat.Png) exportSettings.PathTracingEnabled = true;
-        if (oidn || format == ExportImageFormat.Exr) exportSettings.PathDenoising = false;
+        var camera = GetActiveRenderCameraObject();
+        var exportSettings = ResolveStillSettings(camera, format, dialog);
         var gate = EvaluateExportGate(exportSettings, path);
         if (!gate.CanQueue) { SetStatus(gate.Reason); return; }
-        EnqueueExport(new ExportJob(path, exportSettings, format) { Oidn = oidn, CameraId = GetActiveRenderCameraObject()?.Id, Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask() });
+        EnqueueExport(new ExportJob(path, exportSettings, format)
+        {
+            Oidn = exportSettings.PathOidn, CameraId = camera?.Id,
+            Camera = GetRenderViewCamera(), CullingMask = GetActiveRenderCullingMask()
+        });
         SetStatus(gate.CanRenderNow ? UiText.Format($"已加入导出队列：{fileName}") : UiText.Format($"已加入导出队列：{fileName}；{gate.Reason}"));
     }
 
@@ -4604,7 +4627,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     /// 批量出图：为场景中每个相机对象各排一个导出任务，
     /// 所有相机统一使用项目导出配置，并按各自图层遮罩重组渲染世界
     /// </summary>
-    private void QueueAllCamerasPng()
+    private void QueueAllCamerasPng(RenderSettings? dialog = null)
     {
         if (_project is not { } project)
         {
@@ -4617,20 +4640,20 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var cameras = GetRenderCameraObjects();
         if (cameras.Count == 0)
         {
-            QueueRenderPng();
+            QueueCameraImage(ExportImageFormat.Png, dialog);
             return;
         }
 
-        var baseSettings = _projectSettings.ExportRenderSettings;
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         foreach (var cameraObject in cameras)
         {
             var component = cameraObject.Components.First(SceneComponentTypes.IsCamera);
             var cameraData = SceneComponentTypes.ReadCamera(component);
-            var settings = ResolveRenderSettings(cameraObject, baseSettings);
-            var fileName = $"渲染-{SanitizeFileName(cameraObject.Name)}-{stamp}-{++_exportSequence:000}.png";
+            var settings = ResolveStillSettings(cameraObject, ExportImageFormat.Png, dialog);
+            var fileName = $"{UiText.Get("渲染")}-{SanitizeFileName(cameraObject.Name)}-{stamp}-{++_exportSequence:000}.png";
             EnqueueExport(new ExportJob(Path.Combine(project.AssetsPath, "Exports", fileName), settings)
             {
+                Oidn = settings.PathOidn,
                 CameraId = cameraObject.Id, Camera = ToSceneCamera(cameraObject),
                 CameraName = cameraObject.Name,
                 CullingMask = cameraData.CullingMask,
