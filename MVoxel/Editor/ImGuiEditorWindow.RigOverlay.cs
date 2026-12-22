@@ -9,16 +9,37 @@ namespace MVoxel.Editor;
 internal sealed partial class ImGuiEditorWindow
 {
     private bool _showRig = true;
-    private StableId? _pinnedRig;
+    private int _ikInspectorFrame = -2;
+    private readonly Dictionary<StableId, SceneObject> _rigPoseIndex = [];
+    private readonly List<SceneObject> _rigSegments = [];
+
+    private object ExecuteRigSkeleton(System.Text.Json.JsonElement args) => RunOnUi(() =>
+    {
+        RequireAutomationArguments(args, "rig.skeleton", ["enabled", "commandId"]);
+        var scene = RequireScene();
+        if (args.TryGetProperty("enabled", out _))
+        {
+            _showRig = CellBoolean(args, "enabled");
+        }
+        return new { enabled = _showRig,
+            roots = scene.Objects.Where(o => o.IsRigRoot).Select(o => new { id = o.Id.ToString(), name = o.Name }).ToArray() };
+    });
 
     private void DrawRigOverlay(ImDrawListPtr draw, Vector2 origin, Vector2 size, SceneCamera camera)
     {
-        if (!_showRig || _sceneDocument is not { } source || (_selectedSceneObjectId is null && _pinnedRig is null)) return;
+        if (!_showRig || _sceneDocument is not { } source || _selectedSceneObjectId is not { } selection ||
+            _voxelEditTargetId.HasValue || _skinPaintEnd.HasValue) return;
         // 播放时渲染器已还原编辑场景。沿用实际求解过的姿势，包括接触区间。
         var scene = HasAnimationPreview && _timelinePreviewSource == source && _timelinePreviewScene != null
             ? _timelinePreviewScene : source;
         var objects = VisibilityIndex();
         if (objects is null) return;
+        if (scene != source)
+        {
+            _rigPoseIndex.Clear();
+            foreach (var part in scene.Objects) _rigPoseIndex[part.Id] = part;
+            objects = _rigPoseIndex;
+        }
         var unit = ImGui.GetFontSize();
         var edge = ImGui.GetColorU32(new Vector4(.02f, .06f, .12f, .96f));
         var bone = ImGui.GetColorU32(new Vector4(.16f, .89f, 1f, .93f));
@@ -27,13 +48,63 @@ internal sealed partial class ImGuiEditorWindow
         draw.PushClipRect(origin, origin + size, true);
         try
         {
-            DrawChain(_pinnedRig);
-            if (_selectedSceneObjectId != _pinnedRig) DrawChain(_selectedSceneObjectId);
+            if (Lookup(selection) is not { } selected || !Visible(selected) ||
+                !IsSceneObjectVisible(selected, objects)) return;
+            // 只跟随当前选择。人体的手、手指和骨盆共用同一个骨架根。
+            if (RigRoot(selection) is { } root) DrawBody(root);
+            else
+            {
+                // 旧场景中独立的两节 IK 没有根标记。选择任一关节都应显示完整绑定。
+                var found = false;
+                foreach (var end in scene.Objects)
+                {
+                    if (end.IkBinding is not { } binding ||
+                        (end.Id != selection && binding.UpperId != selection && binding.LowerId != selection) ||
+                        end.ParentId != binding.LowerId || Lookup(binding.LowerId)?.ParentId != binding.UpperId) continue;
+                    DrawChain(end.Id);
+                    found = true;
+                }
+                if (!found && _ikEndId == selection && _ikInspectorFrame >= ImGui.GetFrameCount() - 1)
+                    DrawChain(selection);
+            }
         }
-        finally { draw.PopClipRect(); }
+        finally
+        {
+            draw.PopClipRect();
+            _rigPoseIndex.Clear();
+            _rigSegments.Clear();
+        }
 
-        SceneObject? Lookup(StableId id) => scene == source
-            ? objects.GetValueOrDefault(id) : scene.Objects.FirstOrDefault(o => o.Id == id);
+        SceneObject? Lookup(StableId id) => objects.GetValueOrDefault(id);
+
+        SceneObject? RigRoot(StableId? id)
+        {
+
+            for (int depth = 0; depth < MaxVisibilityChainDepth && id.HasValue; depth++)
+            {
+                if (Lookup(id.Value) is not { } part) break;
+                if (part.IsRigRoot) return part;
+                id = part.ParentId;
+            }
+            return null;
+        }
+
+        void DrawBody(SceneObject root)
+        {
+            if (!Visible(root) || !IsSceneObjectVisible(root, objects)) return;
+            _rigSegments.Clear();
+            foreach (var part in scene.Objects)
+            {
+                if (part == root || part.IsRigRoot || part.ParentId is not { } id || Lookup(id) is not { } parent ||
+                    RigRoot(id) != root || !Visible(part) || !Visible(parent) || !IsSceneObjectVisible(part, objects)) continue;
+                _rigSegments.Add(part);
+                Segment(GetObjectPivot(parent), GetObjectPivot(part));
+            }
+            Joint(GetObjectPivot(root), tip);
+            foreach (var child in _rigSegments)
+                Joint(GetObjectPivot(child), child.Id == _selectedSceneObjectId || child.IkBinding != null ? tip : bone);
+            _rigSegments.Clear();
+        }
 
         bool Visible(SceneObject part) => part.Visible && scene.IsLayerVisible(part.LayerIndex) &&
             part.Transform.Mode == TransformMode.Grid &&

@@ -11,7 +11,7 @@ namespace MVoxel.Editor;
 internal sealed partial class ImGuiEditorWindow
 {
     private sealed record ContactPose(IkContact Range, IkChain Chain, VoxelCoord64 Root,
-        VoxelCoord64 Anchor, TwoBoneIk.Pose Pose);
+        VoxelCoord64 Anchor, TwoBoneIk.Pose Pose, VoxelCoord64 OriginalTip);
 
     private static ContactPose SolveContact(SceneObject owner, IkChain chain, IkContact range,
         AnimationSampling.Index tracks, double frame, IReadOnlyDictionary<StableId, SceneObject> objects)
@@ -57,7 +57,7 @@ internal sealed partial class ImGuiEditorWindow
             root = Move(root);
             pose = pose with { Joint = Move(pose.Joint), End = anchor };
         }
-        return new(range, chain, root, anchor, pose);
+        return new(range, chain, root, anchor, pose, chain.Tip);
     }
 
     private Dictionary<StableId, ContactPose>? ActiveContacts(SceneObject owner, AnimationClip clip, double frame,
@@ -82,7 +82,8 @@ internal sealed partial class ImGuiEditorWindow
     }
 
     // 仅在动画采样场景中执行。复用首帧的实际体素，不向基准缓存、磁盘或场景历史写入。
-    private void ApplyContactPose(ContactPose contact)
+    private void ApplyContactPose(ContactPose contact, Dictionary<StableId, ContactPose> active,
+        SceneObject owner, AnimationSampling.Index tracks, ILookup<StableId?, SceneObject>? children)
     {
         void MovePart(SceneObject item, VoxelCoord64 position, Quaternion rotation)
         {
@@ -102,9 +103,49 @@ internal sealed partial class ImGuiEditorWindow
             _objectVoxels.AssignWorld(item.Id, placed);
             item.Transform.SetGrid(grid with { Position = position });
         }
-        MovePart(contact.Chain.Upper, contact.Root, contact.Pose.UpperDelta);
-        MovePart(contact.Chain.Lower, contact.Pose.Joint, contact.Pose.LowerDelta);
-        MovePart(contact.Chain.End, contact.Anchor, Quaternion.Identity);
+        var chain = contact.Chain;
+        if (SkinRadius(chain) > 0)
+        {
+            // 当前世界已按接触起始帧取样，始终从该姿态求解，不重复变形上一帧结果。
+            var joint = chain.Joint;
+            void SkinPart(SceneObject item, VoxelCoord64 position, bool lower)
+            {
+                var grid = item.Transform.Grid;
+                var world = TwoBoneSkin.Deform(IkWorld(item), grid.Position, joint, contact.Pose, lower,
+                    SkinRadius(chain), chain.End.IkWeights);
+                _objectVoxels.AssignWorld(item.Id, world);
+                item.Transform.SetGrid(grid with { Position = position });
+            }
+            SkinPart(chain.Upper, contact.Root, false);
+            SkinPart(chain.Lower, contact.Pose.Joint, true);
+        }
+        else
+        {
+            MovePart(chain.Upper, contact.Root, contact.Pose.UpperDelta);
+            MovePart(chain.Lower, contact.Pose.Joint, contact.Pose.LowerDelta);
+        }
+        MovePart(chain.End, contact.Anchor, Quaternion.Identity);
+
+        // 手指和脚尖继承末端从编辑姿势到接触点的位移。独立位置轨是世界坐标，不能再叠加父位移。
+        if (contact.Anchor == contact.OriginalTip) return;
+        var offset = TwoBoneIk.Difference(contact.Anchor, contact.OriginalTip);
+        children ??= RequireScene().Objects.ToLookup(item => item.ParentId);
+        var pending = new Stack<SceneObject>(children[chain.End.Id]);
+        var visited = new HashSet<StableId>();
+        while (pending.TryPop(out var child))
+        {
+            if (!visited.Add(child.Id) || active.ContainsKey(child.Id) ||
+                tracks.ForTarget(owner.Id, child.Id).Any(t => t.Parameter == "Position")) continue;
+            if (child.Transform.Mode == TransformMode.Grid)
+            {
+                var grid = child.Transform.Grid;
+                var next = grid with { Position = TwoBoneIk.Offset(grid.Position, offset) };
+                if (_objectVoxels.TryGetWorld(child.Id, out var world))
+                    _objectVoxels.AssignWorld(child.Id, TransformAnimationWorld(world, grid, next));
+                child.Transform.SetGrid(next);
+            }
+            foreach (var part in children[child.Id]) pending.Push(part);
+        }
     }
 
     private (SceneObject Root, AnimationComponentData Animation, AnimationClip Clip)? ContactClip(IkChain chain)

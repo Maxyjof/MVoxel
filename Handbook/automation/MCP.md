@@ -6,11 +6,15 @@
 
 ## 摆姿、建模与布光
 
-- 选中末端自动显示骨骼。用 `rig.display {"name":"夹爪","enabled":true,"pin":true}` 固定显示，切换对象时保留；传 pin=false 取消固定。省略两个开关查询当前状态。
+- 用 scene.select 选择对象，选择角色任一部件均显示所属完整骨架。用 `rig.display {"name":"夹爪","enabled":false}` 关闭辅助线。切换对象不保留上一条链。
 - 在「机械臂工作台」调用 `rig.inspect {"name":"夹爪"}`。用 `rig.solve {"name":"夹爪","target":[12,10,0],"pole":[-18,40,0]}` 预览坐标，增加 `"commit":true` 应用。选择动画片段后用 `clip.onionSkin {"enabled":true,"gap":2}` 叠加前后帧枢轴。
 - `model.modifiers.set {"name":"待抓工件","items":[{"kind":"array","axis":"Z","count":3,"gap":1},{"kind":"mirror","axis":"X"}]}` 替换堆栈。`model.modifiers.get` 按同一名称查询源与结果。传空 items 清空。
 - 对已有片段用 `rig.contact {"name":"夹爪","from":0,"to":10,"pole":[-18,40,0],"commit":true}` 锁定末端，用 `rig.contacts {"name":"夹爪","frame":10}` 查看实际姿势。
-- `clip.retarget` 传源对象 id 和独立目标层级 targetId，先检查预览映射。指定 preview=false、bind=true 生成并绑定新片段。含接触或体素快照的片段暂不支持复用。
+- `clip.retarget` 传源对象 id 和独立目标层级 targetId，先检查预览映射。指定 preview=false、bind=true 生成并绑定新片段。接触区间和物理骨骼链会随对象映射，scaleBones=true 按骨长调整子节点位置轨。体素快照暂不支持复用。
+- 在 Humanoid 模板选中骨盆，`rig.skeleton {"enabled":true}` 显示全身。用 `rig.humanoid {"name":"骨盆"}` 检查命名和层级，核对 ready 与 mapping 后加 commit=true 绑定。
+- 在静止姿势用 `rig.skin {"name":"左手","radius":6,"commit":true}` 打开两骨自动权重，半径 0 切回刚性。选中左手后用 `rig.paint {"name":"左手","lower":true,"center":[21,55,-2],"radius":2,"weight":0.65,"heat":true,"commit":true}` 绘制。用 op=get 查询，erase 恢复自动，clear 清空手绘。
+- `rig.dynamics {"name":"上臂","frames":60,"gravity":90,"wind":55}` 预览非分叉链。用 `cloth.bake {"name":"Flag","frames":30,"wind":60,"gravity":40,"cape":true}` 检查 XY 平面矩形布片。两条命令均需 commit=true 才生成片段。
+- `light.set {"name":"Lamp","shape":"Point","range":16,"intensity":240}` 为已有对象设置点光。自动烘焙完成后查询 probe.fit 的 lastBake。
 - `model.modifiers.set {"name":"墙","items":[{"kind":"difference","operandName":"工具"}]}` 使用工具源体素挖孔，intersection 取交集。用 `model.modifiers.apply {"name":"墙"}` 烘焙并清空堆栈，空结果需显式 confirmEmpty=true。
 - `material.presets` 列出可用预设。`material.createPreset {"preset":"frosted-glass","path":"Materials/Frost.material"}` 新建磨砂玻璃，路径相对 Assets。
 - 在「探针 GI 中庭」使用 `probe.fit {"padding":3}` 预览覆盖范围和射线数，附加 `"commit":true` 应用。多个探针时指定 id 或 name。

@@ -316,6 +316,8 @@ internal sealed partial class ImGuiEditorWindow
                 var clone = new SceneObject
                 {
                     Id = StableId.New(), ParentId = parentId, Name = source.Name,
+                    IsRigRoot = source.IsRigRoot, IkBinding = source.IkBinding,
+                    IkSkinRadius = source.IkSkinRadius, IkWeights = source.IkWeights,
                     Visible = source.Visible, Locked = source.Locked, LayerIndex = source.LayerIndex,
                     Transform = new TransformComponent(source.Transform.Mode, source.Transform.Grid, source.Transform.Free)
                     { ScaleX = source.Transform.ScaleX, ScaleY = source.Transform.ScaleY, ScaleZ = source.Transform.ScaleZ },
@@ -343,7 +345,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         // 新增工具体可能在目标之后才创建。全部实例 ID 已确定后再改写刚同步的配方。
         foreach (var model in copiedModels)
-            VoxelModifiers.RemapOperands(model, id => sourceToInstance.TryGetValue(id, out var mapped) ? mapped : null);
+            model.RemapModelReferences(id => sourceToInstance.TryGetValue(id, out var mapped) ? mapped : null);
     }
 
     private bool TryUpdatePrefabVoxelComponent(SceneObject instance, SceneObject oldSource, SceneObject newSource,

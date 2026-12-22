@@ -10,8 +10,9 @@ namespace MVoxel.Editor;
 
 internal sealed partial class ImGuiEditorWindow
 {
-    private sealed record ActionPair(string SourceId, string TargetId, string SourcePath, string TargetPath, int Keys);
+    private sealed record ActionPair(string SourceId, string TargetId, string SourcePath, string TargetPath, int Keys, double LengthRatio);
     private sealed record ActionPlan(AnimationClip Copy, string Asset, ActionPair[] Mapping, string PreviousAsset);
+    private bool _actionScaleBones;
     private ActionPlan? _actionPreview;
     private StableId? _actionTarget;
     private string _actionError = "";
@@ -22,16 +23,17 @@ internal sealed partial class ImGuiEditorWindow
             UiText.Get("按层级名称匹配另一组对象，将位置轨道相对首键的位移写入新片段。"),
             [.. TargetIdOrName, Param("targetId", "string", true, UiText.Get("目标根对象标识")),
                 Param("path", "string", false, UiText.Get("项目 Assets 内的 .mvanim.json 路径")),
+                Param("scaleBones", "boolean", false, UiText.Get("按骨长缩放位移")),
                 Param("preview", "boolean", false, UiText.Get("默认只预览映射")),
                 Param("bind", "boolean", false, UiText.Get("将新片段绑定到目标，默认关闭"))])
     ];
 
     private object ExecuteActionReuse(JsonElement args) => RunOnUi(() =>
     {
-        RequireAutomationArguments(args, "clip.retarget", "commandId", "id", "name", "targetId", "path", "preview", "bind");
+        RequireAutomationArguments(args, "clip.retarget", "commandId", "id", "name", "targetId", "path", "preview", "bind", "scaleBones");
         foreach (var field in args.EnumerateObject())
         {
-            if (field.Name is "preview" or "bind")
+            if (field.Name is "preview" or "bind" or "scaleBones")
             {
                 if (field.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw new ArgumentException(field.Name);
             }
@@ -50,18 +52,19 @@ internal sealed partial class ImGuiEditorWindow
         var target = RequireScene().Objects.FirstOrDefault(item => item.Id == id) ?? throw new ArgumentException("targetId");
         var preview = ReadBoolean(args, "preview") ?? true;
         var bind = ReadBoolean(args, "bind") ?? false;
-        var plan = PlanActionReuse(source, SceneComponentTypes.ReadAnimation(component), target, ReadString(args, "path"));
+        var scaleBones = ReadBoolean(args, "scaleBones") ?? false;
+        var plan = PlanActionReuse(source, SceneComponentTypes.ReadAnimation(component), target, ReadString(args, "path"), scaleBones);
         if (!preview) CommitClipCommand(() => SaveActionCopy(plan, target, bind));
-        return new { preview, bound = !preview && bind, path = plan.Asset, plan.PreviousAsset, plan.Mapping, keyCount = plan.Copy.Keyframes.Count };
+        return new { preview, scaleBones, contacts = plan.Copy.IkContacts.Count, links = plan.Copy.DynamicsLinks?.Count ?? 0, bound = !preview && bind, path = plan.Asset, plan.PreviousAsset, plan.Mapping, keyCount = plan.Copy.Keyframes.Count };
     });
 
-    private ActionPlan PlanActionReuse(SceneObject source, AnimationComponentData animation, SceneObject target, string? asset)
+    private ActionPlan PlanActionReuse(SceneObject source, AnimationComponentData animation, SceneObject target, string? asset, bool scaleBones)
     {
         var project = RequireProject();
         var original = LoadAnimationClip(animation.ClipAsset) ?? throw new InvalidOperationException(UiText.Get("请选择动画片段"));
-        if (original.IkContacts.Count > 0 || original.Keyframes.Any(k => k.Parameter == "VoxelData"))
-            throw new InvalidOperationException(UiText.Get("含 IK 接触或体素快照的片段暂不支持复用。"));
-        if (original.Keyframes.Count == 0) throw new InvalidOperationException(UiText.Get("动画片段内容为空"));
+        if (original.Keyframes.Any(k => k.Parameter == "VoxelData"))
+            throw new InvalidOperationException(UiText.Get("含体素快照的片段暂不支持复用。"));
+        if (original.Keyframes.Count == 0 && original.IkContacts.Count == 0) throw new InvalidOperationException(UiText.Get("动画片段内容为空"));
         var scene = RequireScene();
         var children = scene.Objects.ToLookup(item => item.ParentId);
         var nodes = EnumerateAnimationObjects(source, children).ToArray();
@@ -82,15 +85,43 @@ internal sealed partial class ImGuiEditorWindow
                 throw new InvalidOperationException(UiText.Get("层级中存在空名称或同名兄弟节点"));
         var needed = new HashSet<StableId> { source.Id };
         var parents = nodes.ToDictionary(node => node.Id);
+        static InvalidOperationException InvalidChain() => new(UiText.Get("请检查源和目标的关节层级、网格模型与枢轴。"));
+        void Include(StableId id)
+        {
+            if (!parents.TryGetValue(id, out var part)) throw InvalidChain();
+            while (needed.Add(part.Id) && part.ParentId is { } parent) part = parents[parent];
+        }
+        foreach (var range in copy.IkContacts)
+        {
+            Include(range.End);
+            if (!needed.Contains(range.Upper) || !needed.Contains(range.Lower) ||
+                parents[range.End].ParentId != range.Lower || parents[range.Lower].ParentId != range.Upper)
+                throw InvalidChain();
+        }
+        var links = copy.DynamicsLinks;
+        if (links is { Count: > 0 })
+        {
+            var parent = source;
+            foreach (var link in links)
+            {
+                if (link is null || !byId.TryGetValue(link.ParentId, out var upper) || upper != parent ||
+                    !byId.TryGetValue(link.ChildId, out var child) || child.ParentId != parent.Id)
+                    throw InvalidChain();
+                Include(child.Id);
+                parent = child;
+            }
+        }
         foreach (var group in groups)
         {
             if (!byId.TryGetValue(group.Key, out var node))
                 throw new InvalidOperationException(UiText.Format($"找不到对象：{group.Key}"));
-            while (needed.Add(node.Id) && node.ParentId is { } parent) node = parents[parent];
+            Include(node.Id);
         }
 
         // 按父节点和完整名称逐级查找。名称中的斜线只用于显示，不参与路径解析。
         var mapping = new Dictionary<StableId, (SceneObject Node, ActionPair Pair)>();
+        var positions = new Dictionary<StableId, (AnimationSampling.Track Original, AnimationSampling.Track Copy)>();
+        var sourceTracks = original.Keyframes.Where(k => k.Parameter == "Position").ToLookup(k => k.ObjectId, StringComparer.OrdinalIgnoreCase);
         var namedChildren = scene.Objects.ToLookup(node => (node.ParentId, node.Name));
         foreach (var node in nodes.Where(node => needed.Contains(node.Id)))
         {
@@ -109,7 +140,18 @@ internal sealed partial class ImGuiEditorWindow
                 destination = matches[0];
             }
             var keys = groups[AnimationTrackId(original, source, node)].ToArray();
-            mapping.Add(node.Id, (destination, new(node.Id.ToString(), destination.Id.ToString(), left, right, keys.Length)));
+            var ratio = 1d;
+            (AnimationSampling.Track Original, AnimationSampling.Track Copy) parentTracks = default;
+            if (scaleBones && node != source && node.Transform.Mode == TransformMode.Grid &&
+                node.ParentId is { } parentId && parents[parentId].Transform.Mode == TransformMode.Grid &&
+                destination.Transform.Mode == TransformMode.Grid && mapping[parentId].Node.Transform.Mode == TransformMode.Grid)
+            {
+                var from = TwoBoneIk.Difference(node.Transform.Grid.Position, parents[parentId].Transform.Grid.Position).Length;
+                var to = TwoBoneIk.Difference(destination.Transform.Grid.Position, mapping[parentId].Node.Transform.Grid.Position).Length;
+                if (from > 0 && to > 0) ratio = to / from;
+                positions.TryGetValue(parentId, out parentTracks);
+            }
+            mapping.Add(node.Id, (destination, new(node.Id.ToString(), destination.Id.ToString(), left, right, keys.Length, ratio)));
             if (keys.Length == 0) continue;
             if (destination.Locked) throw new InvalidOperationException(UiText.Get("对象已锁定") + " · " + right);
             foreach (var track in keys.GroupBy(k => k.Parameter))
@@ -123,9 +165,62 @@ internal sealed partial class ImGuiEditorWindow
                 {
                     if (node.Transform.Mode != destination.Transform.Mode)
                         throw new InvalidOperationException(UiText.Get("变换与关键帧类型不匹配") + " · " + left);
-                    OffsetActionPositions(track.OrderBy(k => k.Frame).ToArray(), destination);
+                    var sorted = track.OrderBy(k => k.Frame).ToArray();
+                    OffsetActionPositions(sorted, destination, ratio, parentTracks.Original, parentTracks.Copy);
+                    if (node.Transform.Mode == TransformMode.Grid)
+                    {
+                        var sourceKeys = sourceTracks[AnimationTrackId(original, source, node)].OrderBy(k => k.Frame).ToArray();
+                        positions.Add(node.Id, (new("Transform", parameter, sourceKeys), new("Transform", parameter, sorted)));
+                    }
                 }
                 foreach (var key in track) key.ObjectId = destination.Id.ToString();
+            }
+        }
+        Dictionary<StableId, SceneObject>? targetObjects = null;
+        for (int i = 0; i < copy.IkContacts.Count; i++)
+        {
+            var contact = copy.IkContacts[i];
+            var upper = mapping[contact.Upper].Node;
+            var lower = mapping[contact.Lower].Node;
+            var end = mapping[contact.End].Node;
+            if (FindIkChain(end) is not { } chain || upper != chain.Upper || lower != chain.Lower)
+                throw InvalidChain();
+            if (upper.Locked || lower.Locked || end.Locked) throw new InvalidOperationException(UiText.Get("对象已锁定"));
+            var pole = contact.Pole;
+            if (pole is { } point)
+            {
+                var start = parents[contact.Upper].Transform.Grid.Position;
+                var shifted = upper.Transform.Grid.Position;
+                if (positions.TryGetValue(contact.Upper, out var tracks))
+                {
+                    start = tracks.Original.SampleGridPosition(contact.From);
+                    shifted = tracks.Copy.SampleGridPosition(contact.From);
+                }
+                var ratio = (decimal)mapping[contact.Lower].Pair.LengthRatio;
+                long Axis(long x, long from, long to) => checked((long)(to + decimal.Round(((decimal)x - from) * ratio)));
+                pole = new VoxelCoord64(Axis(point.X, start.X, shifted.X), Axis(point.Y, start.Y, shifted.Y),
+                    Axis(point.Z, start.Z, shifted.Z));
+            }
+            var range = new IkContact(upper.Id, lower.Id, end.Id, contact.From, contact.To, pole);
+            // 用目标姿势检查重合枢轴以及整数溢出。约束在播放时仍按目标首帧实时求解。
+            SolveContact(target, chain, range, AnimationSampling.Tracks(copy), range.From, targetObjects ??=
+                mapping.Values.ToDictionary(v => v.Node.Id, v => v.Node));
+            copy.IkContacts[i] = range;
+        }
+        if (links is not null)
+        {
+            for (int i = 0; i < links.Count; i++)
+            {
+                var link = links[i];
+                var a = mapping[byId[link.ParentId].Id].Node;
+                var b = mapping[byId[link.ChildId].Id].Node;
+                if (a.Transform.Mode != TransformMode.Grid || b.Transform.Mode != TransformMode.Grid ||
+                    a.Transform.Grid.Position == b.Transform.Grid.Position || a.Locked || b.Locked)
+                    throw InvalidChain();
+                var p = a.Transform.Grid.Position;
+                var q = b.Transform.Grid.Position;
+                links[i] = new DynamicsLink(a.Id.ToString(), b.Id.ToString(),
+                    [checked(q.X - p.X), checked(q.Y - p.Y), checked(q.Z - p.Z)]);
             }
         }
         var previous = target.Components.FirstOrDefault(SceneComponentTypes.IsAnimation);
@@ -133,7 +228,8 @@ internal sealed partial class ImGuiEditorWindow
             mapping.Values.Select(item => item.Pair).ToArray(), previous is null ? "" : SceneComponentTypes.ReadAnimation(previous).ClipAsset);
     }
 
-    private static void OffsetActionPositions(AnimationKeyframe[] keys, SceneObject target)
+    private static void OffsetActionPositions(AnimationKeyframe[] keys, SceneObject target, double ratio,
+        AnimationSampling.Track? parent, AnimationSampling.Track? newParent)
     {
         var anchor = CreateTransformKey(target, 0, "Position");
         if (keys.Any(k => k.Values.Length != 3 || !k.Values.All(float.IsFinite)))
@@ -143,12 +239,23 @@ internal sealed partial class ImGuiEditorWindow
             static long[] Coordinates(AnimationKeyframe key) => key.GridPosition is { Length: 3 } exact
                 ? exact : key.Values.Select(value => checked((long)MathF.Round(value))).ToArray();
             var start = Coordinates(keys[0]);
+            var firstParent = parent?.SampleGridPosition(keys[0].Frame) ?? default;
+            var firstNewParent = newParent?.SampleGridPosition(keys[0].Frame) ?? default;
             foreach (var key in keys)
             {
                 var current = Coordinates(key);
                 var result = new long[3];
-                for (var i = 0; i < 3; i++)
-                    result[i] = checked((long)((decimal)current[i] - start[i] + grid[i]));
+                // 世界位置轨已含父关节位移。先减去源父轨，再加回已转移的父轨，避免连乘根位移。
+                var before = parent?.SampleGridPosition(key.Frame) ?? default;
+                var after = newParent?.SampleGridPosition(key.Frame) ?? default;
+                long Axis(int i, long p, long p0, long q, long q0)
+                {
+                    var local = (decimal)current[i] - start[i] - p + p0;
+                    return checked((long)(grid[i] + decimal.Round(local * (decimal)ratio) + q - q0));
+                }
+                result[0] = Axis(0, before.X, firstParent.X, after.X, firstNewParent.X);
+                result[1] = Axis(1, before.Y, firstParent.Y, after.Y, firstNewParent.Y);
+                result[2] = Axis(2, before.Z, firstParent.Z, after.Z, firstNewParent.Z);
                 key.GridPosition = result;
                 key.Values = [result[0], result[1], result[2]];
             }
@@ -192,6 +299,18 @@ internal sealed partial class ImGuiEditorWindow
             throw;
         }
         if (!bind) return;
+        if (plan.Copy.DynamicsLinks is { Count: > 0 })
+        {
+            var owner = target;
+            var scene = RequireScene();
+            for (int i = 0; i < MaxVisibilityChainDepth && owner.ParentId is { } parent &&
+                scene.Objects.FirstOrDefault(o => o.Id == parent) is { } next; i++)
+            {
+                owner = next;
+                if (owner.IsRigRoot) break;
+            }
+            if (!owner.IsRigRoot) target.IsRigRoot = true;
+        }
         animation.ClipAsset = plan.Asset;
         animation.CurrentFrame = 0;
         animation.PlaybackTimeSeconds = 0;
@@ -240,12 +359,23 @@ internal sealed partial class ImGuiEditorWindow
                 finally { ImGui.EndCombo(); }
             }
             if (target is null) return;
+            if (ImGui.Checkbox(UiText.Get("按骨长缩放位移"), ref _actionScaleBones))
+            {
+                _actionPreview = null;
+                _actionError = "";
+            }
             if (_actionPreview is null && _actionError.Length == 0)
-                _actionPreview = PlanActionReuse(source, animation, target, null);
+                _actionPreview = PlanActionReuse(source, animation, target, null, _actionScaleBones);
             if (_actionPreview is { } preview)
             {
-                ImGui.TextWrapped(UiText.Get("首个位置键对齐目标当前位置，后续保留相对位移。"));
-                foreach (var row in preview.Mapping) ImGui.TextWrapped(row.SourcePath + " → " + row.TargetPath + " × " + row.Keys);
+                ImGui.TextWrapped(_actionScaleBones
+                    ? UiText.Get("根位移不变，网格子节点相对父级的位移按骨长缩放。")
+                    : UiText.Get("首个位置键对齐目标当前位置，后续保留相对位移。"));
+                if (preview.Copy.IkContacts.Count > 0)
+                    ImGui.TextWrapped(UiText.Get("手脚接触区间") + " × " + preview.Copy.IkContacts.Count);
+                foreach (var row in preview.Mapping)
+                    ImGui.TextWrapped(row.SourcePath + " → " + row.TargetPath + " × " + row.Keys +
+                        (row.LengthRatio == 1 ? "" : $"   ({row.LengthRatio:P1})"));
                 ImGui.Separator();
                 ImGui.TextWrapped(preview.Asset);
                 if (preview.PreviousAsset.Length > 0)
@@ -253,7 +383,7 @@ internal sealed partial class ImGuiEditorWindow
                 var bind = ImGui.Button(UiText.Get("生成并绑定到目标"));
                 if (bind || ClipButton(UiText.Get("仅生成新片段")))
                 {
-                    var plan = PlanActionReuse(source, animation, target, preview.Asset);
+                    var plan = PlanActionReuse(source, animation, target, preview.Asset, _actionScaleBones);
                     if (!plan.Mapping.SequenceEqual(preview.Mapping) || plan.PreviousAsset != preview.PreviousAsset)
                     {
                         _actionPreview = plan;

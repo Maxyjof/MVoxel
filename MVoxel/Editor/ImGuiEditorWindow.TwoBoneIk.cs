@@ -152,11 +152,18 @@ internal sealed partial class ImGuiEditorWindow
             }
             var source = PrepareRotationSource(part, component, origin, current)
                 ?? throw new InvalidOperationException(UiText.Get("无法读取旋转基准。"));
-            if (!ModelRotationRule.TryResample(ModelScaleRule.ToLocal(source), rotation, default, out var world, out var error))
-                throw new InvalidOperationException(error);
-            var anchor = TwoBoneIk.Offset(position, center - IkCenter(world, default));
+            VoxelWorld world;
+            if (SkinRadius(chain) > 0 && (part == chain.Upper || part == chain.Lower))
+                world = DeformRestPart(chain, binding, pose, source, part == chain.Lower);
+            else
+            {
+                if (!ModelRotationRule.TryResample(ModelScaleRule.ToLocal(source), rotation, default, out world, out var error))
+                    throw new InvalidOperationException(error);
+                var anchor = TwoBoneIk.Offset(position, center - IkCenter(world, default));
+                world = PlaceIkPart(world, anchor);
+            }
             var degrees = ToEulerDegrees(rotation);
-            edits.Add(new(part, PlaceIkPart(world, anchor), position, data with
+            edits.Add(new(part, world, position, data with
             {
                 Model = string.Empty, SourceSegment = string.Empty, SourceOrigin = null,
                 VoxelCount = world.OccupiedVoxelCount, RotationX = degrees.X, RotationY = degrees.Y, RotationZ = degrees.Z
@@ -178,9 +185,12 @@ internal sealed partial class ImGuiEditorWindow
     private static EditorCommandEntry[] TwoBoneIkCommands() =>
     [
         .. ContactCommands(),
+        .. SkinPaintCommands(),
+        new("rig.skin", UiText.Get("动画片段"), UiText.Get("两骨柔性蒙皮"), UiText.Get("按中间关节距离混合两段，半径为零时保持刚性"),
+        [.. TargetIdOrName, Param("radius", "integer", false, "0–64"),
+            Param("commit", "boolean", false, UiText.Get("默认预览，true 提交为一次可撤销操作"))]),
         new("rig.display", UiText.Get("动画片段"), UiText.Get("显示骨骼"), UiText.Get("指定末端模型，切换场景中的骨骼显示"),
-        [.. TargetIdOrName, Param("enabled", "boolean", false, UiText.Get("显示骨骼")),
-            Param("pin", "boolean", false, UiText.Get("固定显示此链"))]),
+        [.. TargetIdOrName, Param("enabled", "boolean", false, UiText.Get("显示骨骼"))]),
         new("rig.inspect", UiText.Get("动画片段"), UiText.Get("读取两节骨骼"), UiText.Get("指定末端模型，读取上两级关节与绑定长度"), TargetIdOrName),
         new("rig.solve", UiText.Get("动画片段"), UiText.Get("两节 IK 摆姿"), UiText.Get("指定末端模型，按世界格坐标求解肘部或膝盖位置"),
         [
@@ -207,15 +217,12 @@ internal sealed partial class ImGuiEditorWindow
         else CellString(args, "id");
         var chain = FindIkChain(RequireObject(args)) ??
             throw new InvalidOperationException(UiText.Get("请选中连续三级网格模型的末端。"));
+        if (id == "rig.paint") return ExecuteSkinPaint(chain, args);
+        if (id == "rig.skin") return ExecuteSkin(chain, args);
         if (id == "rig.display")
         {
-            var enabled = ReadBoolean(args, "enabled");
-            var pin = ReadBoolean(args, "pin");
-            if (enabled.HasValue) _showRig = enabled.Value;
-            if (pin == true) _pinnedRig = chain.End.Id;
-            else if (pin == false && _pinnedRig == chain.End.Id) _pinnedRig = null;
-            return new { enabled = _showRig, pinned = _pinnedRig == chain.End.Id,
-                selected = _selectedSceneObjectId == chain.End.Id };
+            if (args.TryGetProperty("enabled", out _)) _showRig = CellBoolean(args, "enabled");
+            return new { enabled = _showRig, selected = _selectedSceneObjectId == chain.End.Id };
         }
         if (id is "rig.contacts" or "rig.contact") return ExecuteContactCommand(chain, id, args);
         var binding = BindIk(chain, CellBoolean(args, "rebind"));
@@ -244,15 +251,10 @@ internal sealed partial class ImGuiEditorWindow
     {
         var chain = FindIkChain(item);
         if (chain is null || !ImGui.TreeNode(UiText.Get("两节 IK 摆姿"))) return;
+        _ikInspectorFrame = ImGui.GetFrameCount();
         try
         {
             ImGui.Checkbox(UiText.Get("显示骨骼"), ref _showRig);
-            var pinned = _pinnedRig == item.Id;
-            if (ImGui.Checkbox(UiText.Get("固定显示此链"), ref pinned))
-            {
-                _pinnedRig = pinned ? item.Id : null;
-                if (pinned) _showRig = true;
-            }
             if (ImGui.Button(UiText.Get("读取当前姿势")) || _ikEndId != item.Id)
             {
                 _ikEndId = item.Id;
@@ -267,6 +269,7 @@ internal sealed partial class ImGuiEditorWindow
                 UiText.Get("关节弯向的参考点，默认使用当前中间关节"));
             if (chain.Binding is not null) ImGui.Checkbox(UiText.Get("用当前姿势重新绑定"), ref _ikRebind);
             static VoxelCoord64 Point(double[] p) => new(checked((long)p[0]), checked((long)p[1]), checked((long)p[2]));
+            DrawSkin(chain);
             DrawContactRanges(chain);
             var binding = BindIk(chain, _ikRebind);
             var pose = TwoBoneIk.Solve(binding, chain.Root, Point(_ikGoal), Point(_ikPole));

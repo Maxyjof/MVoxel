@@ -2411,7 +2411,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         var sliceInput = HandleSliceInput(origin, size, camera,
             viewportHovered && !gizmoHovered && !floatingToolsHovered && !_screenColorSampling);
         floatingToolsHovered |= sliceInput;
-        var gizmoInput = sliceInput || !_screenColorSampling && HandleSceneGizmoInput(origin, size, camera, gizmoHovered || floatingToolsHovered);
+        var gizmoInput = sliceInput || _skinPaintEnd is null && !_screenColorSampling && HandleSceneGizmoInput(origin, size, camera, gizmoHovered || floatingToolsHovered);
         MVoxelLog.SetRuntimeContext(
             UiText.Format($"场景视图，视口={size.X:0}x{size.Y:0}，相机位置=({camera.Position.X:0.000},{camera.Position.Y:0.000},{camera.Position.Z:0.000})，") +
             UiText.Format($"距离={_sceneCameraDistance:0.000}，体素={_world.OccupiedVoxelCount}"));
@@ -2515,7 +2515,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (_liveBrush is { Remote: false } && viewportHovered && !gizmoHovered && !floatingToolsHovered)
             ContinueLiveBrush(ImGui.GetIO().MousePos, origin, size, camera);
         // 工具模式不再挡住场景输入：否则切到移动/旋转/缩放后点别的对象选不中
-        var allowVoxelInput = !_screenColorSampling && _project is not null && (_pulling || _toolDragAnchor is not null || (!gizmoHovered && !floatingToolsHovered && !gizmoInput)) &&
+        var skinPainting = HandleSkinPaint(drawList, origin, size, camera, viewportHovered && !gizmoHovered &&
+            !floatingToolsHovered && !gizmoInput && !_screenColorSampling);
+        var allowVoxelInput = !skinPainting && !_screenColorSampling && _project is not null && (_pulling || _toolDragAnchor is not null || (!gizmoHovered && !floatingToolsHovered && !gizmoInput)) &&
             (showVoxelWorld || GetVoxelWorldObject() is null);
         if (allowVoxelInput)
         {
@@ -5607,6 +5609,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         {
             DrawTransformInputs(selectedObject);
             DrawTwoBoneIk(selectedObject);
+            DrawHumanRig(selectedObject);
             return;
         }
 
@@ -5684,6 +5687,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 ? objectWorld.OccupiedVoxelCount : data.VoxelCount;
             ImGui.TextDisabled($"{voxelCount:N0}");
             DrawVoxelModifiers(selectedObject);
+            DrawFlagCloth(selectedObject);
+            DrawBoneDynamics(selectedObject);
             DrawModelBoolean(selectedObject);
             DrawModelMaterialSlots(selectedObject);
             if (changed)
@@ -7563,6 +7568,9 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             target.Name = source.Name;
             target.ParentId = source.ParentId;
             target.IkBinding = source.IkBinding;
+            target.IsRigRoot = source.IsRigRoot;
+            target.IkSkinRadius = source.IkSkinRadius;
+            target.IkWeights = source.IkWeights;
             target.Visible = source.Visible;
             target.Locked = source.Locked;
             target.LayerIndex = source.LayerIndex;

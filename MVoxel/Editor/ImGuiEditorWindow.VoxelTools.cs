@@ -3049,6 +3049,12 @@ internal sealed partial class ImGuiEditorWindow
                     }
                     if (_activeTool == EditorTool.Pick) SelectHitObject(pickedVoxel.Coordinate);
                 }
+                else if (_activeTool == EditorTool.Pick && !IsVoxelEditingMode &&
+                         _selectedSceneObjectId is not null && !IsSceneSelectionLockedAgainst(default) &&
+                         ImGui.GetIO() is { KeyCtrl: false, KeyShift: false, KeyAlt: false, KeySuper: false })
+                {
+                    SetSceneSelection([]);
+                }
                 SetStatus(_selectedVoxel is { } picked
                     ? UiText.Format($"已选择体素 ({picked.Coordinate.X}, {picked.Coordinate.Y}, {picked.Coordinate.Z})")
                     : UiText.Get("未点中体素"));

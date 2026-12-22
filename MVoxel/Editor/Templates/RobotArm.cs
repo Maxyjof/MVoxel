@@ -38,6 +38,7 @@ internal static class RobotArm
             objects.Add(part.Name, item);
         }
 
+        objects["上臂"].IsRigRoot = true;
         var position = new Double3(31, 44, 83);
         var rotation = ProjectTemplateCatalog.CreateCameraRotation(new Vector3(-33, -28, -83), Vector3.UnitY);
         var camera = graph.Add("主相机", transform: TransformComponent.FromFree(new FreeTransform(position, rotation)));

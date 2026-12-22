@@ -302,6 +302,8 @@ public sealed class SceneDocument
     }
 }
 
+public readonly record struct IkWeightPoint(bool Lower, VoxelCoord64 Offset, float OtherWeight);
+
 /// <summary>
 /// 场景中的一个对象：稳定 ID、可选父级、可见性与锁定状态、变换与组件集合
 /// </summary>
@@ -319,6 +321,27 @@ public sealed class SceneObject
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TwoBoneBinding? IkBinding { get; set; }
+
+    internal void RemapModelReferences(Func<StableId, StableId?> resolve)
+    {
+        VoxelModifiers.RemapOperands(this, resolve);
+        if (IkBinding is { } binding)
+            IkBinding = binding with { UpperId = resolve(binding.UpperId) ?? binding.UpperId,
+                LowerId = resolve(binding.LowerId) ?? binding.LowerId };
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsRigRoot { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int IkSkinRadius { get; set; }
+
+    private IkWeightPoint[] _ikWeights = [];
+    public IkWeightPoint[] IkWeights
+    {
+        get => _ikWeights;
+        set => _ikWeights = value ?? [];
+    }
 
     /// <summary>
     /// 父对象 ID，null 表示场景根

@@ -8,14 +8,18 @@ namespace MVoxel.Scene;
 
 /// <summary>复制沿世界坐标正向排列，布尔运算读取指定对象未经修改器求值的源模型。</summary>
 internal sealed record VoxelModifier(string Kind, string Axis, int Count = 2, int Gap = 0, bool Enabled = true,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OperandId = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OperandId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Radius = 0)
 {
     [JsonIgnore] internal bool IsBoolean => Kind is "difference" or "intersection";
+    [JsonIgnore] internal bool IsMorphology => Kind is "hollow" or "dilate" or "erode";
 }
 
 internal static class VoxelModifiers
 {
     private const string Property = "modifierStack";
+    private const int MaxVoxels = 4_194_304;
+    internal const int MaxRadius = 16;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -84,12 +88,13 @@ internal static class VoxelModifiers
 
     internal static void Validate(IReadOnlyList<VoxelModifier> items)
     {
-        if (items.Count > 8 || items.Any(m => m is null || m.Kind is not ("mirror" or "array" or "difference" or "intersection") ||
+        if (items.Count > 8 || items.Any(m => m is null || !m.IsBoolean && !m.IsMorphology && m.Kind is not ("mirror" or "array") ||
             m.Axis is not ("X" or "Y" or "Z") || m.Count is < 2 or > 64 ||
             m.Kind == "mirror" && m.Count != 2 || m.Gap is < 0 or > 4096))
             throw new InvalidDataException(UiText.Get("修改器最多 8 项，数量 2–64，间隔 0–4096，镜像数量固定为 2"));
         foreach (var item in items)
         {
+            if (item.IsMorphology ? item.Radius is < 1 or > MaxRadius : item.Radius != 0) throw BadStack();
             if (item.IsBoolean)
             {
                 if (!StableId.TryParse(item.OperandId, out var id) || id == StableId.Empty)
@@ -135,6 +140,108 @@ internal static class VoxelModifiers
     private static InvalidDataException TooLarge() =>
         new(UiText.Get("修改器总倍率不能超过 4096，结果不能超过 4194304 格"));
 
+    private static readonly VoxelCoord64[] Faces =
+        [new(-1, 0, 0), new(1, 0, 0), new(0, -1, 0), new(0, 1, 0), new(0, 0, -1), new(0, 0, 1)];
+
+    private static bool Neighbor(VoxelCoord64 p, VoxelCoord64 step, out VoxelCoord64 next)
+    {
+        next = default;
+        if (step.X < 0 && p.X == long.MinValue || step.X > 0 && p.X == long.MaxValue ||
+            step.Y < 0 && p.Y == long.MinValue || step.Y > 0 && p.Y == long.MaxValue ||
+            step.Z < 0 && p.Z == long.MinValue || step.Z > 0 && p.Z == long.MaxValue) return false;
+        next = p + step;
+        return true;
+    }
+
+    // 每层只从前一层取色。多条路径同时到达时固定按相邻面顺序取值，与区块及保存顺序无关。
+    private static VoxelWorld Dilate(VoxelWorld input, int radius, CancellationToken cancellation)
+    {
+        var count = input.OccupiedVoxelCount;
+        if (count > MaxVoxels) throw TooLarge();
+        var result = input.Clone(cancellation);
+        var writer = result.CreateBulkWriter();
+        var front = input;
+        var visited = 0;
+        for (int layer = 1; layer <= radius; layer++)
+        {
+            var next = layer < radius ? new VoxelWorld() : null;
+            var nextWriter = next?.CreateBulkWriter();
+            foreach (var (cell, value) in front.EnumerateOccupied())
+            {
+                if ((visited++ & 1023) == 0) cancellation.ThrowIfCancellationRequested();
+                foreach (var step in Faces)
+                {
+                    if (!Neighbor(cell, step, out var dest))
+                        throw new InvalidDataException(UiText.Get("修改器结果超出坐标范围"));
+                    if (result.TryGet(dest, out _)) continue;
+                    if (++count > MaxVoxels) throw TooLarge();
+                    var inherited = value;
+                    foreach (var face in Faces)
+                    {
+                        if (!Neighbor(dest, face, out var origin)) continue;
+                        if (origin == cell) break;
+                        if (!front.TryGet(origin, out var candidate)) continue;
+                        inherited = candidate;
+                        break;
+                    }
+                    writer.Set(dest, inherited);
+                    nextWriter?.Set(dest, inherited);
+                }
+            }
+            if (next is null || next.LoadedChunkCount == 0) break;
+            front = next;
+        }
+        return result;
+    }
+
+    // 空心保留剥下的表层，腐蚀保留内部。按队列分层推进，避免反复遍历大型实心模型。
+    private static VoxelWorld Peel(VoxelWorld input, int radius, bool hollow, CancellationToken cancellation)
+    {
+        // 超大源模型第一层先筛到结果容量以内，避免为未保留的表面建立无界队列。
+        if (!hollow && radius > 1 && input.OccupiedVoxelCount > MaxVoxels)
+            return Peel(Peel(input, 1, false, cancellation), radius - 1, false, cancellation);
+        var result = new VoxelWorld();
+        var writer = result.CreateBulkWriter();
+        var surface = new Queue<VoxelCoord64>();
+        int visited = 0, kept = 0;
+        foreach (var (cell, value) in input.EnumerateOccupied())
+        {
+            if ((visited++ & 1023) == 0) cancellation.ThrowIfCancellationRequested();
+            bool exposed = false;
+            foreach (var step in Faces)
+            {
+                if (Neighbor(cell, step, out var next) && input.TryGet(next, out _)) continue;
+                exposed = true;
+                break;
+            }
+            if (exposed && radius > 1) surface.Enqueue(cell);
+            if (exposed != hollow) continue;
+            if (++kept > MaxVoxels) throw TooLarge();
+            writer.Set(cell, value);
+        }
+        for (int layer = 2; layer <= radius && surface.Count > 0; layer++)
+        {
+            for (int left = surface.Count; left > 0; left--)
+            {
+                if ((visited++ & 1023) == 0) cancellation.ThrowIfCancellationRequested();
+                var cell = surface.Dequeue();
+                foreach (var step in Faces)
+                {
+                    if (!Neighbor(cell, step, out var next)) continue;
+                    if (hollow)
+                    {
+                        if (result.TryGet(next, out _) || !input.TryGet(next, out var value)) continue;
+                        if (++kept > MaxVoxels) throw TooLarge();
+                        writer.Set(next, value);
+                    }
+                    else if (!result.Remove(next)) continue;
+                    if (layer < radius) surface.Enqueue(next);
+                }
+            }
+        }
+        return result;
+    }
+
     internal static VoxelWorld Evaluate(IReadOnlyList<VoxelModifier> items, VoxelWorld source,
         IReadOnlyList<Operand> operands, CancellationToken cancellation)
     {
@@ -144,6 +251,13 @@ internal static class VoxelModifiers
         {
             if (!item.Enabled) continue;
             cancellation.ThrowIfCancellationRequested();
+            if (item.IsMorphology)
+            {
+                input = item.Kind == "dilate"
+                    ? Dilate(input, item.Radius, cancellation)
+                    : Peel(input, item.Radius, item.Kind == "hollow", cancellation);
+                continue;
+            }
             if (item.IsBoolean)
             {
                 var operand = operands[operandIndex++];
@@ -155,7 +269,7 @@ internal static class VoxelModifiers
                 {
                     if ((visited++ & 1023) == 0) cancellation.ThrowIfCancellationRequested();
                     if (operand.Contains(cell) != keepInside) continue;
-                    if (++kept > 4_194_304) throw TooLarge();
+                    if (++kept > MaxVoxels) throw TooLarge();
                     filteredWriter.Set(cell, value);
                 }
                 input = filtered;
@@ -164,7 +278,7 @@ internal static class VoxelModifiers
 
             // 布尔步骤可能缩小甚至清空前一步结果，因此下一步必须按实际输入规划。
             copies *= item.Count;
-            if (copies > 4096 || (long)input.OccupiedVoxelCount * item.Count > 4_194_304)
+            if (copies > 4096 || (long)input.OccupiedVoxelCount * item.Count > MaxVoxels)
                 throw TooLarge();
             if (!input.TryGetBounds(out var min, out var max)) continue;
             var upper = Axis(max, item.Axis);

@@ -128,6 +128,7 @@ public enum ProjectTemplateId
     TidalPoint,
     NeonStreet,
     RobotArm,
+    Humanoid,
 }
 
 /// <summary>
@@ -152,6 +153,7 @@ public static class ProjectTemplateCatalog
         new(ProjectTemplateId.Empty, "空", "创建没有场景对象的空项目。", "从零开始", "起步"),
         new(ProjectTemplateId.SnowInn, "雪松旅店", "蓝调暮色下的山间旅店。", "灯光 · 雪景 · 景深", "中型"),
         new(ProjectTemplateId.NeonStreet, "雨夜霓虹商业街", "雨中的面馆、唱片店与高架电车。", "雨夜 · 霓虹 · 湿面反射", "中型"),
+        new(ProjectTemplateId.Humanoid, "星港领航员", "选中骨盆播放下蹲动作，或选中左手、右手、左脚、右脚调整两节 IK。", "人体骨架 · 四肢 IK · 双脚锁定", "小型"),
         new(ProjectTemplateId.RobotArm, "机械臂工作台", "选中夹爪，以 (12, 10, 0) 为目标、(-18, 40, 0) 为弯向，对准传送带上的工件。", "两节 IK · 父子层级 · 枢轴", "小型"),
         new(ProjectTemplateId.SunlitBath, "晨光浴室", "百叶窗、洗手盆、镜前灯与圆镜。", "镜面 · 水 · 体积光", "中型"),
         new(ProjectTemplateId.EspressoBar, "复古咖啡吧", "双头咖啡机、手摇磨豆机与陶瓷杯。", "金属 · 陶瓷 · 景深", "中型"),
@@ -210,7 +212,7 @@ public static class ProjectTemplateCatalog
             ProjectTemplateId.CloudAndFog or ProjectTemplateId.WaterStudy => "材质与渲染",
         ProjectTemplateId.WorldOcean or
             ProjectTemplateId.WorldMist or ProjectTemplateId.WorldSunset or ProjectTemplateId.WeatherRain or ProjectTemplateId.WeatherSnow or ProjectTemplateId.WeatherStorm or ProjectTemplateId.WeatherHeatHaze => "环境与天气",
-        ProjectTemplateId.RobotArm or ProjectTemplateId.NeonStreet or ProjectTemplateId.SnowInn or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint or
+        ProjectTemplateId.Humanoid or ProjectTemplateId.RobotArm or ProjectTemplateId.NeonStreet or ProjectTemplateId.SnowInn or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint or
         ProjectTemplateId.Showcase or ProjectTemplateId.Architecture or ProjectTemplateId.MoonbaseOutpost or
             ProjectTemplateId.ClockworkConservatory or ProjectTemplateId.DesertCaravanserai => "建模与场景",
         ProjectTemplateId.ProceduralTerrain or ProjectTemplateId.MinecraftValley or ProjectTemplateId.SparseWorld or
@@ -299,6 +301,10 @@ public static class ProjectTemplateCatalog
             if (id == ProjectTemplateId.XianxiaContinent)
             {
                 Xianxia.XianxiaWorld.Populate(project, materialSlots, report);
+            }
+            else if (id == ProjectTemplateId.Humanoid)
+            {
+                Humanoid.Populate(project, settings.RenderSettings, materialSlots);
             }
             else if (id == ProjectTemplateId.RobotArm)
             {
@@ -633,6 +639,7 @@ public static class ProjectTemplateCatalog
             ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint => StudioScenes.Preview(id),
             ProjectTemplateId.SnowInn => SnowInn.Preview(),
             ProjectTemplateId.NeonStreet => NeonStreet.Preview(),
+            ProjectTemplateId.Humanoid => Humanoid.Preview(),
             ProjectTemplateId.RobotArm => RobotArm.Preview(),
             ProjectTemplateId.GlassStudy => TemplateScenes.BuildGlassStudy(),
             ProjectTemplateId.GlassShowcase => TemplateScenes.BuildGlassShowcase(),
@@ -1033,6 +1040,11 @@ public static class ProjectTemplateCatalog
                 break;
             case ProjectTemplateId.LodPlayground:
                 settings.DefaultRenderPreset = Get(id).Name;
+                break;
+            case ProjectTemplateId.Humanoid:
+                settings.DefaultRenderPreset = Get(id).Name;
+                Humanoid.Light(settings.RenderSettings);
+                settings.ExportRenderSettings = settings.RenderSettings.CloneForExport();
                 break;
             case ProjectTemplateId.RobotArm:
                 settings.DefaultRenderPreset = Get(id).Name;

@@ -53,6 +53,8 @@ public sealed class AnimationClip
 {
     public string Name { get; set; } = UiText.Get("动画片段");
     public string RootObjectId { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DynamicsLink>? DynamicsLinks { get; set; }
     public const int DefaultFrameRate = 30;
     public int FrameRate { get; set; } = DefaultFrameRate;
     public int LengthFrames { get; set; } = DefaultFrameRate * 2;

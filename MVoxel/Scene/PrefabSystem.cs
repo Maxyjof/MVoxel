@@ -237,6 +237,8 @@ public static class PrefabSystem
             {
                 Id = isRoot && keepRootId is not null ? keepRootId.Value : StableId.New(),
                 Name = source.Name,
+                IsRigRoot = source.IsRigRoot, IkBinding = source.IkBinding,
+                IkSkinRadius = source.IkSkinRadius, IkWeights = source.IkWeights,
                 Visible = source.Visible,
                 Locked = source.Locked,
                 LayerIndex = source.LayerIndex,
@@ -286,7 +288,7 @@ public static class PrefabSystem
         foreach (var source in asset.Objects)
         {
             var clone = map[source.Id];
-            VoxelModifiers.RemapOperands(clone, id => map.GetValueOrDefault(id)?.Id);
+            clone.RemapModelReferences(id => map.GetValueOrDefault(id)?.Id);
             clone.ParentId = source.Id == asset.PrefabId
                 ? parentId
                 : source.ParentId is not null && map.TryGetValue(source.ParentId.Value, out var parentClone)
@@ -332,6 +334,8 @@ public static class PrefabSystem
             {
                 Id = source.Id,
                 Name = source.Name,
+                IsRigRoot = source.IsRigRoot, IkBinding = source.IkBinding,
+                IkSkinRadius = source.IkSkinRadius, IkWeights = source.IkWeights,
                 Visible = source.Visible,
                 Locked = source.Locked,
                 LayerIndex = source.LayerIndex,
@@ -469,6 +473,8 @@ public static class PrefabSystem
             {
                 Id = variantObject.Id,
                 ParentId = variantObject.ParentId,
+                IsRigRoot = variantObject.IsRigRoot, IkBinding = variantObject.IkBinding,
+                IkSkinRadius = variantObject.IkSkinRadius, IkWeights = variantObject.IkWeights,
                 Name = kinds.Contains(PrefabOverrides.Kind.Renamed) ? variantObject.Name : baseObject.Name,
                 Visible = kinds.Contains(PrefabOverrides.Kind.Visibility) ? variantObject.Visible : baseObject.Visible,
                 Locked = kinds.Contains(PrefabOverrides.Kind.Lock) ? variantObject.Locked : baseObject.Locked,
@@ -530,7 +536,7 @@ public static class PrefabSystem
         }
 
         foreach (var obj in merged)
-            VoxelModifiers.RemapOperands(obj, id => sourceToVariant.TryGetValue(id, out var mappedId) ? mappedId : null);
+            obj.RemapModelReferences(id => sourceToVariant.TryGetValue(id, out var mappedId) ? mappedId : null);
         var effective = new PrefabAsset
         {
             Name = variant.Name,
@@ -585,6 +591,8 @@ public static class PrefabSystem
             Id = source.Id,
             ParentId = source.ParentId,
             Name = source.Name,
+            IsRigRoot = source.IsRigRoot, IkBinding = source.IkBinding,
+            IkSkinRadius = source.IkSkinRadius, IkWeights = source.IkWeights,
             Visible = source.Visible,
             Locked = source.Locked,
             LayerIndex = source.LayerIndex,

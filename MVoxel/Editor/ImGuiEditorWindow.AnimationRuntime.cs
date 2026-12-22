@@ -162,6 +162,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             Id = item.Id, ParentId = item.ParentId, Name = item.Name, Visible = item.Visible,
             Locked = item.Locked, LayerIndex = item.LayerIndex, Prefab = item.Prefab,
+            IsRigRoot = item.IsRigRoot, IkBinding = item.IkBinding, IkSkinRadius = item.IkSkinRadius, IkWeights = item.IkWeights,
             Transform = new TransformComponent(item.Transform.Mode, item.Transform.Grid, item.Transform.Free)
             {
                 ScaleX = item.Transform.ScaleX, ScaleY = item.Transform.ScaleY, ScaleZ = item.Transform.ScaleZ
@@ -448,9 +449,11 @@ internal sealed partial class ImGuiEditorWindow
                 target.Transform.SetFree(new FreeTransform(nextPosition, rotation));
             }
         }
+        if (clip.DynamicsLinks is { Count: > 0 } links) ApplyDynamicsRotations(root, links, children);
         if (contacts is not null)
             foreach (var (id, contact) in contacts)
-                if (id == contact.Chain.End.Id) ApplyContactPose(contact);
+                if (id == contact.Chain.End.Id)
+                    ApplyContactPose(contact, contacts, root, index, children);
     }
 
     private IEnumerable<SceneObject> EnumerateAnimationObjects(SceneObject root, ILookup<StableId?, SceneObject>? children = null)

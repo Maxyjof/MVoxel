@@ -223,6 +223,7 @@ internal sealed partial class ImGuiEditorWindow
     private Dictionary<StableId, SceneObject>? _visibilityIndexCache;
     private long _visibilityIndexSignature = long.MinValue;
     private int _visibilityIndexFrame = -1;
+    private List<SceneObject>? _visibilityIndexObjects;
 
     /// <summary>
     /// 取场景对象索引，按帧与结构指纹缓存，供可见性判断复用
@@ -233,20 +234,22 @@ internal sealed partial class ImGuiEditorWindow
         var objects = _sceneDocument?.Objects;
         if (objects is null) return null;
         var frame = ImGui.GetFrameCount();
-        if (_visibilityIndexCache is not null && _visibilityIndexFrame == frame)
+        if (_visibilityIndexCache is not null && _visibilityIndexFrame == frame && ReferenceEquals(objects, _visibilityIndexObjects))
         {
             return _visibilityIndexCache;
         }
 
         _visibilityIndexFrame = frame;
         var signature = SceneStructureSignature(objects);
-        if (_visibilityIndexCache is not null && signature == _visibilityIndexSignature)
+        if (_visibilityIndexCache is not null && signature == _visibilityIndexSignature && ReferenceEquals(objects, _visibilityIndexObjects))
         {
             return _visibilityIndexCache;
         }
 
+        _visibilityIndexObjects = objects;
         _visibilityIndexSignature = signature;
-        var index = new Dictionary<StableId, SceneObject>(objects.Count);
+        var index = _visibilityIndexCache ?? new Dictionary<StableId, SceneObject>(objects.Count);
+        index.Clear();
         foreach (var item in objects)
         {
             index[item.Id] = item;
@@ -268,6 +271,8 @@ internal sealed partial class ImGuiEditorWindow
             var hash = (long)objects.Count * 397;
             foreach (var item in objects)
             {
+                // 撤销与重开可能复用 ID 和层级，却替换了对象实例。骨骼和灯光必须引用当前场景。
+                hash = hash * 31 + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item);
                 hash = hash * 31 + item.Id.GetHashCode();
                 hash = hash * 31 + (item.ParentId?.GetHashCode() ?? 0);
                 hash = hash * 31 + (item.Visible ? 7 : 3);

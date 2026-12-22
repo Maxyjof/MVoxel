@@ -49,12 +49,27 @@ internal sealed partial class ImGuiEditorWindow
             {
                 "array" => UiText.Get("阵列"),
                 "mirror" => UiText.Get("镜像"),
+                "hollow" => UiText.Get("空心"),
+                "dilate" => UiText.Get("膨胀"),
+                "erode" => UiText.Get("腐蚀"),
                 "difference" => UiText.Get("差集"),
                 _ => UiText.Get("交集")
             };
             var enabled = item.Enabled;
             if (ImGui.Checkbox($"{i + 1}. {title}", ref enabled)) item = item with { Enabled = enabled };
-            if (item.IsBoolean)
+            if (item.IsMorphology)
+            {
+                var radius = item.Radius;
+                var hint = item.Kind switch
+                {
+                    "hollow" => UiText.Get("从所有接触空格的表面向内保留的层数。"),
+                    "dilate" => UiText.Get("沿六个面向外扩展的层数，新格继承相邻格的颜色和材质。"),
+                    _ => UiText.Get("沿六个面向内剥去的层数。剥去一层时，两格厚的墙也会消失。")
+                };
+                if (InspectorDragIntField(UiText.Get("层数（格）"), hint, ref radius, 1, VoxelModifiers.MaxRadius))
+                    item = item with { Radius = radius };
+            }
+            else if (item.IsBoolean)
             {
                 var operand = FindSceneObject(item.OperandId, null);
                 BeginInspectorField(UiText.Get("运算对象"), UiText.Get("按世界格读取工具模型的源体素，隐藏后仍参与运算。"));
@@ -130,6 +145,12 @@ internal sealed partial class ImGuiEditorWindow
             }
             AddBoolean("difference");
             AddBoolean("intersection");
+            if (ImGui.Button(UiText.Get("添加空心"), new(-1, 0)))
+                next = [.. items, new VoxelModifier("hollow", "X", Radius: 1)];
+            if (ImGui.Button(UiText.Get("添加膨胀"), new(-1, 0)))
+                next = [.. items, new VoxelModifier("dilate", "X", Radius: 1)];
+            if (ImGui.Button(UiText.Get("添加腐蚀"), new(-1, 0)))
+                next = [.. items, new VoxelModifier("erode", "X", Radius: 1)];
         }
         var apply = false;
         if (items.Length > 0)
@@ -279,7 +300,7 @@ internal sealed partial class ImGuiEditorWindow
         new("model.modifiers.set", UiText.Get("模型"), UiText.Get("设置修改器"),
             UiText.Get("按顺序替换整个修改器列表，传空数组可清空。"),
             [.. TargetIdOrName, Param("items", "object[]", true,
-                "[{kind:array|mirror, axis:X|Y|Z, count?:2..64 (mirror=2), gap?:0..4096, enabled?:boolean} | {kind:difference|intersection, operandId or operandName, enabled?:boolean}]")]),
+                "[{kind:array|mirror, axis:X|Y|Z, count?:2..64 (mirror=2), gap?:0..4096, enabled?:boolean} | {kind:difference|intersection, operandId or operandName, enabled?:boolean} | {kind:hollow|dilate|erode, radius?:1..16, enabled?:boolean}]")]),
         new("model.modifiers.apply", UiText.Get("模型"), UiText.Get("应用整个堆栈"),
             UiText.Get("将结果写入当前实例的内嵌模型并清空修改器，保留外部资产。"),
             [.. TargetIdOrName, Param("confirmEmpty", "boolean", false, UiText.Get("是否允许应用空结果并清空源模型。"))])
@@ -290,6 +311,13 @@ internal sealed partial class ImGuiEditorWindow
         if (item.ValueKind != JsonValueKind.Object) throw new ArgumentException(UiText.Get("参数必须是对象"));
         var kind = CellString(item, "kind");
         var enabled = CellBoolean(item, "enabled", true);
+        if (kind is "hollow" or "dilate" or "erode")
+        {
+            RequireAutomationArguments(item, "items", "kind", "enabled", "radius");
+            var radius = item.TryGetProperty("radius", out var raw)
+                ? CellInteger(raw, "radius", 1, VoxelModifiers.MaxRadius) : 1;
+            return new VoxelModifier(kind, "X", Enabled: enabled, Radius: radius);
+        }
         if (kind is "difference" or "intersection")
         {
             RequireAutomationArguments(item, "items", "kind", "enabled", "operandId", "operandName");
@@ -318,9 +346,12 @@ internal sealed partial class ImGuiEditorWindow
             item.TryGetProperty("gap", out var gap) ? CellInteger(gap, "gap", 0, 4096) : 0, enabled);
     }
 
-    private static object DescribeModifier(VoxelModifier m) => m.IsBoolean
-        ? new { kind = m.Kind, operandId = m.OperandId, enabled = m.Enabled }
-        : new { kind = m.Kind, axis = m.Axis, count = m.Count, gap = m.Gap, enabled = m.Enabled };
+    private static object DescribeModifier(VoxelModifier m) => m switch
+    {
+        { IsMorphology: true } => new { kind = m.Kind, radius = m.Radius, enabled = m.Enabled },
+        { IsBoolean: true } => new { kind = m.Kind, operandId = m.OperandId, enabled = m.Enabled },
+        _ => new { kind = m.Kind, axis = m.Axis, count = m.Count, gap = m.Gap, enabled = m.Enabled }
+    };
 
     private object HandleModifierCommand(string commandId, JsonElement args) => RunOnUi(() =>
     {

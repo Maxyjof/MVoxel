@@ -9,7 +9,7 @@ internal sealed partial class ProbeBakeJob
     // 只缓存上一轮。保留原始辐照度，不能把已经平滑过的结果再和新样本平滑一次。
     internal sealed record Cache(Vector3 Origin, Vector3 Size, int X, int Y, int Z,
         ProbeBakeQuality Quality, ProbeBakeLighting Lighting, VoxelCoord64 Minimum, VoxelCoord64 Maximum,
-        Dictionary<ChunkCoord64, SparseVoxelChunk> Chunks, List<ProbeSample> Raw);
+        Dictionary<ChunkCoord64, SparseVoxelChunk> Chunks, List<ProbeSample> Raw, SceneLight[] Lights, Dependency[] Dependencies);
 
     private Cache? _prior;
     private IEnumerator<bool>? _capture;
@@ -26,11 +26,20 @@ internal sealed partial class ProbeBakeJob
         if (_world.OccupiedVoxelCount > 524288 || _world.LoadedChunkCount > 8192 ||
             _maximumDistance > 1024F || Vector3.Abs(_origin).Length() + _size.Length() > 65536F) return;
         var cache = new Cache(_origin, _size, _countX, _countY, _countZ, quality, _lighting,
-            _minimum, _maximum, new(_world.LoadedChunkCount), _samples);
+            _minimum, _maximum, new(_world.LoadedChunkCount), _samples, _lights, new Dependency[_total]);
         if (previous is { } p && p.Origin == _origin && p.Size == _size &&
             p.X == _countX && p.Y == _countY && p.Z == _countZ && p.Raw.Count == _total &&
             p.Quality == quality && p.Lighting == _lighting && p.Minimum == _minimum && p.Maximum == _maximum)
+        {
             _prior = p;
+            // 包含灯光移动之前和之后的范围，确保关闭和移走灯光时也能清除旧反弹。
+            for (var i = 0; i < Math.Max(p.Lights.Length, _lights.Length); i++)
+            {
+                if (i < p.Lights.Length && i < _lights.Length && p.Lights[i] == _lights[i]) continue;
+                if (i < p.Lights.Length) _changedLights.Add(p.Lights[i]);
+                if (i < _lights.Length) _changedLights.Add(_lights[i]);
+            }
+        }
         _capture = CaptureChanges(cache).GetEnumerator();
     }
 
@@ -78,9 +87,14 @@ internal sealed partial class ProbeBakeJob
         _hasChanges = true;
     }
 
-    private bool CanReuse(Vector3 position)
+    private bool CanReuse(int index, Vector3 position)
     {
+        ref readonly var prior = ref _prior!.Dependencies[index];
+        foreach (var light in _changedLights)
+            if (prior.Faces.InRange(light)) return false;
         if (!_hasChanges) return true;
+        // 体素可能只遮住命中面到灯的路径，不遮住探针到表面。
+        if (prior.Shadows.Overlaps(_dirtyMin, _dirtyMax)) return false;
         // 检查整条射线，不以旧命中点截断。删掉墙面或在空处加入遮挡都能命中改动区。
         foreach (var direction in _directions)
         {

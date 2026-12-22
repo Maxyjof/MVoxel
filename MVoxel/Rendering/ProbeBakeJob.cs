@@ -67,6 +67,11 @@ internal sealed partial class ProbeBakeJob
     private readonly float _maximumDistance;
     private readonly float _sunCosine;
     private int _index;
+    // 留在 CPU 的半成品只在同一烘焙任务内续算，完成全部方向后才发布探针。
+    private int _nextDirection;
+    private Vector3 _partialRadiance;
+    private float _partialSky;
+    private Dependency _partialDependency;
     private IEnumerator<bool>? _smoothingSteps;
     private int _smoothed;
     private ProbeSample[]? _filtered;
@@ -149,14 +154,16 @@ internal sealed partial class ProbeBakeJob
     /// <param name="sceneSignature">开始烘焙时的场景内容指纹</param>
     /// <param name="quality">烘焙质量参数</param>
     /// <param name="previous">同一探针对象的上次完整自动或手动烘焙缓存</param>
+    /// <param name="lights">当前可见的场景灯快照</param>
     /// <returns>烘焙任务，无法烘焙时为 null</returns>
     internal static ProbeBakeJob? TryCreate(VoxelWorld world, Vector3 probePosition,
-        ProbeVolumeComponentData data, ProbeBakeLighting lighting, long sceneSignature, ProbeBakeQuality quality, Cache? previous = null)
+        ProbeVolumeComponentData data, ProbeBakeLighting lighting, long sceneSignature, ProbeBakeQuality quality, SceneLight[] lights, Cache? previous = null)
     {
         if (world.OccupiedVoxelCount == 0) return null;
         var (countX, countY, countZ) = ResolveGrid(data, quality.MaxProbes);
         if ((long)countX * countY * countZ <= 0) return null;
         var job = new ProbeBakeJob(world, data, probePosition, lighting, quality, sceneSignature, countX, countY, countZ);
+        job._lights = lights;
         job.PrepareCache(quality, previous);
         return job;
     }
@@ -178,7 +185,8 @@ internal sealed partial class ProbeBakeJob
         }
         while (_index < _total)
         {
-            BakeProbe(_index++);
+            if (!BakeProbe(_index, watch, budgetMs)) return null;
+            _index++;
             if (watch.Elapsed.TotalMilliseconds >= budgetMs) break;
         }
 
@@ -201,7 +209,10 @@ internal sealed partial class ProbeBakeJob
     /// 取样单个探针：沿固定方向集收集可见天空与一次反弹辐照度
     /// </summary>
     /// <param name="index">探针线性序号，X 最快</param>
-    private void BakeProbe(int index)
+    /// <param name="watch">本时间片的计时器</param>
+    /// <param name="budgetMs">当前时间片允许的毫秒数</param>
+    /// <returns>全部方向完成时返回 true</returns>
+    private bool BakeProbe(int index, System.Diagnostics.Stopwatch watch, double budgetMs)
     {
         var x = index % _countX;
         var y = index / _countX % _countY;
@@ -215,11 +226,14 @@ internal sealed partial class ProbeBakeJob
             _origin.Y + fy * _size.Y,
             _origin.Z + fz * _size.Z);
 
-        if (_prior is not null && CanReuse(position))
+        if (_nextDirection == 0 && _prior is not null && CanReuse(index, position))
         {
             _samples.Add(_prior.Raw[index]);
+            var previous = _prior.Dependencies[index];
+            CompletedCache!.Dependencies[index] = previous;
+            if (previous.Lit) LitProbes++;
             Reused++;
-            return;
+            return true;
         }
 
         var sample = new ProbeSample { X = fx, Y = fy, Z = fz, Occlusion = 0F };
@@ -230,13 +244,25 @@ internal sealed partial class ProbeBakeJob
         {
             sample.R = sample.G = sample.B = 0F;
             _samples.Add(sample);
-            return;
+            return true;
         }
 
-        var skyVisibility = 0F;
-        var radiance = Vector3.Zero;
-        foreach (var direction in _directions)
+        var dependency = _partialDependency;
+        var skyVisibility = _partialSky;
+        var radiance = _partialRadiance;
+        var first = _nextDirection;
+        for (var ray = first; ray < _directions.Length; ray++)
         {
+            // 长阴影射线和多灯组合的耗时可能高于整个时间片。至少做完一组方向，保证逐帧前进。
+            if (ray != first && (ray & 3) == 0 && watch.Elapsed.TotalMilliseconds >= budgetMs)
+            {
+                _nextDirection = ray;
+                _partialDependency = dependency;
+                _partialSky = skyVisibility;
+                _partialRadiance = radiance;
+                return false;
+            }
+            var direction = _directions[ray];
             var hit = TraceHit(position, direction);
             if (hit is null)
             {
@@ -250,7 +276,7 @@ internal sealed partial class ProbeBakeJob
                 continue;
             }
 
-            var coordinate = hit.Value;
+            var coordinate = hit.Value.Coordinate;
             if (!_world.TryGet(coordinate, out var value)) continue;
             var albedo = new Vector3(value.Color.R / 255F, value.Color.G / 255F, value.Color.B / 255F);
             if (VoxelFlags.Has(value.Flags, VoxelFlags.Emissive))
@@ -267,15 +293,29 @@ internal sealed partial class ProbeBakeJob
             {
                 // 一次反弹：用被命中面的反照率近似它反射回来的能量
                 radiance += albedo * BounceWeight;
+                if (CompletedCache is not null) dependency.Faces.Include(hit.Value.Point);
+                if (_lights.Length > 0)
+                {
+                    var bounce = albedo * BounceWeight * IncidentLight(hit.Value, ref dependency);
+                    radiance += bounce;
+                    dependency.Lit |= bounce != Vector3.Zero;
+                }
             }
         }
 
+        if (CompletedCache is not null) CompletedCache.Dependencies[index] = dependency;
+        if (dependency.Lit) LitProbes++;
         sample.Occlusion = Math.Clamp(skyVisibility / _directions.Length, 0F, 1F);
         var average = radiance / _directions.Length;
         sample.R = Math.Clamp(average.X, 0F, 1F);
         sample.G = Math.Clamp(average.Y, 0F, 1F);
         sample.B = Math.Clamp(average.Z, 0F, 1F);
         _samples.Add(sample);
+        _nextDirection = 0;
+        _partialRadiance = Vector3.Zero;
+        _partialSky = 0F;
+        _partialDependency = default;
+        return true;
     }
 
     /// <summary>
@@ -341,7 +381,7 @@ internal sealed partial class ProbeBakeJob
     /// <param name="origin">射线起点</param>
     /// <param name="direction">单位方向</param>
     /// <returns>命中体素坐标，未命中返回 null</returns>
-    private VoxelCoord64? TraceHit(Vector3 origin, Vector3 direction)
+    private VoxelDda.Hit? TraceHit(Vector3 origin, Vector3 direction)
     {
         var enter = 0F;
         var exit = _maximumDistance;
@@ -356,8 +396,7 @@ internal sealed partial class ProbeBakeJob
         var start = MathF.Max(0F, enter - .5F);
         var length = MathF.Min(_maximumDistance, exit) - start;
         if (length <= 0F) return null;
-        var hit = VoxelDda.RayCast(_world, origin + direction * start, direction, length);
-        return hit?.Coordinate;
+        return VoxelDda.RayCast(_world, origin + direction * start, direction, length);
     }
 
     private static bool ClipAxis(float origin, float direction, double minimum, double maximum,

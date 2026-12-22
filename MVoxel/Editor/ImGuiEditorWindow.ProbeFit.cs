@@ -158,6 +158,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private static EditorCommandEntry[] ProbeFitCommands() =>
     [
+        SceneLightCommand(),
         new("probe.fit", UiText.Get("渲染"), UiText.Get("匹配体素范围"),
             UiText.Get("预览探针范围和预算，指定 commit 才应用。默认使用可见场景。"),
             [.. TargetIdOrName,
@@ -197,7 +198,8 @@ internal sealed partial class ImGuiEditorWindow
         var plan = PlanProbeFit(target, component, source, padding);
         var next = plan.Next;
         var lastBake = target.Id == _liveProbeBakeObjectId && _liveProbeBake is { } baked
-            ? new { probeCount = baked.Samples.Count, reused = _probeLastReused, recomputed = baked.Samples.Count - _probeLastReused }
+            ? new { probeCount = baked.Samples.Count, reused = _probeLastReused, recomputed = baked.Samples.Count - _probeLastReused,
+                lights = _probeLastLights, litProbes = _probeLastLit }
             : null;
         var changed = commit && ApplyProbeFit(target, component, plan);
         return new

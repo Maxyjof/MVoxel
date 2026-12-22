@@ -349,7 +349,7 @@ internal sealed partial class ImGuiEditorWindow
             var clone = SceneSerializer.CloneObject(item);
             var originalId = item.Id;
             clone.Id = idMap[originalId];
-            VoxelModifiers.RemapOperands(clone, id => idMap.TryGetValue(id, out var copyId) ? copyId : null);
+            clone.RemapModelReferences(id => idMap.TryGetValue(id, out var copyId) ? copyId : null);
             clone.ParentId = originalId == root.Id
                 ? parentId
                 : item.ParentId is { } parent && idMap.TryGetValue(parent, out var mapped) ? mapped : parentId;

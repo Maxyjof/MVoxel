@@ -30,6 +30,8 @@ internal sealed partial class ImGuiEditorWindow
     private ProbeBakeJob.Cache? _probeCache;
     private SceneDocument? _probeSessionScene;
     private int _probeLastReused;
+    private int _probeLastLights;
+    private int _probeLastLit;
     private StableId _liveProbeBakeObjectId;
     private int _probeBakedVersion = -1;
     private long _probeBakedParameters = long.MinValue;
@@ -127,6 +129,8 @@ internal sealed partial class ImGuiEditorWindow
         if (_liveProbeBakeObjectId == selectedProbe.item.Id && _liveProbeBake is { Samples.Count: > 0 } live)
         {
             ImGui.Text(UiText.Format($"当前生效的探针数据：{live.Samples.Count:N0} 个样本（{live.CountX} × {live.CountY} × {live.CountZ}）"));
+            if (_probeLastLights > 0)
+                ImGui.TextWrapped(UiText.Format($"{_probeLastLights} 盏场景灯 · {_probeLastLit:N0} 个探针收到反弹光"));
             ImGui.TextWrapped(UiText.Format($"上次重算 {live.Samples.Count - _probeLastReused:N0} 个探针，复用 {_probeLastReused:N0} 个"));
         }
         else if (!string.IsNullOrWhiteSpace(data.BakedAsset))
@@ -177,7 +181,10 @@ internal sealed partial class ImGuiEditorWindow
         var quality = new ProbeBakeQuality(_renderSettings.ProbeBakeRays, _renderSettings.ProbeBakeMaxProbes,
             _renderSettings.ProbeBakeSmoothing, _renderSettings.ProbeBakeDistance);
         var previous = !persist && _liveProbeBakeObjectId == sceneObject.Id ? _probeCache : null;
-        var job = ProbeBakeJob.TryCreate(world, probePosition, data, lighting, ProbeContentSignature(), quality, previous);
+        var lights = CollectSceneLights(_sceneDocument, uint.MaxValue,
+                o => _sceneDocument.IsLayerVisible(o.LayerIndex) && IsSceneObjectVisible(o))
+            .Select(l => l.Clamped()).Where(l => l.IsActive && l.Color != Vector3.Zero).ToArray();
+        var job = ProbeBakeJob.TryCreate(world, probePosition, data, lighting, ProbeContentSignature(), quality, lights, previous);
         if (job is null)
         {
             if (_liveProbeBakeObjectId == sceneObject.Id)
@@ -303,8 +310,7 @@ internal sealed partial class ImGuiEditorWindow
     /// 会影响探针烘焙结果的场景内容指纹
     /// </summary>
     /// <remarks>
-    /// 覆盖三类改动：体素模型对象的变换、体素数据自身的版本、可见性与图层状态。
-    /// 动画与时间轴驱动的位移同样落在这里，因为播放时改的就是对象变换
+    /// 覆盖编辑场景的变换、体素版本、可见性、图层和灯光参数。预览播放时的临时场景不参与烘焙。
     /// </remarks>
     /// <returns>内容指纹，输入完全一致时结果稳定</returns>
     private long ProbeContentSignature()
@@ -334,6 +340,12 @@ internal sealed partial class ImGuiEditorWindow
 
             foreach (var component in sceneObject.Components)
             {
+                if (SceneComponentTypes.IsLight(component))
+                {
+                    hash.Add(component.Enabled);
+                    if (component.Enabled) hash.Add(SceneComponentTypes.ReadLight(component));
+                    continue;
+                }
                 if (!SceneComponentTypes.IsVoxelModel(component) && !SceneComponentTypes.IsGeneratedVoxelComponent(component)) continue;
                 hash.Add(component.Enabled);
                 if (component.Data.ValueKind != JsonValueKind.Undefined) hash.Add(component.Data.GetRawText());
@@ -392,6 +404,8 @@ internal sealed partial class ImGuiEditorWindow
         _probeBakeCompletedCount++;
         _probeCache = _probeBakeJob?.CompletedCache;
         _probeLastReused = _probeBakeJob?.Reused ?? 0;
+        _probeLastLights = _probeBakeJob?.LightCount ?? 0;
+        _probeLastLit = _probeBakeJob?.LitProbes ?? 0;
         _liveProbeBake = result;
         _liveProbeBakeObjectId = _probeBakeObjectId;
         var name = _sceneDocument?.Objects.FirstOrDefault(item => item.Id == _probeBakeObjectId)?.Name ?? UiText.Get("自动探针");
