@@ -19,8 +19,9 @@ import java.util.function.IntConsumer;
 
 /** One activity and one editing session for every Android window size. */
 public final class MainActivity extends Activity {
-    private static final int BG=0xff101a26, BAR=0xff172535, TEXT=0xffe8f1fc,
-            MUTED=0xffa7bbcf, ACTIVE=0xff184748, MINT=0xff64edd3;
+    private EditorTheme theme;
+    private boolean themeOpen;
+    private int BG,BAR,HEADER,BORDER,INPUT,TEXT,MUTED,ACTIVE,BLUE;
     private static final int OPEN=1, PROJECT=2, MODEL=3, PNG=4;
     private static final String[] MODES={"场景","建模","动画","出图"};
     private static final String[] FORMATS={"方形 1∶1","横版 16∶9","竖版 9∶16"};
@@ -30,9 +31,14 @@ public final class MainActivity extends Activity {
     private VoxelView view;
     private LinearLayout root, inspector;
     private TextView info,play,undo,redo,frame,angle,swatch;
-    private SeekBar timeline,pose;
+    private TimelineView timeline;
+    private SeekBar pose;
+    private LinearLayout tree;
+    private EditText filter;
+    private TextView partLabel,pivots;
+    private int shownPart;
     private int mode, format, width,height;
-    private boolean wide,shortWindow,panel,playing,ready,reading,opening;
+    private boolean topTabs,wide,shortWindow,panel,playing,ready,reading,opening;
     private long started;
     private AtomicFile draft;
     private final Runnable autosave=this::saveDraft;
@@ -47,8 +53,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        useTheme(EditorTheme.find(getSharedPreferences("editor",MODE_PRIVATE).getString("theme","")));
         root=line(false,BG);
         root.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
@@ -69,6 +74,45 @@ public final class MainActivity extends Activity {
         MobileMcp.attach(this,s,view,this::edited);
         ready=true;
     }
+    private void useTheme(EditorTheme next){
+        theme=next;
+        BG=next.window; BAR=next.panel; HEADER=next.header; BORDER=next.border;
+        INPUT=next.input; TEXT=next.text; MUTED=next.muted; ACTIVE=next.selected; BLUE=next.accent;
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+                (next.light()?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
+        if(Build.VERSION.SDK_INT<35){
+            getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+        }
+        if(root!=null)root.setBackgroundColor(BG);
+    }
+    private void chooseTheme(EditorTheme next){
+        getSharedPreferences("editor",MODE_PRIVATE).edit().putString("theme",next.title).apply();
+        useTheme(next);themeOpen=false;rebuild();
+    }
+    private void themes(){
+        LinearLayout options=line(true,BAR);
+        for(EditorTheme item:EditorTheme.values()){
+            TextView b=button(item.title,item==theme,()->chooseTheme(item));
+            b.setTextSize(width<490?13:14);
+            int inset=dp(width<490?5:9);
+            b.setPadding(inset,0,inset,0);
+            GradientDrawable sample=tile(item.window);
+            sample.setStroke(dp(2),item.accent);sample.setBounds(0,0,dp(17),dp(17));
+            b.setCompoundDrawables(sample,null,null,null);b.setCompoundDrawablePadding(dp(5));
+            options.addView(b);
+        }
+        HorizontalScrollView menu=new HorizontalScrollView(this);menu.addView(options);
+        menu.setBackgroundColor(BAR);root.addView(menu,-1,dp(48));separator(root,false);
+    }
+    private AlertDialog.Builder dialog(){
+        return new AlertDialog.Builder(this,theme.light()?android.R.style.Theme_Material_Light_Dialog_Alert:
+                android.R.style.Theme_Material_Dialog_Alert);
+    }
+    private EditText input(){
+        EditText e=new EditText(this);e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setBackground(field(INPUT));
+        e.setPadding(dp(9),dp(6),dp(9),dp(6));e.setMinHeight(dp(48));return e;
+    }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void resize(){
         if(!ready)return;
@@ -79,7 +123,7 @@ public final class MainActivity extends Activity {
         width=w;height=h;
         boolean prior=wide;
         wide=w>=760&&h>=480;
-        shortWindow=h<480;
+        shortWindow=h<480;topTabs=wide||shortWindow&&w>=740;
         if(prior!=wide)panel=wide;
         rebuild();
     }
@@ -101,140 +145,281 @@ public final class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);t.setPadding(dp(7),0,dp(7),0);t.setMinHeight(dp(40));return t;
     }
     private GradientDrawable tile(int color){
-        GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(dp(10));return bg;
+        GradientDrawable bg=new GradientDrawable();
+        bg.setColor(color);bg.setCornerRadius(dp(4));return bg;
+    }
+    private GradientDrawable field(int color){
+        GradientDrawable b=tile(color);b.setStroke(Math.max(1,dp(1)),BORDER);return b;
+    }
+    private void icon(TextView target,String name,int size,int tint,boolean above){
+        android.graphics.drawable.Drawable glyph=EditorIcons.icon(this,name,size,tint);
+        target.setCompoundDrawables(above?null:glyph,above?glyph:null,null,null);
+        target.setCompoundDrawablePadding(dp(above?1:5));
     }
     private TextView button(String str,boolean active,Runnable action){
-        TextView b=label(str,14,active?MINT:TEXT);b.setSingleLine();b.setMinWidth(dp(48));b.setMinHeight(dp(48));
-        b.setFocusable(true);b.setSelected(active);b.setBackground(tile(active?ACTIVE:Color.TRANSPARENT));
+        TextView b=label(str,14,active?BLUE:TEXT);
+        b.setSingleLine();b.setMinWidth(dp(48));b.setMinHeight(dp(48));
+        b.setFocusable(true);b.setSelected(active);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf((BLUE&0xffffff)|0x40000000),tile(active?ACTIVE:Color.TRANSPARENT),tile(Color.WHITE)));
         b.setOnClickListener(v->{view.cancelGesture();action.run();});
         return b;
     }
-    private void add(LinearLayout row,String str,boolean active,Runnable action){
-        row.addView(button(str,active,action));
+    private TextView symbol(String name,boolean active,Runnable action){
+        TextView b=button("",active,action);
+        b.setContentDescription(name);b.setTooltipText(name);
+        b.setPadding(0,0,0,0);
+        android.graphics.drawable.Drawable glyph=EditorIcons.icon(this,name,22,active?BLUE:TEXT);
+        if(glyph==null){b.setText(name);return b;}
+        // Center a single glyph independently of text layout and display density.
+        android.graphics.drawable.LayerDrawable stack=new android.graphics.drawable.LayerDrawable(
+            new android.graphics.drawable.Drawable[]{b.getBackground(),glyph});
+        stack.setLayerGravity(1,Gravity.CENTER);stack.setLayerSize(1,dp(22),dp(22));b.setBackground(stack);
+        return b;
     }
-    private HorizontalScrollView strip(LinearLayout row){
-        HorizontalScrollView h=new HorizontalScrollView(this);h.setFillViewport(true);
-        h.setHorizontalScrollBarEnabled(false);h.addView(row);row.setGravity(Gravity.CENTER);
-        return h;
+    private TextView tab(String title,boolean selected,Runnable action){
+        TextView b=button(title,selected,action);
+        b.setTextSize(wide?14:12);
+        icon(b,title,topTabs?18:20,selected?BLUE:MUTED,!topTabs);
+        b.setPadding(dp(4),dp(4),dp(4),dp(4));
+        if(selected){
+            b.setTypeface(Typeface.DEFAULT_BOLD);
+            android.graphics.drawable.LayerDrawable bg=new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{b.getBackground(),new android.graphics.drawable.ColorDrawable(BLUE)});
+            bg.setLayerHeight(1,dp(3));bg.setLayerGravity(1,Gravity.TOP|Gravity.FILL_HORIZONTAL);b.setBackground(bg);
+        }
+        return b;
+    }
+    private TextView command(String title,Runnable action){
+        TextView b=button(title,false,action);b.setBackground(field(INPUT));
+        icon(b,title,17,BLUE,false);return b;
+    }
+    private TextView heading(String title){
+        TextView l=label(title,13,TEXT);l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);l.setMinHeight(dp(34));
+        l.setBackgroundColor(HEADER);return l;
+    }
+    private void separator(LinearLayout parent,boolean vertical){
+        View line=new View(this);line.setBackgroundColor(BORDER);parent.addView(line,vertical?dp(1):-1,vertical?-1:dp(1));
+    }
+    private void section(String title){
+        TextView titleBar=heading(title);titleBar.setBackgroundColor(ACTIVE);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.setMargins(0,dp(7),0,dp(4));inspector.addView(titleBar,lp);
+    }
+    private void switchMode(int m){
+        themeOpen=false;
+        stop();mode=m;s.tool=m==1?1:m==3?5:0;panel=wide;rebuild();schedule();
+    }
+    private void addTabs(LinearLayout row){
+        for(int i=0;i<4;i++){
+            int m=i;TextView b=tab(MODES[m],m==mode,()->switchMode(m));
+            if(topTabs)row.addView(b,dp(width>=880?92:72),-1);else grow(row,b);
+        }
+        TextView b=button("属性",false,()->{panel=!panel;rebuild();});
+        b.setTextSize(wide?14:12);b.setTextColor(panel?BLUE:TEXT);
+        b.setPadding(dp(4),dp(4),dp(4),dp(4));icon(b,"属性",topTabs?18:20,panel?BLUE:MUTED,!topTabs);
+        if(topTabs)row.addView(b,dp(width>=880?90:72),-1);else grow(row,b);
     }
     private void rebuild(){
         view.cancelGesture();
         if(view.getParent() instanceof ViewGroup p)p.removeView(view);
-        root.removeAllViews();timeline=pose=null;frame=angle=play=null;inspector=null;swatch=null;
-        LinearLayout top=line(true,BAR);
+        root.removeAllViews();timeline=null;pose=null;frame=angle=play=partLabel=pivots=swatch=null;
+        inspector=tree=null;filter=null;shownPart=-2;
+        LinearLayout top=line(true,HEADER);
         TextView brand=button("MVoxel",false,this::files);
-        brand.setTypeface(Typeface.DEFAULT_BOLD);brand.setTextColor(MINT);brand.setContentDescription("MVoxel 文件");
-        top.addView(brand);grow(top,label(MODES[mode],14,MUTED));
-        undo=button("撤销",false,()->{stop();s.undo();edited();});
-        redo=button("重做",false,()->{stop();s.redo();edited();});
-        top.addView(undo);top.addView(redo);add(top,"文件",false,this::files);
-        root.addView(top,-1,-2);
+        brand.setTypeface(Typeface.DEFAULT_BOLD);brand.setTextColor(BLUE);brand.setTextSize(16);
+        icon(brand,"MVoxel",24,BLUE,false);brand.setContentDescription("MVoxel 文件");top.addView(brand);
+        if(width>=360)top.addView(button("文件",false,this::files));
+        if(width<310)brand.setText("");
+        if(topTabs)addTabs(top);
+        grow(top,new View(this));
+        undo=symbol("撤销",false,()->{stop();s.undo();edited();});
+        redo=symbol("重做",false,()->{stop();s.redo();edited();});
+        top.addView(undo);top.addView(redo);
+        TextView settings=symbol("设置",themeOpen,()->{themeOpen=!themeOpen;rebuild();});
+        settings.setContentDescription("主题");settings.setTooltipText("主题");top.addView(settings);
+        top.addView(symbol("保存",false,()->{stop();create(PROJECT);}));
+        root.addView(top,-1,dp(48));separator(root,false);
+        if(themeOpen)themes();
         LinearLayout body=line(true,BG);grow(root,body);
         boolean side=wide||shortWindow&&width>=620;
-        LinearLayout tools=line(!side,BAR);
-        if(side){ScrollView sc=new ScrollView(this);sc.addView(tools);body.addView(sc,dp(70),-1);}
-        FrameLayout stage=new FrameLayout(this);grow(body,stage);
+        boolean full=wide&&width>=1024;
+        if(full){
+            LinearLayout dock=line(false,BG);body.addView(dock,dp(Math.min(228,width/5)),-1);
+            LinearLayout title=line(true,HEADER);
+            TextView treeTitle=heading("层级");icon(treeTitle,"层级",17,BLUE,false);grow(title,treeTitle);
+            title.addView(symbol("添加子件",false,this::addPart));
+            dock.addView(title,-1,dp(48));separator(dock,false);
+            filter=input();filter.setHint("搜索对象");filter.setTextSize(14);
+            filter.setHintTextColor(MUTED);filter.setTextColor(TEXT);filter.setSingleLine();
+            filter.setBackground(field(INPUT));filter.setPadding(dp(9),0,dp(6),0);
+            icon(filter,"搜索",16,MUTED,false);
+            LinearLayout.LayoutParams search=new LinearLayout.LayoutParams(-1,dp(42));
+            search.setMargins(dp(6),dp(6),dp(6),dp(6));dock.addView(filter,search);
+            filter.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence t,int start,int count,int after){}
+                public void onTextChanged(CharSequence t,int start,int before,int count){refreshTree();}
+                public void afterTextChanged(android.text.Editable t){}
+            });
+            ScrollView sc=new ScrollView(this);tree=line(false,BG);sc.addView(tree);grow(dock,sc);
+            separator(body,true);
+        }
+        LinearLayout center=line(false,BAR);grow(body,center);
+        if(!shortWindow){
+            LinearLayout bar=line(true,BAR);
+            TextView title=label(mode==3?"渲染":"场景",14,TEXT);title.setTypeface(Typeface.DEFAULT_BOLD);
+            icon(title,mode==3?"相机":"场景",18,BLUE,false);bar.addView(title);
+            info=label("",12,MUTED);info.setSingleLine();info.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);grow(bar,info);
+            if(width>=590&&!full)bar.addView(button("层级",false,this::parts));
+            if(mode==2||mode==0)bar.addView(symbol("骨骼",s.showBones,()->{s.showBones=!s.showBones;rebuild();schedule();}));
+            bar.addView(symbol("复位",false,()->{view.fit();schedule();}));
+            center.addView(bar,-1,dp(48));separator(center,false);
+        }else info=label("",12,MUTED);
+        FrameLayout stage=new FrameLayout(this);grow(center,stage);
         stage.addView(view,-1,-1);
-        info=label("",12,TEXT);info.setBackground(tile(0xaa152333));info.setMinHeight(dp(28));
-        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
-        pos.setMargins(dp(8),dp(8),dp(8),0);stage.addView(info,pos);
-        if(!side)root.addView(strip(tools),-1,-2);
+        LinearLayout tools=line(false,BAR);tools.setBackground(field(BAR));
         if(mode==0){
             tool(tools,"选择",0);tool(tools,"环绕",5);
-            add(tools,"部件",false,this::parts);
-            add(tools,"骨骼",s.showBones,()->{s.showBones=!s.showBones;rebuild();schedule();});
+            quick(tools,"部件",this::parts);quick(tools,"添加子件",this::addPart);
+            quick(tools,"枢轴",this::changePivot);
         }else if(mode==1){
             String[] names={"选择","添加","擦除","上色","取色","环绕"};
             for(int i=1;i<names.length;i++)tool(tools,names[i],i);
-            swatch=button("●",false,this::palette);swatch.setTextSize(24);swatch.setTextColor(s.color);
+            swatch=button("●",false,this::palette);swatch.setTextSize(26);swatch.setTextColor(s.color);
             swatch.setContentDescription("画笔颜色");tools.addView(swatch);
         }else if(mode==2){
             tool(tools,"摆姿",0);tool(tools,"环绕",5);
-            add(tools,"部件",false,this::parts);
-            add(tools,"打键",false,()->{stop();if(s.selected<0)toast("先选择一个部件");else{s.key();edited();}});
-            add(tools,"删键",false,()->{stop();if(s.keyed()){s.removeKey();edited();}else toast("当前帧没有关键帧");});
+            quick(tools,"部件",this::parts);
+            if(shortWindow){quick(tools,"打键",this::insertKey);quick(tools,"删键",this::deleteKey);}
         }else{
-            add(tools,"画幅",false,this::chooseFormat);
-            add(tools,"存图",false,()->create(PNG));
+            quick(tools,"画幅",this::chooseFormat);quick(tools,"存图",()->create(PNG));
+            tool(tools,"环绕",5);
         }
-        add(tools,"复位",false,()->{view.fit();schedule();});
+        if(shortWindow){
+            quick(tools,"复位",()->{view.fit();schedule();});
+            ScrollView scroll=new ScrollView(this);scroll.addView(tools);
+            body.addView(scroll,0,new LinearLayout.LayoutParams(dp(50),-1));
+        }else{
+            ScrollView sc=new ScrollView(this);sc.addView(tools);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(50),-2,Gravity.START|Gravity.TOP);
+            lp.setMargins(dp(8),dp(10),0,dp(8));stage.addView(sc,lp);
+        }
         if(panel){
-            inspector=line(false,BAR);inspector.setPadding(dp(10),dp(6),dp(10),dp(10));
-            ScrollView scroll=new ScrollView(this);scroll.addView(inspector,-1,-2);
-            if(side)body.addView(scroll,dp(wide?Math.min(270,width/3):212),-1);
-            else root.addView(scroll,-1,dp(Math.max(76,Math.min(height/3,height-(mode==2?385:315)))));
+            LinearLayout pane=line(false,BG);
+            LinearLayout head=line(true,HEADER);TextView h=heading("检查器");icon(h,"检查器",17,BLUE,false);
+            grow(head,h);head.addView(symbol("收起",false,()->{panel=false;rebuild();}));
+            pane.addView(head,-1,dp(48));separator(pane,false);
+            inspector=line(false,BG);inspector.setPadding(dp(8),dp(6),dp(8),dp(10));
+            ScrollView scroll=new ScrollView(this);scroll.addView(inspector,-1,-2);grow(pane,scroll);
+            if(side){separator(body,true);body.addView(pane,dp(wide?Math.min(284,width/3):208),-1);}
+            else root.addView(pane,-1,dp(Math.max(108,Math.min(height/3,height-(mode==2?419:340)))));
             properties();
         }
         if(mode==2){
-            LinearLayout time=line(true,BAR);root.addView(time,-1,-2);
-            play=button("播放",false,this::toggle);time.addView(play);
-            timeline=slider(60,s.frame,n->{stop();s.seek(n);edited();});grow(time,timeline);
-            frame=label("",13,MINT);frame.setMinWidth(dp(88));time.addView(frame);
+            separator(root,false);
+            LinearLayout time=line(true,HEADER);
+            if(!shortWindow){
+                TextView caption=heading("动画");icon(caption,"动画",17,BLUE,false);time.addView(caption);
+                play=button("播放",false,this::toggle);time.addView(play);
+                time.addView(symbol("打键",false,this::insertKey));
+                time.addView(symbol("删键",false,this::deleteKey));
+                grow(time,label(width>=360&&!wide?"30 FPS":"",12,MUTED));frame=label("",13,BLUE);frame.setSingleLine();time.addView(frame);
+                root.addView(time,-1,dp(48));
+            }else{
+                play=button("播放",false,this::toggle);time.addView(play);
+            }
+            timeline=new TimelineView(this,s,n->{stop();s.seek(n);edited();},p->{stop();s.select(p);edited();},theme);
+            if(shortWindow){grow(time,timeline);root.addView(time,-1,dp(54));}
+            else root.addView(timeline,-1,dp(wide&&height>=620?146:72));
         }
-        LinearLayout nav=line(true,BG);
-        for(int i=0;i<4;i++){
-            int m=i;grow(nav,button(MODES[m],m==mode,()->{
-                stop();mode=m;s.tool=m==1?1:m==3?5:0;panel=wide;rebuild();schedule();
-            }));
+        if(!topTabs){
+            separator(root,false);
+            LinearLayout nav=line(true,BG);addTabs(nav);root.addView(nav,-1,dp(56));
         }
-        grow(nav,button("属性",panel,()->{panel=!panel;rebuild();}));
-        root.addView(nav,-1,dp(52));refresh();
+        refresh();
+    }
+    private void insertKey(){
+        stop();if(s.selected<0)toast("先选择一个部件");else{s.key();edited();}
+    }
+    private void deleteKey(){
+        stop();if(s.keyed()){s.removeKey();edited();}else toast("当前帧没有关键帧");
+    }
+    private void quick(LinearLayout tools,String name,Runnable action){
+        tools.addView(symbol(name,false,action),dp(48),dp(48));
     }
     private void tool(LinearLayout tools,String name,int value){
-        add(tools,name,s.tool==value,()->{stop();s.tool=value;rebuild();schedule();});
+        tools.addView(symbol(name,s.tool==value,()->{stop();s.tool=value;rebuild();schedule();}),dp(48),dp(48));
     }
     private SeekBar slider(int max,int value,IntConsumer change){
-        SeekBar bar=new SeekBar(this){
-            final Paint marks=new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override protected synchronized void onDraw(Canvas canvas){
-                super.onDraw(canvas);
-                if(max!=60)return;
-                marks.setColor(0xffffbc59);
-                for(int i=0;i<=60;i++)if(s.hasKey(i)){
-                    float x=getPaddingLeft()+(getWidth()-getPaddingLeft()-getPaddingRight())*i/60f;
-                    canvas.drawCircle(x,getHeight()/2f+dp(15),dp(2),marks);
-                }
-            }
-        };bar.setMax(max);bar.setProgress(value);bar.setMinimumHeight(dp(48));
+        SeekBar bar=new SeekBar(this);bar.setMax(max);bar.setProgress(value);bar.setMinimumHeight(dp(48));
+        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(BLUE));
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar b,int n,boolean user){if(user)change.accept(n);}
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
         });return bar;
     }
+    private void refreshTree(){
+        if(tree==null)return;
+        tree.removeAllViews();
+        String query=filter==null?"":filter.getText().toString().trim();
+        String[] parts=s.parts();
+        for(int i=0;i<parts.length;i++){
+            if(!query.isEmpty()&&!parts[i].contains(query))continue;
+            int p=i;
+            TextView b=button(parts[i],s.selected==i,()->{stop();s.select(p);edited();});
+            b.setMinHeight(dp(42));b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+            int depth=0;for(int j=s.parent(i);j>=0&&depth<5;j=s.parent(j))depth++;
+            icon(b,"部件",16,BLUE,false);
+            b.setPadding(dp(10+depth*13),0,dp(6),0);b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            b.setTextSize(13);tree.addView(b,-1,-2);
+        }
+    }
     private void properties(){
-        LinearLayout head=line(true,BAR);grow(head,label(MODES[mode]+"设置",16,TEXT));
-        add(head,"收起",false,()->{panel=false;rebuild();});inspector.addView(head,-1,-2);
+        partLabel=command("选择部件",this::parts);
+        partLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        partLabel.setContentDescription("选择部件");
+        inspector.addView(partLabel,-1,-2);
         if(mode==1){
+            section("体素笔刷");
             TextView size=label("笔刷半径　"+s.radius+" 格",14,TEXT);inspector.addView(size);
             inspector.addView(slider(3,s.radius,n->{s.radius=n;size.setText("笔刷半径　"+n+" 格");schedule();}),-1,-2);
+            LinearLayout chips=line(true,BG);
+            for(int color:new int[]{0xffed502b,0xfff6b440,0xfff6f2de,0xff39dcca,0xff285686}){
+                TextView chip=button("●",false,()->{s.color=color;edited();});
+                chip.setContentDescription(String.format("#%06X",color&0xffffff));chip.setTextSize(28);
+                chip.setTextColor(color);chip.setPadding(0,0,0,0);chip.setShadowLayer(dp(1),0,0,MUTED);grow(chips,chip);
+            }
+            inspector.addView(chips,-1,dp(48));
+            inspector.addView(command("选择颜色",this::palette),-1,-2);
+            section("触控笔");
             inspector.addView(button("仅用笔绘制",view.penOnly,()->{view.penOnly=!view.penOnly;rebuild();schedule();}),-1,-2);
             inspector.addView(button("压感半径",view.pressure,()->{view.pressure=!view.pressure;rebuild();schedule();}),-1,-2);
-            inspector.addView(button("选择颜色",false,this::palette),-1,-2);
-            inspector.addView(button("选择部件",false,this::parts),-1,-2);
-            inspector.addView(label("单指落笔 · 双指平移或缩放",13,MUTED));
         }else if(mode==2){
-            angle=label("",15,MINT);inspector.addView(angle);
+            section("变换");
+            angle=label("",14,BLUE);angle.setBackground(field(INPUT));inspector.addView(angle,-1,-2);
             pose=slider(300,s.angle+150,n->{stop();s.pose(n-150);refresh();});
             inspector.addView(pose,-1,-2);
-            inspector.addView(label("拖动肢体预览，打键后保留姿势",13,MUTED));
-            inspector.addView(button("选择部件",false,this::parts),-1,-2);
+            section("动画片段");
+            LinearLayout row=line(true,BG);
+            grow(row,button("上一帧",false,()->{stop();s.seek(s.frame-1);edited();}));
+            grow(row,button("下一帧",false,()->{stop();s.seek(s.frame+1);edited();}));
+            inspector.addView(row,-1,dp(48));
         }else if(mode==3){
-            inspector.addView(button(FORMATS[format],true,this::chooseFormat),-1,-2);
-            inspector.addView(label("PNG · 隐藏骨线和工具",13,MUTED));
-            inspector.addView(button("导出当前姿势模型",false,()->create(MODEL)),-1,-2);
-        }else{
-            LinearLayout row=line(true,BAR);
-            row.addView(button("添加子件",false,this::addPart));
-            row.addView(button("枢轴",false,this::changePivot));inspector.addView(row,-1,-2);
-            String[] parts=s.parts();
-            for(int i=0;i<parts.length;i++){
-                int p=i;
-                TextView b=button(parts[i],s.selected==i,()->{s.select(p);edited();});
-                b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
-                int depth=0;for(int j=s.parent(i);j>=0&&depth<5;j=s.parent(j))depth++;
-                b.setPadding(dp(12+depth*15),0,dp(6),0);b.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                inspector.addView(b,-1,-2);
+            section("输出尺寸");
+            inspector.addView(command(FORMATS[format],this::chooseFormat),-1,-2);
+            inspector.addView(command("导出 PNG",()->create(PNG)),-1,-2);
+            inspector.addView(command("导出当前姿势模型",()->create(MODEL)),-1,-2);
+        }
+        if(mode==0||mode==2){
+            section("骨骼与枢轴");
+            pivots=command("枢轴",this::changePivot);inspector.addView(pivots,-1,-2);
+            inspector.addView(command("添加子件",this::addPart),-1,-2);
+            if(tree==null&&mode==0){
+                section("层级");tree=line(false,BG);inspector.addView(tree,-1,-2);
             }
         }
     }
@@ -245,25 +430,33 @@ public final class MainActivity extends Activity {
         if(swatch!=null)swatch.setTextColor(s.color);
         String selection=s.selected<0?"未选择":s.parts()[s.selected];
         info.setText(selection+"   ·   "+s.cells().size()+" 格");
-        if(frame!=null){
-            frame.setText((s.keyed()?"◆ ":"")+s.frame+" / 60");timeline.setProgress(s.frame);timeline.invalidate();
-            play.setText(playing?"暂停":"播放");
+        if(shownPart!=s.selected){
+            shownPart=s.selected;
+            refreshTree();
+            if(partLabel!=null)partLabel.setText(selection);
+        }
+        if(pivots!=null){
+            int[] p=s.pivot();
+            pivots.setText(s.selected<0?"未选择部件":"枢轴    "+p[0]+"    "+p[1]+"    "+p[2]);
+            pivots.setEnabled(s.selected>=0);
+        }
+        if(timeline!=null){
+            if(frame!=null)frame.setText(s.frame+" / 60");
+            timeline.invalidate();
+            String title=playing?"暂停":"播放";
+            if(!title.contentEquals(play.getText())||play.getCompoundDrawables()[0]==null){
+                play.setText(title);icon(play,title,18,BLUE,false);
+            }
         }
         if(angle!=null){
-            angle.setText(selection+"　"+s.angle+"°");pose.setEnabled(s.selected>=0);
+            angle.setText("旋转  Z      "+s.angle+"°");pose.setEnabled(s.selected>=0);
             pose.setProgress(s.angle+150);
         }
         undo.setEnabled(s.canUndo());redo.setEnabled(s.canRedo());
         undo.setAlpha(s.canUndo()?1:.42f);redo.setAlpha(s.canRedo()?1:.42f);
     }
     private void edited(){
-        refresh();
-        if(mode==0&&inspector!=null){
-            ScrollView container=(ScrollView)inspector.getParent();
-            int y=container.getScrollY();
-            inspector.removeAllViews();properties();container.post(()->container.scrollTo(0,y));
-        }
-        schedule();
+        refresh();schedule();
     }
     private void schedule(){ui.removeCallbacks(autosave);ui.postDelayed(autosave,950);}
     private void toggle(){
@@ -272,29 +465,29 @@ public final class MainActivity extends Activity {
     }
     private void stop(){if(playing){playing=false;ui.removeCallbacks(tick);refresh();schedule();}}
     private void parts(){
-        stop();new AlertDialog.Builder(this).setTitle("选择部件").setItems(s.parts(),(d,i)->{s.select(i);edited();}).show();
+        stop();dialog().setTitle("选择部件").setItems(s.parts(),(d,i)->{s.select(i);edited();}).show();
     }
     private void chooseFormat(){
-        new AlertDialog.Builder(this).setTitle("出图比例").setItems(FORMATS,(d,i)->{format=i;rebuild();schedule();}).show();
+        dialog().setTitle("出图比例").setItems(FORMATS,(d,i)->{format=i;rebuild();schedule();}).show();
     }
     private void palette(){
         GridLayout grid=new GridLayout(this);grid.setColumnCount(Math.max(3,Math.min(5,(width-80)/48)));
         String[] colors={"eff5ff","b6c7d7","6c8198","2a384e","101724","ff634b","ff953c","ffdb61","c2ed60","47da99",
             "39dcca","45bdf6","4278eb","987bfc","e896ed","983641","95552e","e3ad87","87a353","df4681"};
         ScrollView colorsPanel=new ScrollView(this);colorsPanel.addView(grid);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("画笔颜色").setView(colorsPanel).create();
+        AlertDialog dialog=dialog().setTitle("画笔颜色").setView(colorsPanel).create();
         for(String hex:colors){
             int color=Color.parseColor("#"+hex);
             TextView b=button(s.color==color?"✓":"",false,()->{s.color=color;dialog.dismiss();rebuild();schedule();});
-            b.setContentDescription("#"+hex);b.setBackground(tile(color));b.setTextColor(Color.BLACK);
+            b.setContentDescription("#"+hex);b.setBackground(tile(color));b.setTextColor(Color.luminance(color)>.4f?Color.BLACK:Color.WHITE);
             grid.addView(b);
         }
         dialog.show();
     }
     private void addPart(){
         if(s.selected<0){toast("请先选择父部件");return;}
-        EditText name=new EditText(this);name.setHint("例如 · 头盔");name.setSingleLine();
-        new AlertDialog.Builder(this).setTitle("添加子部件").setView(name)
+        EditText name=input();name.setHint("例如 · 头盔");name.setSingleLine();
+        dialog().setTitle("添加子部件").setView(name)
             .setNegativeButton("取消",null).setPositiveButton("添加",(d,k)->{
                 String n=name.getText().toString().trim();
                 if(n.isEmpty()||n.length()>30){toast("名称长度应为 1–30 字符");return;}
@@ -307,12 +500,12 @@ public final class MainActivity extends Activity {
         LinearLayout row=line(true,BAR);
         EditText[] boxes=new EditText[3];int[] p=s.pivot();
         for(int i=0;i<3;i++){
-            EditText box=boxes[i]=new EditText(this);box.setSingleLine();
+            EditText box=boxes[i]=input();box.setSingleLine();
             box.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
             box.setContentDescription("XYZ".substring(i,i+1));box.setText(String.valueOf(p[i]));
             row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
         }
-        new AlertDialog.Builder(this).setTitle("静止枢轴 · X / Y / Z").setView(row)
+        dialog().setTitle("静止枢轴 · X / Y / Z").setView(row)
             .setNegativeButton("取消",null).setPositiveButton("应用",(d,k)->{
                 try{
                     for(int i=0;i<3;i++)p[i]=Integer.parseInt(boxes[i].getText().toString());
@@ -327,8 +520,8 @@ public final class MainActivity extends Activity {
         java.util.Arrays.sort(entries,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
         String[] names=new String[entries.length];
         for(int i=0;i<names.length;i++)names[i]=entries[i].getName().replace(".mvmobile","");
-        new AlertDialog.Builder(this).setTitle("本机工程").setItems(names,(d,i)->
-            new AlertDialog.Builder(this).setMessage("使用此副本替换当前草稿？")
+        dialog().setTitle("本机工程").setItems(names,(d,i)->
+            dialog().setMessage("使用此副本替换当前草稿？")
                 .setNegativeButton("取消",null).setPositiveButton("打开",(dialog,k)->{
                     try(InputStream input=new FileInputStream(entries[i])){
                         restore(read(input));rebuild();schedule();
@@ -336,9 +529,9 @@ public final class MainActivity extends Activity {
                 }).show()).show();
     }
     private void copyLocal(){
-        EditText name=new EditText(this);name.setSingleLine();
+        EditText name=input();name.setSingleLine();
         name.setText("作品 "+new java.text.SimpleDateFormat("MMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date()));
-        new AlertDialog.Builder(this).setTitle("保存到本机 · 另存副本").setView(name)
+        dialog().setTitle("保存到本机 · 另存副本").setView(name)
             .setNegativeButton("取消",null).setPositiveButton("保存",(d,i)->{
                 String n=name.getText().toString().trim();
                 if(n.isEmpty()||n.length()>60||n.contains("/")||n.contains("\\")||n.startsWith(".")){
@@ -364,11 +557,11 @@ public final class MainActivity extends Activity {
         stop();
         String[] options={"保存移动工程","打开移动工程","导入原生模型 .mvmodel","导出原生模型 .mvmodel",
                 "导出 PNG","新建 · 领航员","新建 · 方块","新建 · 空白","本机工程","保存到本机"};
-        new AlertDialog.Builder(this).setTitle("MVoxel 文件").setItems(options,(d,i)->{
+        dialog().setTitle("MVoxel 文件").setItems(options,(d,i)->{
             if(i==8)library();else if(i==9)copyLocal();else if(i==0)create(PROJECT);
             else if(i==3)create(MODEL);
             else if(i==4)create(PNG);
-            else new AlertDialog.Builder(this).setMessage("将替换当前草稿和撤销历史。要保留当前工程，请先另存。")
+            else dialog().setMessage("将替换当前草稿和撤销历史。要保留当前工程，请先另存。")
                     .setPositiveButton("继续",(dialog,which)->{
                         if(i<3)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),i==1?OPEN:10);

@@ -1,0 +1,17 @@
+MVoxel Android artwork
+
+The MVoxel logo comes from MVoxel/Editor/Brand/MVoxelLogo.png. Additional
+editor icons use MVoxel tool geometry or new paths drawn for Android.
+See MIT-MVoxel.txt.
+
+The following VectorDrawable resources preserve the original path geometry
+of Microsoft Fluent UI System Icons in MVoxel/Editor/Icons. Each XML file
+names its source SVG. The editor applies the current foreground color at
+runtime. See MIT-FluentUI.txt.
+
+ic_add, ic_arrow_clockwise, ic_box, ic_camera, ic_checkmark, ic_color,
+ic_cursor, ic_dismiss, ic_edit, ic_eraser, ic_folder_add, ic_folder_open,
+ic_history, ic_image, ic_new, ic_panel_left, ic_panel_right, ic_play,
+ic_save, ic_search, ic_settings, ic_weather_sunny
+
+https://github.com/microsoft/fluentui-system-icons

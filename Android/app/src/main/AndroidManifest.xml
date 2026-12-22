@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="MVoxel"
+    <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="MVoxel"
         android:icon="@drawable/mvoxel" android:allowBackup="false" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true" android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout|density|uiMode">

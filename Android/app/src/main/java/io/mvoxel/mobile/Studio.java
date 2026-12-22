@@ -344,6 +344,9 @@ final class Studio {
     }
 
     boolean hasKey(int at) { return selected >= 0 && rig.get(selected).keys.containsKey(at); }
+    boolean hasKey(int part, int at) {
+        return part >= 0 && part < rig.size() && rig.get(part).keys.containsKey(at);
+    }
     boolean keyed() { return hasKey(frame); }
     void key() { changeKey(angle); }
     void removeKey() { changeKey(null); }

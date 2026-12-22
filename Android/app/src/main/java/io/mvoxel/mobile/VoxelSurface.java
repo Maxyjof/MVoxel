@@ -66,7 +66,13 @@ final class VoxelSurface {
                     if (has(table,a,b,d-1)) walls++;
                     if (has(table,a,b,d+1)) walls++;
                 }
-                shade[i] |= walls << (side*3);
+                // Sample the local overhang in the direction of the key
+                // light (-1, 2, 1). Store a four-bit ambient + key mask per
+                // face. Hidden faces and faces facing away need no samples.
+                boolean lit = side == 0 || side == 3 || side == 5;
+                boolean shadow = lit && (has(table,a,b+1,d) || has(table,a-1,b+2,d+1)
+                        || has(table,a-2,b+4,d+2));
+                shade[i] |= (walls | (shadow ? 8 : 0)) << (side*4);
             }
         }
         order = new long[count];
@@ -168,8 +174,11 @@ final class VoxelSurface {
             int end = Math.min(p.h, (int)Math.ceil(y + ay + by - .5));
             if (start >= end) return;
             int id = ((cellIndex + 1) << 3) | bit;
-            int intensity = tone - 18*((occlusion >>> (3*bit)) & 7);
-            int color = 0xff000000 | (((rgb & 0xff00ff)*intensity >>> 8) & 0xff00ff)
+            int local = (occlusion >>> (4*bit)) & 15;
+            int intensity = tone - 14*(local & 7) - ((local & 8) != 0 ? 28 : 0);
+            // Ground contacts only darken the workspace grid, never the pick buffer.
+            int color = cellIndex < 0 ? 0x66050a10 :
+                    0xff000000 | (((rgb & 0xff00ff)*intensity >>> 8) & 0xff00ff)
                     | (((rgb & 0x00ff00)*intensity >>> 8) & 0x00ff00);
             for (int row = start; row < end; row++) {
                 double h = row + .5 - y;
@@ -186,13 +195,27 @@ final class VoxelSurface {
         }
     }
 
-    void raster(Projection p, int[] pixels, int[] hit) {
+    void raster(Projection p, int[] pixels, int[] hit, Integer ground) {
         Arrays.fill(pixels, 0);
         if (hit != null) Arrays.fill(hit, 0);
         int sx = p.eye[0]>0 ? 1 : -1, sy = p.eye[1]>0 ? 1 : -1, sz = p.eye[2]>0 ? 1 : -1;
         sort(sx,sy,sz);
-        Face[] faces = { new Face(p,0,sx > 0 ? 166 : 200), new Face(p,1,sy > 0 ? 256 : 125),
-                         new Face(p,2,sz > 0 ? 226 : 184) };
+        Face[] faces = { new Face(p,0,sx > 0 ? 164 : 207), new Face(p,1,sy > 0 ? 256 : 124),
+                         new Face(p,2,sz > 0 ? 205 : 175) };
+        if (ground != null && p.eye[1] > .03) {
+            // Project the underside of each occupied column in the lowest
+            // two layers onto the floor. Use the same scan converter as the
+            // scene so adjacent contacts join without seams or extra bitmaps.
+            for (long key : order) {
+                int i = (int)key & CELL_MASK;
+                if ((exposed[i] & 4) == 0) continue;
+                Cell cell = cells.get(i);
+                int lift = cell.y()-ground;
+                if (lift < 0 || lift > 1) continue;
+                double x=cell.x()+.5*(lift+1), y=ground-1d, z=cell.z()-.5*(lift+1);
+                faces[1].draw(p,p.x(x,y,z),p.y(x,y,z),0,-1,0,pixels,null);
+            }
+        }
         for (long key : order) {
             int i = ((int)key) & CELL_MASK;
             Cell cell = cells.get(i);

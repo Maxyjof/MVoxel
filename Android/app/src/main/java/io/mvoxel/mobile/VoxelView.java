@@ -4,7 +4,7 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
+import android.graphics.Path;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
@@ -17,6 +17,12 @@ import io.mvoxel.mobile.VoxelSurface.Projection;
 
 /** A single touch target for phones and tablets. Coordinates here are physical pixels. */
 final class VoxelView extends View {
+    // Desktop scene clear colour, orientation axes and rig overlay.
+    private static final int BACKDROP = 0xff2b333e, EDGE = 0xff05101f, BONE = 0xee29e3ff, TIP = 0xffffbf33;
+    private static final int[] AXIS = {0xfff85a70, 0xff74da6b, 0xff579fff};
+    private static final String[] AXIS_NAME = {"X","Y","Z"};
+    private final Path segment = new Path();
+    private int direction = -1;
     private final Studio studio;
     private final Runnable changed;
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -72,8 +78,8 @@ final class VoxelView extends View {
 
     void fit() {
         cancelGesture();
-        yaw = .37;
-        pitch = .29;
+        yaw = .28;
+        pitch = .21;
         zoom = 1;
         panX = panY = 0;
         List<Cell> cells = studio.cells();
@@ -98,7 +104,7 @@ final class VoxelView extends View {
             double x = (double)maxX-minX+1, y = (double)maxY-minY+1, z = (double)maxZ-minZ+1;
             spanX = Math.max(8, Math.hypot(x,z));
             spanY = Math.max(8, y * Math.cos(pitch) + spanX * Math.sin(pitch));
-            if (!studio.bones().isEmpty()) spanX = Math.max(spanX, y*1.12);
+            if (!studio.bones().isEmpty()) spanX = Math.max(spanX, y*.95);
         }
         mesh = null;
         refresh();
@@ -128,7 +134,7 @@ final class VoxelView extends View {
     }
 
     private Projection projection(int w, int h) {
-        double scale = .86 * Math.min(w/spanX, h/spanY) * zoom;
+        double scale = .92 * Math.min(w/spanX, h/spanY) * zoom;
         return new Projection(w,h,yaw,pitch,scale,centerX,centerY,centerZ,panX,panY);
     }
 
@@ -156,7 +162,7 @@ final class VoxelView extends View {
         }
         if (!dirty) return;
         drawn = projection(w,h);
-        mesh.raster(drawn, pixels, stroke ? null : hits);
+        mesh.raster(drawn, pixels, stroke ? null : hits, floor);
         layer.setPixels(pixels,0,w,0,0,w,h);
         dirty = false;
     }
@@ -176,34 +182,21 @@ final class VoxelView extends View {
         super.onDetachedFromWindow();
     }
 
-    private void background(Canvas canvas, Projection p) {
-        ink.setStyle(Paint.Style.FILL);
-        ink.setColor(Color.WHITE);
-        ink.setShader(new LinearGradient(0,0,0,p.h,0xff172330,0xff304356,Shader.TileMode.CLAMP));
-        canvas.drawRect(0,0,p.w,p.h,ink);
-        ink.setShader(null);
-    }
-
     /** Clean off-screen rendering at the requested aspect ratio, independent of display density. */
     Bitmap render(int width, int height) {
         if (width <= 0 || height <= 0) throw new IllegalArgumentException("无效的输出尺寸");
         updateMesh();
         Projection p = projection(width,height);
         int[] data = new int[width*height];
-        mesh.raster(p, data, null);
-        for (int row = 0; row < height; row++) {
-            float t = (float)row/height;
-            int bg = Color.rgb(23 + Math.round(25*t),35 + Math.round(32*t),48 + Math.round(38*t));
-            int end = (row+1)*width;
-            for (int i = row*width; i < end; i++) if (data[i] == 0) data[i] = bg;
-        }
+        mesh.raster(p, data, null, null);
+        for (int i = 0; i < data.length; i++) if (data[i] == 0) data[i] = BACKDROP;
         return Bitmap.createBitmap(data,width,height,Bitmap.Config.ARGB_8888);
     }
 
     @Override protected void onDraw(Canvas canvas) {
         if (getWidth() < 1 || getHeight() < 1) return;
         prepare();
-        background(canvas,drawn);
+        canvas.drawColor(BACKDROP);
         grid(canvas,drawn);
         canvas.drawBitmap(layer,0,0,null);
         if (studio.showBones && studio.selected >= 0 && studio.tool == 0) bones(canvas,drawn);
@@ -229,13 +222,32 @@ final class VoxelView extends View {
         double startX = Math.rint(mx/stride)*stride - .5, startZ = Math.rint(mz/stride)*stride - .5;
         int n = Math.min(160, 2 + (int)Math.ceil(Math.hypot(p.w,p.h)/p.eye[1]/p.scale/stride*.55));
         double radius = n*stride;
-        ink.setStrokeWidth(1);
+        // Cell boundaries use the same half-grid as stamp(). Only the grid
+        // fades in the distance; keep the background a solid neutral slate.
+        float floorY = (float)p.y(p.ox,base,p.oz);
+        float depth = (float)Math.max(4*density, Math.min(p.h*.58, p.eye[1]*p.scale*stride*40));
+        ink.setShader(new LinearGradient(0,floorY-depth,0,floorY,0x00779bc3,0xff779bc3,Shader.TileMode.CLAMP));
+        ink.setStrokeWidth(Math.max(1, .75f*density));
         for (int i = -n; i <= n; i++) {
             double x = startX + i*stride, z = startZ + i*stride;
-            ink.setColor((x+.5) % (stride*5) == 0 ? 0x396e96b9 : 0x226e96b9);
+            ink.setAlpha((x+.5) % (stride*5) == 0 ? 118 : 64);
             line(canvas,p,x,base,startZ-radius,x,base,startZ+radius);
-            ink.setColor((z+.5) % (stride*5) == 0 ? 0x396e96b9 : 0x226e96b9);
+            ink.setAlpha((z+.5) % (stride*5) == 0 ? 118 : 64);
             line(canvas,p,startX-radius,base,z,startX+radius,base,z);
+        }
+        ink.setShader(null);
+        ink.setStrokeWidth(1.2f*density);
+        if (Math.abs(startZ) <= radius) {
+            ink.setColor(0xc8e8545c);
+            line(canvas,p,startX-radius,base,0,startX+radius,base,0);
+        }
+        if (Math.abs(startX) <= radius) {
+            ink.setColor(0xc8569ce8);
+            line(canvas,p,0,base,startZ-radius,0,base,startZ+radius);
+        }
+        if (Math.abs(startX) <= radius && Math.abs(startZ) <= radius) {
+            ink.setColor(0xa06cd684);
+            line(canvas,p,0,base,0,0,base+p.h/p.scale*2,0);
         }
     }
 
@@ -243,49 +255,135 @@ final class VoxelView extends View {
         c.drawLine((float)p.x(x,y,z),(float)p.y(x,y,z),(float)p.x(a,b,d),(float)p.y(a,b,d),ink);
     }
 
+    // Tapered, outlined segments as in ImGuiEditorWindow.RigOverlay.
     private void bones(Canvas canvas, Projection p) {
         List<Bone> skeleton = studio.bones();
-        ink.setStrokeCap(Paint.Cap.ROUND);
-        for (int pass=0; pass<2; pass++) {
-            for (Bone b : skeleton) {
-                boolean activePart = studio.selected == b.part();
-                ink.setColor(pass == 0 ? 0xe7101926 : activePart ? 0xffffc43b : 0xff4ce3f8);
-                ink.setStrokeWidth((pass == 0 ? 4.3f : 2.1f)*density);
-                line(canvas,p,b.x(),b.y(),b.z(),b.ex(),b.ey(),b.ez());
-            }
+        if (skeleton.isEmpty()) return;
+        ink.setStrokeJoin(Paint.Join.ROUND);
+        for (Bone b : skeleton) {
+            float x = (float)p.x(b.x(),b.y(),b.z()), y = (float)p.y(b.x(),b.y(),b.z());
+            float ex = (float)p.x(b.ex(),b.ey(),b.ez()), ey = (float)p.y(b.ex(),b.ey(),b.ez());
+            float dx = ex-x, dy = ey-y, length = (float)Math.hypot(dx,dy);
+            if (length < 1) continue;
+            float ratio = Math.min(5.4f*density/length,.14f);
+            float bx = x+dx*.25f, by = y+dy*.25f;
+            segment.rewind();
+            segment.moveTo(x,y);
+            segment.lineTo(bx+dy*ratio,by-dx*ratio);
+            segment.lineTo(ex,ey);
+            segment.lineTo(bx-dy*ratio,by+dx*ratio);
+            segment.close();
+            ink.setStyle(Paint.Style.FILL);
+            ink.setColor(BONE);
+            canvas.drawPath(segment,ink);
+            ink.setStyle(Paint.Style.STROKE);
+            ink.setColor(EDGE);
+            ink.setStrokeWidth(1.25f*density);
+            canvas.drawPath(segment,ink);
+            ink.setStrokeWidth(Math.max(1,.88f*density));
+            ink.setColor(0xffffffff);
+            canvas.drawLine(x,y,ex,ey,ink);
         }
-        if (!skeleton.isEmpty()) {
-            Bone root = skeleton.get(0);
-            joint(canvas,p,root.x(),root.y(),root.z(),studio.selected == 0);
-        }
+        ink.setStyle(Paint.Style.FILL);
+        Bone root = skeleton.get(0);
+        joint(canvas,p,root.x(),root.y(),root.z(),true);
         for (Bone b : skeleton)
             joint(canvas,p,b.ex(),b.ey(),b.ez(),studio.selected == b.part());
-        ink.setStrokeCap(Paint.Cap.BUTT);
     }
 
     private void joint(Canvas c, Projection p, float x, float y, float z, boolean selected) {
         float u = (float)p.x(x,y,z), v = (float)p.y(x,y,z);
-        float radius = density*(selected ? 3.8f : 2.6f);
-        ink.setColor(0xe7101926);
-        c.drawCircle(u,v,radius+1.6f*density,ink);
-        ink.setColor(selected ? 0xffffc43b : 0xff4ce3f8);
-        c.drawCircle(u,v,radius,ink);
+        float unit = density*(selected ? 12f : 10f);
+        ink.setColor(EDGE);
+        c.drawCircle(u,v,unit*.47f,ink);
+        ink.setColor(selected ? TIP : BONE);
+        c.drawCircle(u,v,unit*.35f,ink);
+        ink.setColor(EDGE);
+        c.drawCircle(u,v,unit*.16f,ink);
     }
 
-    private void compass(Canvas canvas, Projection p) {
-        if (Math.min(p.w,p.h) < 130*density) return;
-        float x = p.w - 40*density, y = 40*density;
+    // As in the desktop orientation widget, hide nodes nearly parallel
+    // to the camera to avoid obscuring the hub.
+    private float compassRadius(Projection p) {
+        return Math.min(p.w,p.h) < 130*density ? 0 : 38*density;
+    }
+
+    private void compass(Canvas c, Projection p) {
+        float r = compassRadius(p);
+        if (r == 0) return;
+        float x = p.w-r-7*density, y = r+7*density;
         ink.setTextAlign(Paint.Align.CENTER);
-        ink.setTextSize(10*density);
-        ink.setStrokeWidth(2*density);
-        ink.setColor(0x80121f2b);
-        canvas.drawCircle(x,y,33*density,ink);
-        for (int a=0; a<3; a++) {
-            float dx = (float)(p.u[a]/p.scale*density), dy = (float)(p.v[a]/p.scale*density);
-            ink.setColor(a==0 ? 0xffff8795 : a==1 ? 0xff74ebc3 : 0xff78c5ff);
-            canvas.drawLine(x,y,x+16*dx,y+16*dy,ink);
-            canvas.drawText(a==0 ? "X" : a==1 ? "Y" : "Z", x+24*dx,y+24*dy+3*density,ink);
+        ink.setTextSize(.31f*r);
+        ink.setStyle(Paint.Style.FILL);
+        if (direction >= 0) {
+            ink.setColor(0x95252b35);
+            c.drawCircle(x,y,r,ink);
         }
+        for (int pass=0; pass<2; pass++) {
+            for (int a=0;a<3;a++) {
+                if (Math.abs(p.eye[a]) > .77) continue;
+                int sign = (pass==0) == (p.eye[a]>0) ? -1 : 1;
+                float u = x+(float)(p.u[a]/p.scale*r*.72*sign);
+                float v = y+(float)(p.v[a]/p.scale*r*.72*sign);
+                boolean positive = sign>0;
+                if (positive) {
+                    ink.setColor(AXIS[a]);
+                    ink.setStrokeWidth(.06f*r);
+                    c.drawLine(x,y,u,v,ink);
+                }
+                float radius = (positive ? .23f : .145f)*r;
+                ink.setColor(positive ? AXIS[a] : EDGE);
+                c.drawCircle(u,v,radius,ink);
+                ink.setStyle(Paint.Style.STROKE);
+                ink.setStrokeWidth(.04f*r);
+                ink.setColor(positive ? EDGE : AXIS[a]);
+                c.drawCircle(u,v,radius,ink);
+                ink.setStyle(Paint.Style.FILL);
+                if (positive) c.drawText(AXIS_NAME[a],u,v-(ink.ascent()+ink.descent())*.5f,ink);
+            }
+        }
+        float hub = .26f*r;
+        ink.setColor(0xff73d4ff);
+        c.drawCircle(x,y,hub,ink);
+        ink.setStyle(Paint.Style.STROKE);
+        ink.setStrokeWidth(.15f*hub);
+        ink.setColor(EDGE);
+        c.drawCircle(x,y,hub,ink);
+        c.drawRect(x-hub*.51f,y-hub*.40f,x+hub*.51f,y+hub*.40f,ink);
+        ink.setStyle(Paint.Style.FILL);
+    }
+
+    private int compassHit(float x,float y) {
+        Projection p = drawn;
+        if (p == null) return -1;
+        float r = compassRadius(p);
+        if (r == 0) return -1;
+        double dx = (x-(p.w-r-7*density))/r, dy = (y-r-7*density)/r;
+        if (Math.hypot(dx,dy)<.32) return 6;
+        double best=.35;
+        int picked=-1;
+        for (int a=0; a<3; a++) {
+            if (Math.abs(p.eye[a]) > .77) continue;
+            for (int sign=-1; sign<=1; sign+=2) {
+                double error=Math.hypot(dx-p.u[a]/p.scale*.72*sign,dy-p.v[a]/p.scale*.72*sign);
+                if (error < best) {
+                    best=error;
+                    picked=2*a+(sign>0 ? 1 : 0);
+                }
+            }
+        }
+        return picked;
+    }
+
+    private void snapDirection(int node) {
+        int sign = (node & 1) == 0 ? -1 : 1;
+        switch (node/2) {
+            case 0: yaw=sign*Math.PI/2; pitch=0; break;
+            case 1: yaw=0; pitch=sign*Math.PI/2; break;
+            case 2: yaw=sign>0 ? 0 : Math.PI; pitch=0; break;
+            default: yaw=.28; pitch=.21; break;
+        }
+        refresh();
     }
 
     private void cursor(Canvas canvas, Projection p) {
@@ -310,6 +408,7 @@ final class VoxelView extends View {
             invalidate();
         }
         posePart = -1;
+        if (direction >= 0) { direction = -1; invalidate(); }
         if (stroke) {
             studio.endStroke(false);
             stroke = false;
@@ -508,6 +607,11 @@ final class VoxelView extends View {
                 navigationOnly = penOnly && !pen && type == MotionEvent.TOOL_TYPE_FINGER;
                 downX = prevX = x;
                 downY = prevY = y;
+                direction=compassHit(x,y);
+                if (direction >= 0) {
+                    invalidate();
+                    return true;
+                }
                 if (navigationOnly) return true;
                 if (poseMode && studio.tool == 0 && !studio.bones().isEmpty()) posePart = pick(x,y);
                 if (studio.tool >= 1 && studio.tool <= 4) {
@@ -558,7 +662,11 @@ final class VoxelView extends View {
                 if (!active) return true;
                 active = false;
                 penId = -1;
-                if (stroke) {
+                if (direction >= 0) {
+                    if (!drag && direction == compassHit(x,y)) snapDirection(direction);
+                    direction=-1;
+                    invalidate();
+                } else if (stroke) {
                     // ACTION_UP commonly reports zero pressure. Retain the final
                     // contact radius rather than painting another full-size mark.
                     brush(x,y,Float.NaN);

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MVoxel · assets/licenses/MIT-MVoxel.txt -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#212121" android:strokeWidth="1.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M3,8 V4 H8 M16,4 H21 V8 M3,16 V20 H8 M16,20 H21 V16 M6,8 H18 V16 H6 Z"/>
+</vector>
