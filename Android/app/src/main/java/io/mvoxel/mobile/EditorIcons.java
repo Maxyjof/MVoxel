@@ -19,7 +19,7 @@ final class EditorIcons {
             case "保存到本机" -> R.drawable.ic_folder_add;
             case "场景", "图层" -> R.drawable.ic_layers;
             case "建模", "模型", "体素模型" -> R.drawable.ic_model;
-            case "动画" -> R.drawable.ic_animation;
+            case "动画", "导出动画 MP4" -> R.drawable.ic_animation;
             case "出图", "导出 PNG" -> R.drawable.ic_image;
             case "导出", "导出当前姿势模型" -> R.drawable.ic_export;
             case "属性", "检查器" -> R.drawable.ic_panel_right;

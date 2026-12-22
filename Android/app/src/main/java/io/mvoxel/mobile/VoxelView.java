@@ -29,8 +29,9 @@ final class VoxelView extends View {
     private float density;
     private int slop;
     boolean penOnly, pressure;
-    private int penId = -1, strokeTool, brushRadius;
-    private boolean navigationOnly;
+    private int primaryId = -1, secondaryId = -1, strokeTool, brushRadius;
+    private boolean penActive, navigationOnly;
+    private double initialYaw, initialPitch, initialPanX, initialPanY, initialZoom;
     private VoxelSurface mesh;
     private Projection drawn;
     private Bitmap layer;
@@ -41,7 +42,7 @@ final class VoxelView extends View {
     private double spanX, spanY;
     private int floor;
 
-    private boolean stroke, multi, drag, active;
+    private boolean stroke, multi, drag;
     private boolean poseMode, posing, angleSlider;
     private int posePart = -1, originalPart, originalAngle;
     private double pivotX, pivotY, lastBearing, dragDegrees;
@@ -180,6 +181,12 @@ final class VoxelView extends View {
         layer = null;
         pixels = hits = null;
         super.onDetachedFromWindow();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        // A floating window or popup may steal the stream without a final UP.
+        if (!focused) cancelGesture();
     }
 
     /** Clean off-screen rendering at the requested aspect ratio, independent of display density. */
@@ -416,8 +423,22 @@ final class VoxelView extends View {
         }
         strokeView = null;
         strokeCells = null;
-        penId = -1;
-        active = multi = drag = showCursor = false;
+        primaryId = secondaryId = -1;
+        penActive = multi = drag = showCursor = false;
+    }
+
+    // Palm rejection can arrive after the first contact already moved the
+    // camera. Roll back that gesture before resolving the pen's first hit.
+    private void rejectContact() {
+        if (primaryId >= 0 && (multi || drag && !posing)) {
+            yaw = initialYaw;
+            pitch = initialPitch;
+            panX = initialPanX;
+            panY = initialPanY;
+            zoom = initialZoom;
+            refresh();
+        }
+        cancelGesture();
     }
 
     void poseMode(boolean enabled) {
@@ -528,7 +549,7 @@ final class VoxelView extends View {
 
     private void setPressure(float force) {
         int next = strokeTool == 4 ? 0 : studio.radius;
-        if (penId >= 0 && pressure && Float.isFinite(force) && strokeTool != 4)
+        if (penActive && pressure && Float.isFinite(force) && strokeTool != 4)
             next = Math.round(Math.max(0, Math.min(1,force))*next);
         if (next != brushRadius) previousHit = -1;
         brushRadius = next;
@@ -547,8 +568,10 @@ final class VoxelView extends View {
     }
 
     private void navigate(MotionEvent e, boolean start) {
-        float x = (e.getX(0)+e.getX(1))*.5f, y = (e.getY(0)+e.getY(1))*.5f;
-        double span = Math.max(density,Math.hypot(e.getX(0)-e.getX(1),e.getY(0)-e.getY(1)));
+        int a = e.findPointerIndex(primaryId), b = e.findPointerIndex(secondaryId);
+        if (a < 0 || b < 0) { rejectContact(); return; }
+        float x = (e.getX(a)+e.getX(b))*.5f, y = (e.getY(a)+e.getY(b))*.5f;
+        double span = Math.max(density,Math.hypot(e.getX(a)-e.getX(b),e.getY(a)-e.getY(b)));
         if (!start) {
             int w = getWidth(), h = getHeight();
             Projection p = projection(w,h);
@@ -563,48 +586,69 @@ final class VoxelView extends View {
         prevX = x; prevY = y;
     }
 
+    private static boolean touchTool(int type) {
+        return type == MotionEvent.TOOL_TYPE_FINGER || type == MotionEvent.TOOL_TYPE_UNKNOWN;
+    }
+
+    // Keep the original pair until one of them leaves. A replacement finger
+    // needs a new distance and midpoint, never the previous pair's baseline.
+    private void releaseFinger(MotionEvent e, int liftedId) {
+        if (liftedId == primaryId) primaryId = secondaryId;
+        secondaryId = -1;
+        if (primaryId < 0) { cancelGesture(); return; }
+        for (int i=0; i<e.getPointerCount(); i++) {
+            int id = e.getPointerId(i);
+            if (id == liftedId || id == primaryId || !touchTool(e.getToolType(i))) continue;
+            secondaryId = id;
+            navigate(e,true);
+            break;
+        }
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
         int index = e.getActionIndex();
         if (action == MotionEvent.ACTION_CANCEL) {
-            cancelGesture();
+            rejectContact();
             return true;
         }
-        boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
         int type = e.getToolType(index);
         boolean pen = type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER;
-        if (action == MotionEvent.ACTION_DOWN) cancelGesture();
-        // Keep ownership by pointer ID. Palm contact can arrive either before
-        // the pen or mid-stroke; Android may renumber pointer indices on lift.
-        if (penId >= 0) {
-            int stylus = e.findPointerIndex(penId);
-            if (stylus < 0) {
-                cancelGesture();
-                return true;
-            }
-            if (action == MotionEvent.ACTION_POINTER_DOWN) return true;
-            if (action == MotionEvent.ACTION_POINTER_UP) {
-                if (stylus != index) return true;
-                action = MotionEvent.ACTION_UP;
-            }
-            index = stylus;
-        } else if (down && pen) {
+        int id = e.getPointerId(index);
+        if (action == MotionEvent.ACTION_DOWN) {
             cancelGesture();
-            penId = e.getPointerId(index);
-            action = MotionEvent.ACTION_DOWN;
-        }
-        if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)
-                && (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
-            cancelGesture();
-            return true;
+            if (!pen && !touchTool(type) && type != MotionEvent.TOOL_TYPE_MOUSE) return true;
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (penActive) return true;
+            if (pen) {
+                rejectContact();
+                action = MotionEvent.ACTION_DOWN;
+            } else if (primaryId < 0 || secondaryId >= 0 || !touchTool(type)) return true;
+        } else {
+            if (primaryId < 0) return true;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+                // FLAG_CANCELED applies to the lifted pointer only. A rejected
+                // palm alongside an active pen must not roll back the pen.
+                if (id != primaryId && id != secondaryId) return true;
+                if ((e.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
+                    rejectContact();
+                    return true;
+                }
+                if (!multi) action = MotionEvent.ACTION_UP;
+            }
+            index = e.findPointerIndex(primaryId);
+            if (index < 0) { rejectContact(); return true; }
         }
         float x = e.getX(index), y = e.getY(index);
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 if (getWidth() <= 0 || getHeight() <= 0) return false;
                 getParent().requestDisallowInterceptTouchEvent(true);
-                active = true;
-                navigationOnly = penOnly && !pen && type == MotionEvent.TOOL_TYPE_FINGER;
+                primaryId = id;
+                penActive = pen;
+                initialYaw = yaw; initialPitch = pitch;
+                initialPanX = panX; initialPanY = panY; initialZoom = zoom;
+                navigationOnly = penOnly && !pen && studio.tool != 0;
                 downX = prevX = x;
                 downY = prevY = y;
                 direction=compassHit(x,y);
@@ -628,16 +672,16 @@ final class VoxelView extends View {
                 }
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
-                if (active) {
-                    cancelGesture();
-                    active = multi = true;
-                    navigate(e,true);
-                }
+                int first = primaryId;
+                cancelGesture();
+                primaryId = first;
+                secondaryId = id;
+                multi = true;
+                navigate(e,true);
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (!active) return true;
                 if (multi) {
-                    if (e.getPointerCount() >= 2) navigate(e,false);
+                    if (secondaryId >= 0) navigate(e,false);
                 } else if (stroke) {
                     for (int k=0; k<e.getHistorySize(); k++)
                         brush(e.getHistoricalX(index,k),e.getHistoricalY(index,k),e.getHistoricalPressure(index,k));
@@ -655,13 +699,10 @@ final class VoxelView extends View {
                 }
                 return true;
             case MotionEvent.ACTION_POINTER_UP:
-                // No drawing after a pinch, even if the first finger is still down.
-                if (e.getPointerCount() > 2) active = false;
+                releaseFinger(e,id);
                 return true;
             case MotionEvent.ACTION_UP:
-                if (!active) return true;
-                active = false;
-                penId = -1;
+                primaryId = secondaryId = -1;
                 if (direction >= 0) {
                     if (!drag && direction == compassHit(x,y)) snapDirection(direction);
                     direction=-1;
@@ -684,7 +725,7 @@ final class VoxelView extends View {
                     performClick();
                     select(x,y);
                 }
-                multi = false;
+                penActive = multi = false;
                 return true;
             default:
                 return true;

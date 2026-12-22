@@ -22,10 +22,12 @@ public final class MainActivity extends Activity {
     private EditorTheme theme;
     private boolean themeOpen;
     private int BG,BAR,HEADER,BORDER,INPUT,TEXT,MUTED,ACTIVE,BLUE;
-    private static final int OPEN=1, PROJECT=2, MODEL=3, PNG=4;
+    private static final int OPEN=1, PROJECT=2, MODEL=3, PNG=4, VIDEO=5;
     private static final String[] MODES={"场景","建模","动画","出图"};
     private static final String[] FORMATS={"方形 1∶1","横版 16∶9","竖版 9∶16"};
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
+    private static final ExecutorService VIDEO_IO=Executors.newSingleThreadExecutor();
+    private volatile String videoStatus="idle";
     private final Studio s=new Studio();
     private final Handler ui=new Handler(Looper.getMainLooper());
     private VoxelView view;
@@ -241,6 +243,8 @@ public final class MainActivity extends Activity {
         if(themeOpen)themes();
         LinearLayout body=line(true,BG);grow(root,body);
         boolean side=wide||shortWindow&&width>=620;
+        // Preserve a usable viewport when the inspector and animation controls share a short phone.
+        boolean compactTime=shortWindow||(!side&&panel&&height<650);
         boolean full=wide&&width>=1024;
         if(full){
             LinearLayout dock=line(false,BG);body.addView(dock,dp(Math.min(228,width/5)),-1);
@@ -289,9 +293,9 @@ public final class MainActivity extends Activity {
         }else if(mode==2){
             tool(tools,"摆姿",0);tool(tools,"环绕",5);
             quick(tools,"部件",this::parts);
-            if(shortWindow){quick(tools,"打键",this::insertKey);quick(tools,"删键",this::deleteKey);}
+            if(compactTime){quick(tools,"打键",this::insertKey);quick(tools,"删键",this::deleteKey);}
         }else{
-            quick(tools,"画幅",this::chooseFormat);quick(tools,"存图",()->create(PNG));
+            quick(tools,"画幅",this::chooseFormat);quick(tools,"存图",()->create(PNG));quick(tools,"导出动画 MP4",()->create(VIDEO));
             tool(tools,"环绕",5);
         }
         if(shortWindow){
@@ -312,13 +316,18 @@ public final class MainActivity extends Activity {
             ScrollView scroll=new ScrollView(this);scroll.addView(inspector,-1,-2);grow(pane,scroll);
             int paneWidth=side?Math.min(338,width*2/5):width;
             if(side){separator(body,true);body.addView(pane,dp(paneWidth),-1);}
-            else root.addView(pane,-1,dp(Math.max(108,Math.min(mode==2?343:height*2/5,height-(mode==2?435:330)))));
+            else {
+                int desired=mode==2?343:height*2/5;
+                int reserved=mode==2?(compactTime?345:435):330;
+                int available=height-reserved-(themeOpen?49:0);
+                root.addView(pane,-1,dp(Math.max(108,Math.min(desired,available))));
+            }
             properties(new InspectorControls(inspector,theme,paneWidth,folded,this::stop));
         }
         if(mode==2){
             separator(root,false);
             LinearLayout time=line(true,HEADER);
-            if(!shortWindow){
+            if(!compactTime){
                 TextView caption=heading("动画");icon(caption,"动画",17,BLUE,false);time.addView(caption);
                 play=button("播放",false,this::toggle);time.addView(play);
                 time.addView(symbol("打键",false,this::insertKey));
@@ -329,7 +338,7 @@ public final class MainActivity extends Activity {
                 play=button("播放",false,this::toggle);time.addView(play);
             }
             timeline=new TimelineView(this,s,n->{stop();s.seek(n);edited();},p->{stop();s.select(p);edited();},theme);
-            if(shortWindow){grow(time,timeline);root.addView(time,-1,dp(54));}
+            if(compactTime){grow(time,timeline);root.addView(time,-1,dp(54));}
             else root.addView(timeline,-1,dp(wide&&height>=620?146:72));
         }
         if(!topTabs){
@@ -390,6 +399,8 @@ public final class MainActivity extends Activity {
             fields.section("输出尺寸");
             fields.combo("画幅",button(FORMATS[format],false,this::chooseFormat),false);
             fields.actions(command("导出 PNG",()->create(PNG)));
+            fields.actions(command("导出动画 MP4",()->create(VIDEO)));
+            fields.add(label("0–60 帧 · 30 FPS · 已打键姿势",12,MUTED));
             fields.actions(command("导出当前姿势模型",()->create(MODEL)));
         }else{
             fields.section("变换");
@@ -474,7 +485,7 @@ public final class MainActivity extends Activity {
     }
     private void addPart(){
         if(s.selected<0){toast("请先选择父部件");return;}
-        EditText name=input();name.setHint("例如 · 头盔");name.setSingleLine();
+        EditText name=input();name.setContentDescription("部件名称");name.setHint("例如 · 头盔");name.setSingleLine();
         dialog().setTitle("添加子部件").setView(name)
             .setNegativeButton("取消",null).setPositiveButton("添加",(d,k)->{
                 String n=name.getText().toString().trim();
@@ -517,7 +528,7 @@ public final class MainActivity extends Activity {
                 }).show()).show();
     }
     private void copyLocal(){
-        EditText name=input();name.setSingleLine();
+        EditText name=input();name.setContentDescription("工程名称");name.setSingleLine();
         name.setText("作品 "+new java.text.SimpleDateFormat("MMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date()));
         dialog().setTitle("保存到本机 · 另存副本").setView(name)
             .setNegativeButton("取消",null).setPositiveButton("保存",(d,i)->{
@@ -544,23 +555,25 @@ public final class MainActivity extends Activity {
     private void files(){
         stop();
         String[] options={"保存移动工程","打开移动工程","导入原生模型 .mvmodel","导出原生模型 .mvmodel",
-                "导出 PNG","新建 · 领航员","新建 · 方块","新建 · 空白","本机工程","保存到本机"};
+                "导出 PNG","导出动画 MP4","新建 · 领航员","新建 · 方块","新建 · 空白","本机工程","保存到本机"};
         dialog().setTitle("MVoxel 文件").setItems(options,(d,i)->{
-            if(i==8)library();else if(i==9)copyLocal();else if(i==0)create(PROJECT);
+            if(i==5)create(VIDEO);else if(i==9)library();else if(i==10)copyLocal();else if(i==0)create(PROJECT);
             else if(i==3)create(MODEL);
             else if(i==4)create(PNG);
             else dialog().setMessage("将替换当前草稿和撤销历史。要保留当前工程，请先另存。")
                     .setPositiveButton("继续",(dialog,which)->{
                         if(i<3)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),i==1?OPEN:10);
-                        else template(i-5);
+                        else template(i-6);
                     }).setNegativeButton("返回",null).show();
         }).show();
     }
     private void create(int kind){
-        String ext=kind==PNG?".png":kind==MODEL?".mvmodel":".mvmobile";
+        stop();
+        if(kind==VIDEO&&"encoding".equals(videoStatus)){toast("视频正在导出，请稍候");return;}
+        String ext=kind==VIDEO?".mp4":kind==PNG?".png":kind==MODEL?".mvmodel":".mvmobile";
         startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(kind==PNG?"image/png":"application/octet-stream")
+                .setType(kind==VIDEO?"video/mp4":kind==PNG?"image/png":"application/octet-stream")
                 .putExtra(Intent.EXTRA_TITLE,"MVoxel"+ext),kind);
     }
     private void newScene(){
@@ -598,6 +611,11 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request,result,intent);
         if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
         Uri uri=intent.getData();
+        if(request==VIDEO){
+            try{exportVideo(uri,format==1?1920:1080,format==2?1920:1080);}
+            catch(Exception error){failure(error);}
+            return;
+        }
         if(request==OPEN||request==10){
             opening=true;toast("正在打开副本…");
             IO.execute(()->{
@@ -634,6 +652,27 @@ public final class MainActivity extends Activity {
                 ui.post(()->toast("已保存"));
             });
         }catch(Exception error){failure(error);}
+    }
+    String videoStatus(){return videoStatus;}
+    void exportVideo(Uri uri,int w,int h)throws JSONException{
+        if("encoding".equals(videoStatus))throw new IllegalStateException("视频正在导出");
+        JSONObject snapshot=session();
+        videoStatus="encoding";
+        if(uri!=null)toast("正在导出动画，请保持应用运行");
+        VIDEO_IO.execute(()->{
+            try{
+                try(OutputStream out=uri==null?new FileOutputStream(new File(getCacheDir(),"animation.mp4")):
+                        getContentResolver().openOutputStream(uri,"wt")){
+                    if(out==null)throw new IOException("无法打开目标文件");
+                    AnimationExporter.write(getCacheDir(),snapshot,w,h,out);
+                }
+                videoStatus="completed";
+                if(uri!=null)ui.post(()->toast("动画已导出"));
+            }catch(Exception e){
+                videoStatus="failed: "+e.getMessage();
+                failure(e);
+            }
+        });
     }
     private void saveDraft(){
         if(!ready||reading||opening)return;

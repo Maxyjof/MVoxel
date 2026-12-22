@@ -24,10 +24,12 @@ adb shell am broadcast -p io.mvoxel.mobile -a io.mvoxel.mobile.MCP --es command 
 | 双指围绕视口中心缩放，比例 0.25 到 4 | pinch --ef scale 1.5 |
 | 保存当前窗口截图（有编辑器弹窗时仅截弹窗）到 cache/mcp.png | capture |
 | 导出无辅助线的视口图到 cache/render.png，最多 4194304 像素 | render --ei width 1280 --ei height 720 |
+| 按当前工程快照导出无声 H.264 动画 | video --ei width 1920 --ei height 1080 |
+| 查询编码进度，completed 后读取 cache/animation.mp4 | videoStatus |
 | 导出当前姿势为原生静态模型到 cache/export.mvmodel | export |
 | 读取 cache/import.mvmodel 并替换当前模型，先保存项目 | import --ez confirm true |
 
-调试文件名固定在应用私有缓存中，重复操作覆盖同名文件。capture 只绘制当前 Activity 主窗口，不包括独立弹窗、系统状态栏和输入法。模型交换使用编辑器本身的读写逻辑，遵守单模型格式和容量限制，静态模型不包含动画和绑定。
+调试文件名固定在应用私有缓存中，重复操作覆盖同名文件。capture 优先取编辑器活动弹窗，否则截取当前 Activity 主窗口，不含系统状态栏和输入法。video 需偶数宽高，最多 4194304 像素，同时只接受一次编码。编码完成前不要读取文件。模型交换使用编辑器本身的读写逻辑，遵守单模型格式和容量限制，静态模型不包含动画和绑定。
 
 PowerShell 7.4 及以上可直接保留二进制输出。以下命令将调试截图取到电脑。
 

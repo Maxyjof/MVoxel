@@ -119,7 +119,7 @@ final class MobileMcp extends BroadcastReceiver {
                     .put("properties", new JSONObject().put("commandId", new JSONObject().put("type", "string"))
                         .put("arguments", new JSONObject().put("type", "object")));
                 JSONObject tool = new JSONObject().put("name", "editor.exec")
-                    .put("description", "status, studio, capture, render, click, input, tap, swipe, pinch, child, template, export, import (replaces current scene)")
+                    .put("description", "status, studio, capture, render, video, videoStatus, click, input, tap, swipe, pinch, child, template, export, import (replaces current scene)")
                     .put("inputSchema", schema);
                 return new JSONObject().put("tools", new JSONArray().put(tool));
             case "tools/call":
@@ -156,6 +156,11 @@ final class MobileMcp extends BroadcastReceiver {
                     .put("color", Integer.toHexString(studio.color)).put("frame", studio.frame)
                     .put("angle", studio.angle).put("revision", studio.revision)
                     .put("camera", new JSONArray(view.camera())).put("controls", labels);
+            case "video":
+                ((MainActivity)activity).exportVideo(null,args.optInt("width",1920),args.optInt("height",1080));
+                return result.put("status","encoding");
+            case "videoStatus":
+                return result.put("status",((MainActivity)activity).videoStatus()).put("path","cache/animation.mp4");
             case "capture":
             case "render":
                 boolean render = "render".equals(command);

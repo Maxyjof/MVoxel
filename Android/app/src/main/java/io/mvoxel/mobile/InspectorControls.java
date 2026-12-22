@@ -57,6 +57,7 @@ final class InspectorControls {
         box.setHighlightColor(theme.selected);
         box.setPadding(gap,gap/2,gap,gap/2);
         box.setSingleLine();
+        box.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         box.setMinHeight(gap*6);
         if(android.os.Build.VERSION.SDK_INT>=29){
             GradientDrawable cursor=new GradientDrawable();
@@ -204,6 +205,7 @@ final class InspectorControls {
         private int value,owner;
         private SeekBar track;
         private TextView label;
+        private boolean discard;
         NumberBox(String name,int min,int max,IntConsumer change){
             super(InspectorControls.this.context);
             this.min=min;this.max=max;this.change=change;
@@ -213,11 +215,19 @@ final class InspectorControls {
             setSelectAllOnFocus(true);
             setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
             setOnEditorActionListener((v,id,event)->{
-                if(id!=EditorInfo.IME_ACTION_DONE && (event==null||event.getKeyCode()!=KeyEvent.KEYCODE_ENTER))return false;
+                if(event!=null){
+                    if(event.getKeyCode()!=KeyEvent.KEYCODE_ENTER && event.getKeyCode()!=KeyEvent.KEYCODE_NUMPAD_ENTER)
+                        return false;
+                    if(event.getAction()!=KeyEvent.ACTION_UP||event.isCanceled())return true;
+                }else if(id!=EditorInfo.IME_ACTION_DONE)return false;
+                try{Integer.parseInt(getText().toString());}
+                catch(NumberFormatException invalid){setError("请输入整数");selectAll();return true;}
                 finish();return true;
             });
             setOnFocusChangeListener((v,focused)->{
                 if(focused){stop.run();return;}
+                if(discard)return;
+                setError(null);
                 int target=value;
                 try{target=Integer.parseInt(getText().toString());}
                 catch(NumberFormatException invalid){Toast.makeText(getContext(),"请输入整数",Toast.LENGTH_SHORT).show();}
@@ -227,7 +237,8 @@ final class InspectorControls {
         }
         void finish(){
             clearFocus();
-            getContext().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(getWindowToken(),0);
+            if(isAttachedToWindow())
+                getContext().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(getWindowToken(),0);
         }
         private void apply(int target){
             int next=Math.max(min,Math.min(max,target));
@@ -240,7 +251,11 @@ final class InspectorControls {
         void sync(int n,int part,boolean enabled){
             boolean stale=part!=owner || n!=value || !enabled;
             value=n;owner=part;
-            if(stale && hasFocus()){display();finish();}
+            if(stale && hasFocus()){
+                discard=true;
+                try{setError(null);finish();}
+                finally{discard=false;}
+            }
             if(!hasFocus())display();
             setEnabled(enabled);setAlpha(enabled?1f:.48f);
             if(track!=null){track.setEnabled(enabled);track.setProgress(n);track.setAlpha(getAlpha());}
@@ -311,16 +326,25 @@ final class InspectorControls {
     }
     NumberBox[] pivot(java.util.function.BiConsumer<Integer,Integer> change){
         NumberBox[] boxes=new NumberBox[3];
-        LinearLayout controls=layout(false);
+        // Keep signed coordinates legible when the inspector is docked or font scaling is high.
+        int cell=(int)Math.ceil(caption("").getPaint().measureText("-"+ModelIO.MAX_COORD))+dp(16);
+        int axisWidth=Math.round(font*1.5f);
+        boolean stack=available<3*(cell+axisWidth);
+        LinearLayout controls=layout(stack);
         for(int i=0;i<3;i++){
             int index=i;
             String axis="XYZ".substring(i,i+1);
             TextView letter=caption(axis);letter.setGravity(Gravity.CENTER);
-            controls.addView(letter,Math.round(font*1.5f),-2);
+            LinearLayout line=stack?layout(false):controls;
+            if(stack){
+                line.setMinimumHeight(dp(40));
+                controls.addView(line,-1,-2);
+            }
+            line.addView(letter,axisWidth,-2);
             boxes[i]=new NumberBox("枢轴 "+axis,-ModelIO.MAX_COORD,ModelIO.MAX_COORD,n->change.accept(index,n));
-            controls.addView(boxes[i],new LinearLayout.LayoutParams(0,-2,1));
+            line.addView(boxes[i],new LinearLayout.LayoutParams(0,-2,1));
         }
-        row(caption("枢轴"),controls,Math.round(font*14),true);
+        row(caption("枢轴"),controls,stack?cell+axisWidth:3*(cell+axisWidth),true);
         return boxes;
     }
 }

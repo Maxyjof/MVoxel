@@ -7,8 +7,10 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -51,6 +53,8 @@ final class EditorDialog extends Dialog {
     private static WeakReference<EditorDialog> active = new WeakReference<>(null);
     private final EditorTheme theme;
     private final View host;
+    private EditText[] fields = new EditText[0];
+    private LinearLayout axes;
     private final View.OnLayoutChangeListener resize = (v,l,t,r,b,oldL,oldT,oldR,oldB) -> fit();
 
     static View activeRoot(Activity owner) {
@@ -71,7 +75,28 @@ final class EditorDialog extends Dialog {
         Window window = getWindow();
         window.setBackgroundDrawable(box(theme.panel, 0, 8));
         window.setDimAmount(.34f);
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (b.view instanceof EditText single) fields = new EditText[]{single};
+        else if (b.view instanceof LinearLayout row && row.getChildCount() == 3
+                && row.getChildAt(0) instanceof EditText x && row.getChildAt(1) instanceof EditText y
+                && row.getChildAt(2) instanceof EditText z && "X".equals(x.getContentDescription())
+                && "Y".equals(y.getContentDescription()) && "Z".equals(z.getContentDescription())) {
+            fields = new EditText[]{x, y, z};
+            axes = row;
+            axes.removeAllViews();
+            for (EditText input : fields) {
+                LinearLayout axis = new LinearLayout(getContext());
+                axis.setGravity(Gravity.CENTER_VERTICAL);
+                TextView letter = label(input.getContentDescription().toString());
+                letter.setTextColor(theme.muted);
+                letter.setPadding(dp(5), 0, dp(5), 0);
+                letter.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                axis.addView(letter, -2, -2);
+                axis.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+                axes.addView(axis, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+        }
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE |
+                (fields.length == 0 ? 0 : WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE));
 
         LinearLayout panel = new LinearLayout(getContext());
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -98,18 +123,23 @@ final class EditorDialog extends Dialog {
         panel.addView(header, -1, -2);
         divider(panel);
 
-        // The palette already supplies a ScrollView. A second scrolling parent traps swipes.
-        ScrollView body;
-        if (b.view instanceof ScrollView supplied) {
+        // In landscape the IME can leave less space than the title and footer combined.
+        // Short input forms scroll as one unit. Long menus keep a fixed header.
+        View body;
+        if (fields.length != 0) {
+            body = b.view;
+        } else if (b.view instanceof ScrollView supplied) {
             body = supplied;
         } else {
-            body = new ScrollView(getContext());
-            if (b.items != null) body.addView(menu(b));
-            else body.addView(b.view != null ? b.view : label(b.message));
+            ScrollView scroll = new ScrollView(getContext());
+            scroll.addView(b.items != null ? menu(b) : b.view != null ? b.view : label(b.message));
+            body = scroll;
         }
         int inset = dp(b.items == null ? 9 : 4);
-        body.setPadding(inset, inset, inset, inset);
-        panel.addView(body, new LinearLayout.LayoutParams(-1, -2, 1));
+        LinearLayout.LayoutParams content = new LinearLayout.LayoutParams(-1, -2, fields.length == 0 ? 1 : 0);
+        if (fields.length != 0) content.setMargins(inset, inset, inset, inset);
+        else body.setPadding(inset, inset, inset, inset);
+        panel.addView(body, content);
 
         if (b.positive != null || b.negative != null) {
             LinearLayout footer = new LinearLayout(getContext());
@@ -117,16 +147,32 @@ final class EditorDialog extends Dialog {
             if (b.negative != null) action(footer, b.negative, BUTTON_NEGATIVE, b.decline);
             if (b.positive != null) action(footer, b.positive, BUTTON_POSITIVE, b.accept);
             panel.addView(footer, -1, -2);
-            if (b.view instanceof EditText input && b.positive != null) {
-                input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            for (int i = 0; i < fields.length; i++) {
+                EditText input = fields[i];
+                EditText next = i + 1 < fields.length ? fields[i+1] : null;
+                input.setSelectAllOnFocus(true);
+                input.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI |
+                        (next == null ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT));
                 input.setOnEditorActionListener((v, id, key) -> {
-                    if (id != EditorInfo.IME_ACTION_DONE) return false;
-                    select(BUTTON_POSITIVE, b.accept);
+                    if (key != null) {
+                        if (key.getKeyCode() != KeyEvent.KEYCODE_ENTER &&
+                                key.getKeyCode() != KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
+                        if (key.getAction() != KeyEvent.ACTION_UP || key.isCanceled()) return true;
+                    } else if (id != EditorInfo.IME_ACTION_DONE && id != EditorInfo.IME_ACTION_NEXT)
+                        return false;
+                    if (next != null) next.requestFocus();
+                    else if (b.positive != null) select(BUTTON_POSITIVE, b.accept);
                     return true;
                 });
             }
         }
-        setContentView(panel);
+        if (fields.length == 0) setContentView(panel);
+        else {
+            ScrollView form = new ScrollView(getContext());
+            form.addView(panel);
+            setContentView(form);
+            fields[0].requestFocus();
+        }
     }
 
     private LinearLayout menu(Builder b) {
@@ -146,7 +192,7 @@ final class EditorDialog extends Dialog {
                 if (name.startsWith("导入")) icon = "打开";
                 if (name.startsWith("导出原生")) icon = "导出";
                 if (name.startsWith("新建")) icon = "新建";
-                if (i == 2 || i == 5 || i == 8) divider(list);
+                if (i == 2 || i == 6 || i == 9) divider(list);
             }
             boolean selected = i == b.selection;
             TextView row = label(name);
@@ -177,6 +223,25 @@ final class EditorDialog extends Dialog {
     }
 
     private void select(int which, OnClickListener callback) {
+        if (!isShowing()) return;
+        if (which == BUTTON_POSITIVE) {
+            for (EditText input : fields) {
+                String text = input.getText().toString().trim();
+                String error = null;
+                if (fields.length == 3) {
+                    try {
+                        int n = Integer.parseInt(text);
+                        if (n < -ModelIO.MAX_COORD || n > ModelIO.MAX_COORD)
+                            error = "枢轴坐标须在 ±" + ModelIO.MAX_COORD + " 格以内";
+                    } catch (NumberFormatException bad) { error = "请输入整数坐标"; }
+                } else if (text.isEmpty()) error = "请输入名称";
+                if (error != null) {
+                    input.requestFocus();
+                    input.setError(error);
+                    return;
+                }
+            }
+        }
         dismiss();
         if (callback != null) callback.onClick(this, which);
     }
@@ -221,8 +286,20 @@ final class EditorDialog extends Dialog {
     }
 
     private void fit() {
-        if (host.getWidth() > 0)
-            getWindow().setLayout(Math.min(dp(376), Math.max(1, host.getWidth() - dp(24))), -2);
+        if (host.getWidth() <= 0) return;
+        int safe = host.getWidth();
+        WindowInsets bars = host.getRootWindowInsets();
+        if (bars != null) safe -= bars.getSystemWindowInsetLeft() + bars.getSystemWindowInsetRight();
+        int width = Math.min(dp(376), Math.max(1, safe - dp(24)));
+        if (axes != null) {
+            float cell = fields[0].getPaint().measureText("X-" + ModelIO.MAX_COORD) + dp(26);
+            boolean stack = width - dp(20) < 3 * cell;
+            axes.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            for (int i = 0; i < fields.length; i++) {
+                axes.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(stack ? -1 : 0, -2, stack ? 0 : 1));
+            }
+        }
+        getWindow().setLayout(width, -2);
     }
 
     @Override protected void onStart() {
