@@ -5,9 +5,9 @@ using MVoxel.Core;
 namespace MVoxel.Editor;
 
 /// <summary>在独立进程中把帧序列编码到临时文件，成功后才提交最终视频</summary>
-internal static class VideoEncoder
+public static class VideoEncoder
 {
-    internal static async Task EncodeAsync(string framesDirectory, string outputPath, int startFrame,
+    public static async Task EncodeAsync(string framesDirectory, string outputPath, int startFrame,
         int frameCount, int frameRate, CancellationToken cancellation)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(startFrame);

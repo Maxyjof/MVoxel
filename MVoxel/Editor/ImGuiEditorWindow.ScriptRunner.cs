@@ -215,6 +215,7 @@ return "完成"
 
     private void OpenScriptInEditor()
     {
+        if (EditorApplication.Headless) return;
         if (string.IsNullOrEmpty(_scriptRunnerPath) || !File.Exists(_scriptRunnerPath)) return;
         try
         {

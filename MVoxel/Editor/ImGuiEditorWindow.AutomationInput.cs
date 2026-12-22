@@ -16,20 +16,25 @@ internal sealed partial class ImGuiEditorWindow
             UiText.Get("仅向编辑器 ImGui 窗口逐帧提交操作。返回序列号，用 ui.input.status 查看进度。"),
             [
                 Param("space", "string", false, "window (default) / viewport / scene / render"),
-                Param("steps", "object[]", true, "type: move/down/up/click/doubleClick/drag (x,y,button,toX,toY,frames), wheel (x,y,dx,dy), press/keyDown/keyUp (key), text (text), wait (frames). Optional space, modifiers: [Ctrl,Shift,Alt,Super]."),
+                Param("steps", "object[]", true, "type: move/down/up/click/doubleClick/drag (x,y,button,toX,toY,frames), wheel (x,y,dx,dy), press/keyDown/keyUp (key), text (text), wait (frames). Optional space, modifiers: [Ctrl,Shift,Alt,Super]. For click/doubleClick use exact label plus optional window and id from ui.inspect instead of x,y. Requires one enabled hoverable match."),
             ]),
         new("ui.input.status", UiText.Get("界面"), UiText.Get("读取输入状态"),
             UiText.Get("读取输入序列进度、按键、窗口与当前视口的逻辑像素范围。"), []),
         new("ui.input.cancel", UiText.Get("界面"), UiText.Get("停止模拟输入"),
             UiText.Get("取消未执行的步骤并释放虚拟按键，已经完成的编辑仍然保留。"),
-            [Param("sequenceId", "integer", false, UiText.Get("指定序列号可避免误停其他序列"))])
+            [Param("sequenceId", "integer", false, UiText.Get("指定序列号可避免误停其他序列"))]),
+        new("ui.input.files", UiText.Get("界面"), UiText.Get("无窗口文件选择队列"),
+            UiText.Get("为无窗口 CLI 预先提供打开、保存和文件夹路径，界面操作按顺序消费。仅在 --headless 编辑器中有效。"),
+            [Param("choices", "object[]", false, "Replace with 0..64 choices: {kind: open/save/folder, path: absolute path, title: optional exact title}. Omit to inspect; [] clears. Save never accepts an existing target.")])
     ];
 
-    private readonly record struct InputPoint(string Space, Vector2 Position);
-    private sealed record InputFrame(int Step, InputPoint? Point, int Buttons, ImGuiKey[] Keys, Vector2 Wheel, string? Text);
+    private readonly record struct InputPoint(string Space, Vector2 Position, InputControl? Control = null);
+    private sealed record InputFrame(int Step, InputPoint? Point, int Buttons, ImGuiKey[] Keys, Vector2 Wheel, string? Text,
+        bool Inspect = false, bool VerifyHover = false);
     private const int MaxInputFrames = 16_384;
     private readonly Queue<InputFrame> _inputFrames = new();
     private long _inputSequence;
+    private int _failedChoicesAtStart;
     private int _inputCompleted, _inputTotal, _inputStepCount, _inputStep = -1;
     private string _inputPhase = "idle";
     private string? _inputReason;
@@ -61,6 +66,31 @@ internal sealed partial class ImGuiEditorWindow
                     throw new ArgumentException(UiText.Get("输入序列号不匹配"));
                 if (_inputFrames.Count != 0) CancelInput("cancelled");
                 break;
+            case "ui.input.files":
+                RequireAutomationArguments(args, subject, "commandId", "choices");
+                if (!EditorApplication.Headless)
+                    throw new InvalidOperationException(UiText.Get("无窗口文件选择队列仅可在 headless 模式使用"));
+                if (!args.TryGetProperty("choices", out var choices))
+                    return NativeDialogs.FileChoices();
+                if (_inputFrames.Count != 0) throw new InvalidOperationException(UiText.Get("已有输入序列正在执行"));
+                if (choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() > 64)
+                    throw new ArgumentException("choices: 0..64");
+                var parsed = new List<NativeDialogs.Choice>();
+                foreach (var choice in choices.EnumerateArray())
+                {
+                    RequireAutomationArguments(choice, "choice", "kind", "path", "title");
+                    var kind = ReadString(choice, "kind");
+                    if (kind is not ("open" or "save" or "folder"))
+                        throw new ArgumentException("choice.kind: open / save / folder");
+                    var path = ReadString(choice, "path");
+                    if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+                        throw new ArgumentException("choice.path: absolute path required");
+                    var title = ReadString(choice, "title");
+                    if (choice.TryGetProperty("title", out _) && string.IsNullOrWhiteSpace(title))
+                        throw new ArgumentException("choice.title: expected a non-empty string");
+                    parsed.Add(new NativeDialogs.Choice(kind, Path.GetFullPath(path), title));
+                }
+                return NativeDialogs.FileChoices(parsed);
             case "ui.input":
                 RequireAutomationArguments(args, subject, "commandId", "space", "steps");
                 if (_inputFrames.Count != 0) throw new InvalidOperationException(UiText.Get("已有输入序列正在执行"));
@@ -75,6 +105,7 @@ internal sealed partial class ImGuiEditorWindow
                         throw new ArgumentException($"steps[{frame.Step}]: pointOutsideWindow");
                 foreach (var frame in plan) _inputFrames.Enqueue(frame);
                 _inputSequence++;
+                _failedChoicesAtStart = NativeDialogs.FailedChoices;
                 _inputCompleted = 0;
                 _inputTotal = plan.Count;
                 _inputStepCount = steps.GetArrayLength();
@@ -162,10 +193,10 @@ internal sealed partial class ImGuiEditorWindow
                     temporary.Add(ReadInputKey(mod.ValueKind == JsonValueKind.String ? mod.GetString()! : "", true));
             }
 
-            void Add(int repeat = 1, Vector2 wheel = default, string? text = null)
+            void Add(int repeat = 1, Vector2 wheel = default, string? text = null, bool inspect = false, bool verifyHover = false)
             {
                 if (frames.Count + repeat >= MaxInputFrames) throw new ArgumentException(UiText.Get("输入序列过长"));
-                var state = new InputFrame(index, point, buttons, held.Union(temporary).ToArray(), wheel, text);
+                var state = new InputFrame(index, point, buttons, held.Union(temporary).ToArray(), wheel, text, inspect, verifyHover);
                 for (var i = 0; i < repeat; i++) frames.Add(state);
             }
 
@@ -187,16 +218,30 @@ internal sealed partial class ImGuiEditorWindow
                 case "drag":
                 case "wheel":
                 {
-                    if (type == "wheel") Fields("x", "y", "dx", "dy");
-                    else if (type == "drag") Fields("x", "y", "toX", "toY", "button", "frames");
-                    else if (type == "move") Fields("x", "y");
-                    else Fields("x", "y", "button");
-                    if (step.TryGetProperty("x", out _) || step.TryGetProperty("y", out _) || type is "move" or "drag")
+                    if (step.TryGetProperty("label", out _))
                     {
-                        var start = new Vector2(InputNumber(step, "x"), InputNumber(step, "y"));
-                        if (start.X < 0 || start.Y < 0) throw new ArgumentException("x,y >= 0");
-                        point = new InputPoint(localSpace, start);
-                        if (type != "up") Add();
+                        RequireAutomationArguments(step, $"steps[{index}]", "type", "modifiers", "label", "window", "id", "button");
+                        if (type is not ("click" or "doubleclick") || buttons != 0)
+                            throw new ArgumentException($"steps[{index}]: label requires click/doubleClick with all buttons released");
+                        var control = InputControl.Parse(step);
+                        // 上一步可能刚展开菜单。单独采一帧，再移动到新位置并检查实际悬停项。
+                        Add(inspect: true);
+                        point = new InputPoint("window", default, control);
+                        Add(verifyHover: true);
+                    }
+                    else
+                    {
+                        if (type == "wheel") Fields("x", "y", "dx", "dy");
+                        else if (type == "drag") Fields("x", "y", "toX", "toY", "button", "frames");
+                        else if (type == "move") Fields("x", "y");
+                        else Fields("x", "y", "button");
+                        if (step.TryGetProperty("x", out _) || step.TryGetProperty("y", out _) || type is "move" or "drag")
+                        {
+                            var start = new Vector2(InputNumber(step, "x"), InputNumber(step, "y"));
+                            if (start.X < 0 || start.Y < 0) throw new ArgumentException("x,y >= 0");
+                            point = new InputPoint(localSpace, start);
+                            if (type != "up") Add();
+                        }
                     }
                     if (point is null) throw new ArgumentException(UiText.Get("首次鼠标操作需要 x 和 y"));
                     if (type == "move") break;
@@ -276,7 +321,7 @@ internal sealed partial class ImGuiEditorWindow
         if (_welcomeWindow?.IsOpen == true) return "welcome";
         if (_projectOperation.IsRunning) return "projectOperation";
         if (_sceneMouseCaptured || _freeFlyActive) return "mouseCapture";
-        if (_screenColorSampling) return "colorSampler";
+        if (_screenColorSampling && !EditorApplication.Headless) return "colorSampler";
         if (ClientSize.X <= 0 || ClientSize.Y <= 0) return "windowSize";
         if (IsFocused && (KeyboardState.IsAnyKeyDown || MouseState.IsAnyButtonDown)) return "physicalInput";
         return null;
@@ -303,7 +348,7 @@ internal sealed partial class ImGuiEditorWindow
     // 从上一帧真实绘制的视口取坐标；切换标签或调整布局后不复用已隐藏视口的位置。
     private bool TryInputPoint(InputPoint point, out Vector2 position)
     {
-        position = point.Position;
+        position = point.Control?.Center ?? point.Position;
         if (point.Space != "window")
         {
             if (_inputViewport is not { } viewport ||
@@ -324,11 +369,14 @@ internal sealed partial class ImGuiEditorWindow
             foreach (var frame in _inputFrames)
             {
                 if (frame.Step != current.Step) break;
-                if (frame.Point is not { } candidate || TryInputPoint(candidate, out _)) continue;
+                if (frame.Point is not { } candidate || candidate.Control != null || TryInputPoint(candidate, out _)) continue;
                 CancelInput("pointOutsideTarget");
                 break;
             }
         }
+        if (!_inputCancel && current.Inspect) RequestInputInspection();
+        if (!_inputCancel && current.VerifyHover && current.Point?.Control is { } target &&
+            target.Resolve() is { } error) CancelInput(error);
         if (!_inputCancel && current.Point is { } point)
         {
             if (!TryInputPoint(point, out var position)) CancelInput("pointOutsideTarget");
@@ -376,8 +424,21 @@ internal sealed partial class ImGuiEditorWindow
         _inputActive = ImGui.IsAnyItemActive();
         _inputHovered = ImGui.IsAnyItemHovered();
         if (!_injectingEditorInput) return;
+        if (!_inputCancel && NativeDialogs.FailedChoices != _failedChoicesAtStart)
+            CancelInput("fileDialog: " + NativeDialogs.LastFailure);
+        if (!_inputCancel && _inputFrames.Peek() is { VerifyHover: true, Point: { Control: { } target } } &&
+            (!_inputHovered || HoveredControlId() != target.Id)) CancelInput("controlNotHovered");
         if (_inputCancel)
         {
+            // 文件选择或控件命中检查会在绘制结束时取消，此时当前帧已注入按键。
+            // 无窗口模式下一帧不会再收到物理按键释放事件。
+            if (EditorApplication.Headless)
+            {
+                io.ClearInputKeys();
+                io.ClearInputMouse();
+                _inputKeys = [];
+                _inputButtons = 0;
+            }
             _inputFrames.Clear();
             _inputPhase = "cancelled";
         }

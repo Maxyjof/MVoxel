@@ -110,7 +110,7 @@ internal sealed partial class ImGuiEditorWindow
         _projectSettings.Normalize();
     }
 
-    private void SaveProjectSettings()
+    private void SaveProjectSettings(bool propagateErrors = false)
     {
         if (_project is null) return;
         CaptureProjectSettingsFromUi();
@@ -118,10 +118,10 @@ internal sealed partial class ImGuiEditorWindow
         {
             SettingsStore.SaveProject(_project, _projectSettings);
         }
-        catch (IOException)
+        catch (IOException) when (!propagateErrors)
         {
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException) when (!propagateErrors)
         {
         }
     }

@@ -132,6 +132,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private bool _sceneDocumentDirty;
     private bool _exitConfirmationRequested;
     private bool _allowWindowClose;
+    private volatile bool _workerStopRequested;
+    internal void RequestWorkerStop() => _workerStopRequested = true;
     /// <summary>自动保存的下一个墙钟截止时刻（毫秒），0表示尚未开始计时</summary>
     private long _autoSaveDeadlineMs;
     private bool _autoSaveQueued;
@@ -224,9 +226,12 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     {
         // 显式在原生窗口创建后再应用图标，确保标题栏和任务栏使用品牌图，
         // 避免部分 Windows/GLFW 初始化顺序下保留默认应用图标。
-        Icon = AppBranding.LoadWindowIcon();
-        ApplyWindowsTaskbarBranding();
-        IsVisible = true;
+        if (!EditorApplication.Headless)
+        {
+            Icon = AppBranding.LoadWindowIcon();
+            ApplyWindowsTaskbarBranding();
+            IsVisible = true;
+        }
         _startupProjectPath = ResolveStartupProjectPath(args);
     }
 
@@ -316,6 +321,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
+        if (EditorApplication.Headless && _workerStopRequested) return;
         if (IsAssetStage) { e.Cancel = true; RequestAssetStageExit(); return; }
         if (_projectOperation.IsRunning)
         {
@@ -343,11 +349,11 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         base.OnLoad();
         _assetBrowser.OpenAnimationAsset = OpenAnimationAsset;
         using var startupPhase = StartupTimeline.Begin(UiText.Get("编辑器启动"));
-        CenterOnCurrentMonitor();
+        if (!EditorApplication.Headless) CenterOnCurrentMonitor();
         _vulkan = new VulkanWindowContext(this);
         _controller = new VulkanImGuiController(this);
         //让 ImGui 决定窗口光标形状：可拖动字段显示左右调整光标，输入框显示文本光标
-        _controller.ManageCursor = true;
+        _controller.ManageCursor = !EditorApplication.Headless;
         _imguiContext = ImGui.GetCurrentContext();
         UiScale.Set(UiDiagnostics.Dpi(this));
         _fonts.Load(_controller, UiDiagnostics.Dpi(this));
@@ -452,6 +458,14 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     protected override void OnUpdateFrame(FrameEventArgs args)
     {
         base.OnUpdateFrame(args);
+        // 父进程消失或显式丢弃退出时，不等待隐藏的保存对话框，也不执行残留编辑。
+        if (_workerStopRequested)
+        {
+            _projectOperation.RequestCancel();
+            _projectOperation.Pump();
+            if (!_projectOperation.IsRunning) Close();
+            return;
+        }
         var dirty = _sceneDocumentDirty || _generatorDirty || HasSuspendedSceneChanges;
         var desiredTitle = _project is null ? EditorTitle :
             $"{_project.Manifest.Name} - {ActiveEditingName}{(dirty ? "*" : "")} - {EditorTitle}";
@@ -462,6 +476,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         }
 
         _controlServer?.PumpOnMainThread();
+        if (_workerStopRequested) return;
         AdvanceTimelineWeather(args.Time);
         UpdateAnimationPlayback(args.Time);
 
@@ -481,7 +496,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         EnsureWelcomeWindow();
         // 自动保存按墙钟截止时刻判断，不受刷新率与帧间隔下限影响
         // 显卡不可恢复时只用恢复快照保全未保存内容，自动保存不再覆盖原项目文件
-        if (_project is not null && _editorSettings.AutoSave && _sceneDocumentDirty &&
+        if (!EditorApplication.Headless && _project is not null && _editorSettings.AutoSave && _sceneDocumentDirty &&
             !_gpuState.DeviceUnrecoverable)
         {
             var nowMs = Environment.TickCount64;
@@ -499,7 +514,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             _autoSaveDeadlineMs = 0;
         }
         PumpPendingDrawModeRequest();
-        ProcessConfigurationAutoSave();
+        if (!EditorApplication.Headless) ProcessConfigurationAutoSave();
     }
 
     protected override void OnRenderFrame(FrameEventArgs args)
@@ -672,7 +687,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         }
 
         SaveEditorSettings();
-        SaveProjectSettings();
+        if (!EditorApplication.Headless) SaveProjectSettings();
         _welcomeWindow?.Dispose();
         _welcomeWindow = null;
         _projectOperation.Dispose();
@@ -748,6 +763,11 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             "editor.status" => new
             {
                 processId = Environment.ProcessId,
+                headless = EditorApplication.Headless,
+                windowVisible = IsVisible,
+                clientWidth = ClientSize.X,
+                clientHeight = ClientSize.Y,
+                projectBusy = !_pendingActions.IsEmpty || _projectOperation.IsRunning,
                 hasProject = _project is not null,
                 projectName = _project?.Manifest.Name,
                 sceneName = _sceneDocument?.Name,
@@ -756,7 +776,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 sceneValid = _sceneDocument is not null && _sceneValidationErrors.Count == 0,
                 sceneValidationErrorCount = _sceneValidationErrors.Count,
                 sceneDirty = _sceneDocumentDirty,
-                autoSaveEnabled = _project is not null && _editorSettings.AutoSave,
+                autoSaveEnabled = !EditorApplication.Headless && _project is not null && _editorSettings.AutoSave,
                 autoSaveSeconds = _project is null ? 0 : _editorSettings.AutoSaveSeconds,
                 renderingDegraded = _gpuState.DeviceState != GpuDeviceState.Ready ||
                                     _gpuState.Render.State is GpuPipelineState.WaitingRetry or GpuPipelineState.Failed ||
@@ -1089,6 +1109,26 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     private object QueueSaveProject()
     {
         if (_project is null) throw new InvalidOperationException(UiText.Get("当前没有打开的项目"));
+        if (EditorApplication.Headless)
+        {
+            // 命名管道在主线程处理。后台调用方收到成功后可以立即退出，不能只报告已排队。
+            if (_projectOperation.IsRunning || !_pendingActions.IsEmpty)
+                throw new InvalidOperationException("Wait for editor.status projectBusy=false before saving.");
+            if (_historyConfirmation is not null || _projectCloseDialogOpen || _exitDialogOpen ||
+                ((_afterTimelineConfirmation is not null || _timelineCloseConfirmation) && !_timelineConfirmationResolved))
+                throw new InvalidOperationException("Resolve editor.pendingDialog before saving.");
+            if (IsAssetStage)
+            {
+                if (!SaveAssetStage()) throw new InvalidOperationException(_statusText);
+            }
+            else
+            {
+                SaveProject();
+                if (_sceneDocumentDirty || _sceneSizeWarningPending)
+                    throw new InvalidOperationException(_statusText);
+            }
+            return new { queued = false, saved = true };
+        }
         _pendingActions.Enqueue(() => SaveProject());
         return new { queued = true };
     }
@@ -1289,14 +1329,17 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
     private static NativeWindowSettings CreateWindowSettings(string[] args)
     {
-        AppBranding.ConfigureWindowsApplicationId();
+        var hidden = EditorApplication.Headless;
+        if (!hidden) AppBranding.ConfigureWindowsApplicationId();
         return new NativeWindowSettings
         {
             Title = EditorTitle,
-            ClientSize = new Vector2i(1440, 900),
-            MinimumClientSize = new Vector2i(1000, 680),
+            ClientSize = hidden ? new Vector2i(EditorApplication.FrameDimension("MVOXEL_WIDTH", 1920, 320),
+                EditorApplication.FrameDimension("MVOXEL_HEIGHT", 1080, 240)) : new Vector2i(1440, 900),
+            MinimumClientSize = hidden ? null : new Vector2i(1000, 680),
+            WindowBorder = hidden ? WindowBorder.Hidden : WindowBorder.Resizable,
             StartVisible = false,
-            StartFocused = true,
+            StartFocused = !hidden,
             API = ContextAPI.NoAPI,
             // 呈现由 Vulkan 交换链负责；垂直同步关闭后主循环由 LimitFrameRate 限到 300 帧
             Vsync = VSyncMode.Off,
@@ -3289,7 +3332,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             EndSceneMouseCapture();
         }
 
-        CursorState = OpenTkCursorState.Grabbed;
+        if (!EditorApplication.Headless) CursorState = OpenTkCursorState.Grabbed;
         _sceneMouseCaptured = true;
         _capturedViewport = target;
     }
@@ -3301,7 +3344,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             return;
         }
 
-        CursorState = OpenTkCursorState.Normal;
+        if (!EditorApplication.Headless) CursorState = OpenTkCursorState.Normal;
         _sceneMouseCaptured = false;
         _capturedViewport = ViewportCaptureTarget.None;
     }
@@ -3369,7 +3412,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     /// 读取 Caps Lock 的切换状态
     /// </summary>
     /// <returns>Caps Lock 是否已开启</returns>
-    private bool IsCapsLockEnabled() => !_injectingEditorInput && (GetKeyState(CapsLockVirtualKey) & 1) != 0;
+    private bool IsCapsLockEnabled() => !EditorApplication.Headless && !_injectingEditorInput && (GetKeyState(CapsLockVirtualKey) & 1) != 0;
 
     /// <summary>
     /// 判断 Shift 是否正在按下
@@ -3393,7 +3436,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     /// </summary>
     /// <param name="virtualKey">Windows 虚拟键码</param>
     /// <returns>按键是否正在按下</returns>
-    private static bool IsAsyncKeyDown(int virtualKey) => (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+    private static bool IsAsyncKeyDown(int virtualKey) => !EditorApplication.Headless && (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 
     /// <summary>
     /// 读取 Windows 键盘切换键状态
@@ -7199,7 +7242,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         _worldLoadFailed = false;
         _pluginRuntime?.Dispose();
         _pluginRuntime = null;
-        SaveProjectSettings();
+        if (!EditorApplication.Headless) SaveProjectSettings();
         ResetProjectAnimation();
         ResetTimelineWeather();
         _project = null;
@@ -7409,7 +7452,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (!automatic && PauseForLargeSceneWarning()) return;
             _sceneSizeWarningConfirmed = false;
             ProjectLayout.EnsureDirectories(_project.RootPath);
-            SaveProjectSettings();
+            SaveProjectSettings(propagateErrors: EditorApplication.Headless);
             if (!SaveWorldToProject(_project))
             {
                 _sceneDocumentDirty = true;
@@ -7436,7 +7479,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
     {
         using var historySuspended = FileEditHistory.Suspend();
         _autoSaveQueued = false;
-        if (_project is null || _worldLoadFailed || _gpuState.DeviceUnrecoverable ||
+        if (EditorApplication.Headless || _project is null || _worldLoadFailed || _gpuState.DeviceUnrecoverable ||
             !_editorSettings.AutoSave || !_sceneDocumentDirty)
         {
             _autoSaveDeadlineMs = 0;

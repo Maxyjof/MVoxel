@@ -1,5 +1,7 @@
 # MVoxel MCP 操作指南
 
+若希望 AI 独立启动后台编辑器，请先看[隐藏模式、截图、录屏和 CLI 批处理](CLI.md)。共享材质的参数见[材质读写](材质.md)。
+
 启动 MVoxel，再把同目录的 `MVoxel.Cli.exe` 配置为 MCP stdio 程序，参数用 `--mcp`。跨目录连接时用 `--editor-directory "D:\MVoxel" --mcp`，目录换成当前 MVoxel.exe 所在目录。多个编辑器并行工作时使用不同便携目录，先用 `editor.status` 看进程号和项目名。改动直接作用于该编辑器，批量修改前建议使用项目副本。
 
 完整模式用 `tools/list` 获取工具及参数。客户端工具数量受限时加 `--compact`，用 `editor.commands` 查询，再通过 `editor.exec` 调用。例如查询 `{"prefix":"clip.","limit":10,"offset":0}`，再调用 `{"commandId":"clip.list","arguments":{}}`。可按 category 分类或用 query 搜索编号、标题和描述。离线 project.info 读取磁盘项目，当前编辑器的同名命令从 editor.exec 进入。
@@ -142,7 +144,9 @@ print(mvoxel.projectName, mvoxel.sceneObjectCount, mvoxel.voxelCount, mvoxel.ena
 ]}
 ```
 
-鼠标支持 move、down、up、click、doubleClick、drag、wheel，首次操作需要 x 和 y。button 支持 left、middle、right、x1、x2。滚轮用 dx 和 dy。反向拖动给 drag 加 `"modifiers":["Shift"]`。跨步按键用 keyDown、keyUp；press 可给 frames 控制按住时长。文本框获取焦点后用 `{"type":"text","text":"蓝色方块"}`。每次最多 1024 步、16384 帧，结束自动释放。用 `ui.input.cancel` 和 sequenceId 中止余下操作。
+鼠标支持 move、down、up、click、doubleClick、drag、wheel。首次定位使用 x 和 y，或按下面的标签点击。button 支持 left、middle、right、x1、x2。滚轮用 dx 和 dy。反向拖动给 drag 加 `"modifiers":["Shift"]`。跨步按键用 keyDown、keyUp；press 可给 frames 控制按住时长。文本框获取焦点后用 `{"type":"text","text":"蓝色方块"}`。每次最多 1024 步、16384 帧，结束自动释放。用 `ui.input.cancel` 和 sequenceId 中止余下操作。
+
+click 和 doubleClick 可以按控件文字定位。例如 `{"steps":[{"type":"click","label":"确定"}]}`。从 `ui.inspect` 原样复制 label，保留 `##` 后缀。重名时在同一步加 window 或八位十六进制 id 精确筛选。该步不要混用 x、y 或 space。每次点击前会重新读取一帧并核对悬停目标。未找到、匹配多项、禁用、被遮挡或控件列表截断时会取消后续操作，查看 `ui.input.status` 的 stepIndex 和 reason。已经执行的步骤仍然生效。
 
 输入只进入 MVoxel 主窗口的 ImGui。原生文件对话框和桌面不接收输入。用项目、资产命令直接指定路径。真实用户按键或鼠标按下可能中断序列。completed 表示已投递，请结合 editor.history、场景查询或截图确认操作结果。
 
@@ -160,6 +164,8 @@ print(mvoxel.projectName, mvoxel.sceneObjectCount, mvoxel.voxelCount, mvoxel.ena
 ```
 
 每批 1 至 256 步。开始前校验命令编号和参数对象，逐步执行，ui.input 自动等待结束。视频导出等排队任务须另查状态。默认遇错停止，continueOnError 可继续独立步骤，summaryOnly 省略成功返回值。timeoutMs 默认 60000，在步骤间和等待输入时检查。报错后看 steps 中的 index 和 error，已完成的操作会保留，不要整批盲目重试。各命令保留自己的历史，单次 fill 或 write 可整体撤销。
+
+无窗口 CLI 需要操作文件选择器时，先调用 `ui.input.files` 传入按顺序消费的绝对路径，例如 `{"choices":[{"kind":"open","path":"D:\\work\\mesh.glb"},{"kind":"save","path":"D:\\out\\layout.ini"}]}`。`kind` 可为 `open`、`save` 或 `folder`，可选 `title` 用来核对具体选择器。省略 `choices` 读取队列状态，传入空数组清空。此接口只在 `MVOXEL_HEADLESS=1` 的编辑器中工作，保存目标必须不存在，来源路径必须存在。路径顺序或类型不匹配会清空余下队列并让操作失败，避免把文件交给错误的窗口。无窗口模式不会打开系统文件对话框、系统消息框或桌面取色器。
 
 体素操作以 id 或唯一 name 指定对象。默认 world，网格对象可选 local。min 和 max 均包含端点。read 支持 points、区域或全模型，点列默认包含空格。用 filter 组合 occupied、rgba、materialSlot、flags，用 offset、limit、nextOffset 分页。write 和 fill 默认只给差异，commit 为 true 才写入。limit 只限制明细。expectedVersion 比较当前加载模型的内容版本，重新载入项目后应重新读取。
 

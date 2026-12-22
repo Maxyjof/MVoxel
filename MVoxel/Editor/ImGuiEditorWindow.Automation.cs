@@ -4,6 +4,7 @@ using System.Threading;
 using MVoxel.Core;
 using MVoxel.Animation;
 using MVoxel.Editor.Assets;
+using MVoxel.Editor.Settings;
 using MVoxel.Project;
 using MVoxel.Rendering;
 using MVoxel.Scene;
@@ -124,9 +125,22 @@ internal sealed partial class ImGuiEditorWindow
         new("material.list", UiText.Get("材质"), UiText.Get("列出材质"), UiText.Get("列出项目内全部 .material 资产"), []),
         new("material.get", UiText.Get("材质"), UiText.Get("读取材质"), UiText.Get("按资产路径读取材质参数，路径相对项目Assets目录"),
             [Param("path", "string", true, UiText.Get("材质资产路径，以.material结尾"))]),
-        new("material.create", UiText.Get("材质"), UiText.Get("新建材质"), UiText.Get("创建默认材质资产，不覆盖已有文件，材质参数只能在材质检查器中编辑"),
+        new("material.create", UiText.Get("材质"), UiText.Get("新建材质"), UiText.Get("创建默认材质资产，不覆盖已有文件，参数可用 material.set 修改"),
             [Param("path", "string", true, UiText.Get("相对Assets目录的.material路径")), Param("name", "string", false, UiText.Get("材质名称"))]),
-        new("material.set", UiText.Get("材质"), UiText.Get("材质参数编辑说明"), UiText.Get("此接口不修改参数，始终提示到材质检查器编辑；不再支持全局slot"), []),
+        new("material.set", UiText.Get("材质"), UiText.Get("修改材质"), UiText.Get("按路径修改共享材质并立即写入资产。省略的参数保持原值，数值和颜色传 null 恢复默认或跟随。"),
+            [Param("path", "string", true, UiText.Get("相对 Assets 的 .material 文件路径")),
+             Param("name", "string", false, UiText.Get("显示名称，不改变文件路径")),
+             Param("roughness", "number?", false, UiText.Get("粗糙度 0.01–1")),
+             Param("metallic", "number?", false, UiText.Get("金属度 0–1")),
+             Param("emissive", "number?", false, UiText.Get("发光倍率 0–32")),
+             Param("opacity", "number?", false, UiText.Get("不透明度 0–1")),
+             Param("volumeScattering", "number?", false, UiText.Get("体积散射 0–1")),
+             Param("hazeDensity", "number?", false, UiText.Get("雾化密度 0–8")),
+             Param("scatteringColor", "integer[3]?", false, UiText.Get("散射色 RGB，每通道 0–255")),
+             Param("absorptionStep", "number?", false, UiText.Get("吸收步长 0–8")),
+             Param("absorptionColor", "integer[3]?", false, UiText.Get("吸收色 RGB，每通道 0–255")),
+             Param("ior", "number?", false, UiText.Get("折射率 1–2.5")),
+             Param("specular", "number?", false, UiText.Get("镜面强度 0–1"))]),
         new("material.remove", UiText.Get("材质"), UiText.Get("删除材质"), UiText.Get("按路径删除材质资产，保留组件中的失效引用，不改体素编号"),
             [Param("path", "string", true, UiText.Get("相对Assets目录的.material路径"))]),
         new("material.references", UiText.Get("材质"), UiText.Get("查询材质引用"), UiText.Get("查询当前场景引用此路径的模型组件，资产删除后仍可查询失效引用"),
@@ -628,6 +642,8 @@ internal sealed partial class ImGuiEditorWindow
             "ui.panels" => new { panels = PanelIds.Select(x => new { id = x.Id, title = x.Title }).ToArray() },
             "ui.windowState" => RunOnUi(() =>
             {
+                if (EditorApplication.Headless && ReadString(payload, "action") is not null)
+                    throw new InvalidOperationException("A hidden worker cannot minimize or restore a desktop window.");
                 switch (ReadString(payload, "action"))
                 {
                     case null: break;
@@ -691,7 +707,7 @@ internal sealed partial class ImGuiEditorWindow
             "material.list" => ListMaterials(),
             "material.get" => GetMaterial(payload),
             "material.create" => CreateMaterial(payload),
-            "material.set" => throw new InvalidOperationException(UiText.Get("材质参数只能在材质检查器中编辑。创建资产请用material.create(path,name)，查询请用material.get(path)，组件绑定请用model.materials.bind(objectId,localSlot,path)；不支持全局slot")),
+            "material.set" => SetMaterial(payload),
             "material.remove" => RemoveMaterial(payload),
             "material.references" => GetMaterialReferences(payload),
             "model.materials.get" => GetModelMaterials(payload),
@@ -1688,9 +1704,9 @@ internal sealed partial class ImGuiEditorWindow
         opacity = material.Opacity,
         volumeScattering = material.VolumeScattering,
         hazeDensity = material.HazeDensity,
-        scatteringColor = material.ScatteringColor is { } scatteringColor ? new[] { scatteringColor.R, scatteringColor.G, scatteringColor.B } : null,
+        scatteringColor = material.ScatteringColor is { } scatteringColor ? new int[] { scatteringColor.R, scatteringColor.G, scatteringColor.B } : null,
         absorptionStep = material.AbsorptionStep,
-        absorptionColor = material.AbsorptionColor is { } color ? new[] { color.R, color.G, color.B } : null,
+        absorptionColor = material.AbsorptionColor is { } color ? new int[] { color.R, color.G, color.B } : null,
         ior = material.Ior,
         specular = material.Specular,
     };
@@ -1710,25 +1726,96 @@ internal sealed partial class ImGuiEditorWindow
         if (ReadString(arguments, "path")?.Replace('\\', '/').StartsWith("Assets/", StringComparison.OrdinalIgnoreCase) == true)
             throw new ArgumentException("Use an Assets-relative path such as Materials/Glow.material, without the Assets/ prefix.");
         var path = RequireMaterialPath(arguments);
-        if (File.Exists(path)) throw new InvalidOperationException(UiText.Get("材质资产已存在，不允许覆盖；材质参数请在材质检查器中编辑"));
+        if (File.Exists(path)) throw new InvalidOperationException(UiText.Get("材质资产已存在，请用 material.set 修改参数"));
         var name = ReadString(arguments, "name");
         var material = MaterialAsset.CreateDefault(string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(path) : name);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        SaveAutomationMaterial(path, material);
+        SetStatus(UiText.Format($"已新建材质：{material.Name}"));
+        return DescribeMaterial(material);
+    });
+
+    private void SaveAutomationMaterial(string path, MaterialAsset material) => CommitClipCommand(() =>
+    {
         material.Save(path);
+        if (string.Equals(_editingMaterialPath, path, StringComparison.OrdinalIgnoreCase))
+            _editingMaterial = material;
         ReloadMaterialTable();
         _pipeline?.ResetAccumulation();
-        SetStatus(UiText.Format($"已新建材质：{material.Name}，参数请在材质检查器中编辑"));
-        return DescribeMaterial(material);
+    });
+
+    private object SetMaterial(JsonElement arguments) => RunOnUi(() =>
+    {
+        var path = RequireMaterialPath(arguments);
+        var material = MaterialAsset.Load(path);
+        var before = SettingsStore.Snapshot(material);
+        if (string.Equals(_editingMaterialPath, path, StringComparison.OrdinalIgnoreCase) &&
+            _editingMaterial is not null && SettingsStore.Snapshot(_editingMaterial) != before)
+            throw new InvalidOperationException(UiText.Get("检查器中的材质与磁盘不一致，请先保存或重新读取"));
+
+        // 全部参数在独立副本上验证，失败不写文件、不改检查器。
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in arguments.EnumerateObject())
+        {
+            var key = property.Name;
+            if (!seen.Add(key)) throw new ArgumentException(UiText.Format($"重复参数：{key}"));
+            var value = property.Value;
+            float? Number(float min, float max)
+            {
+                if (value.ValueKind == JsonValueKind.Null) return null;
+                if (value.ValueKind != JsonValueKind.Number || !value.TryGetSingle(out var number) ||
+                    !float.IsFinite(number) || number < min || number > max)
+                    throw new ArgumentException(UiText.Format($"{key} 必须为 {min} 到 {max} 的数值或 null"));
+                return number;
+            }
+            Rgba32? Color()
+            {
+                if (value.ValueKind == JsonValueKind.Null) return null;
+                if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 3 ||
+                    value.EnumerateArray().Any(channel => channel.ValueKind != JsonValueKind.Number || !channel.TryGetByte(out _)))
+                    throw new ArgumentException(UiText.Format($"{key} 必须为 RGB 数组，每通道为 0 到 255 的整数，或传 null"));
+                return new Rgba32(value[0].GetByte(), value[1].GetByte(), value[2].GetByte());
+            }
+            switch (key)
+            {
+                case "path" or "commandId": break;
+                case "name":
+                    var name = ReadString(arguments, key);
+                    if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl))
+                        throw new ArgumentException(UiText.Get("材质名称不能为空或包含控制字符"));
+                    material.Name = name;
+                    break;
+                case "roughness": material.Roughness = Number(.01F, 1); break;
+                case "metallic": material.Metallic = Number(0, 1); break;
+                case "emissive": material.EmissiveScale = Number(0, 32); break;
+                case "opacity": material.Opacity = Number(0, 1); break;
+                case "volumeScattering": material.VolumeScattering = Number(0, 1); break;
+                case "hazeDensity": material.HazeDensity = Number(0, 8); break;
+                case "scatteringColor": material.ScatteringColor = Color(); break;
+                case "absorptionStep": material.AbsorptionStep = Number(0, 8); break;
+                case "absorptionColor": material.AbsorptionColor = Color(); break;
+                case "ior": material.Ior = Number(1, 2.5F); break;
+                case "specular": material.Specular = Number(0, 1); break;
+                default: throw new ArgumentException(UiText.Format($"不支持的材质参数：{key}"));
+            }
+        }
+        if (!seen.Any(key => key is not ("path" or "commandId")))
+            throw new ArgumentException(UiText.Get("请提供至少一个要修改的材质参数"));
+        var changed = SettingsStore.Snapshot(material) != before;
+        if (changed) SaveAutomationMaterial(path, material);
+        return new { changed, material = DescribeMaterial(material) };
     });
 
     private object RemoveMaterial(JsonElement arguments) => RunOnUi(() =>
     {
         var path = RequireMaterialPath(arguments);
         var exists = File.Exists(path);
-        if (exists) File.Delete(path);
-        //只删除资产文件，组件引用保留以便查询和重新绑定
-        ReloadMaterialTable();
-        _pipeline?.ResetAccumulation();
+        if (exists) CommitClipCommand(() =>
+        {
+            // 只删除资产文件，组件引用保留以便查询和重新绑定。
+            FileEditHistory.Delete(path);
+            ReloadMaterialTable();
+            _pipeline?.ResetAccumulation();
+        });
         return new { path = MaterialRelativePath(path), removed = exists, referencesPreserved = true };
     });
 
@@ -1823,7 +1910,7 @@ internal sealed partial class ImGuiEditorWindow
         RejectLegacyMaterialSlot(arguments);
         foreach (var property in arguments.EnumerateObject())
             if (property.Name != "commandId" && !allowed.Contains(property.Name, StringComparer.Ordinal))
-                throw new ArgumentException(UiText.Format($"不支持参数：{property.Name}；材质参数只能在材质检查器中编辑"));
+                throw new ArgumentException(UiText.Format($"不支持参数：{property.Name}，材质参数请用 material.set 修改"));
     }
 
     private object DescribeRenderSettings() => DescribeRenderSettings(_renderSettings);

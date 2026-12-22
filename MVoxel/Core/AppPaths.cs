@@ -19,7 +19,12 @@ public static class AppPaths
 
     public static string LogDirectory => Path.Combine(DataDirectory, "Logs");
     public static bool IsPortable => true;
-    public static string DataDirectory => Path.Combine(BaseDirectory, "MVoxelData");
+    private static string PortableData => Path.Combine(BaseDirectory, "MVoxelData");
+    // 只接受由 CLI 创建的会话编号，不能通过环境变量将数据写入任意路径。
+    public static string DataDirectory { get; } =
+        Environment.GetEnvironmentVariable("MVOXEL_HEADLESS") == "1" &&
+        Guid.TryParseExact(Environment.GetEnvironmentVariable("MVOXEL_SESSION"), "N", out var session)
+            ? Path.Combine(PortableData, "Temp", session.ToString("N")) : PortableData;
     public static string TemporaryDirectory => Path.Combine(DataDirectory, "Temp");
 
     public static void ConfigureProcessTemp()
@@ -33,10 +38,10 @@ public static class AppPaths
     public static string ConfigDirectory => Path.Combine(DataDirectory, "Config");
 
     /// <summary>编辑器级插件目录</summary>
-    public static string PluginDirectory => Path.Combine(DataDirectory, "Plugins");
+    public static string PluginDirectory => Path.Combine(PortableData, "Plugins");
 
     /// <summary>可重建的Vulkan SPIR-V编译缓存</summary>
-    public static string ShaderCacheDirectory => Path.Combine(DataDirectory, "Cache", "Shaders");
+    public static string ShaderCacheDirectory => Path.Combine(PortableData, "Cache", "Shaders");
 
     /// <summary>运行中编辑器的本机控制端点文件</summary>
     public static string EditorEndpointPath => Path.Combine(DataDirectory, "editor.endpoint");

@@ -273,7 +273,7 @@ internal sealed class ImGuiWelcomeContent
                     _editor.OpenRecentProject(entry.Path);
                 }
                 ImGui.SetCursorScreenPos(rowMin + new Vector2(cardWidth + 4F, (rowHeight - buttonHeight) * .5F));
-                if (ImGui.Button(UiText.Get("打开文件夹"), new Vector2(folderWidth, buttonHeight)))
+                if (ImGui.Button(UiText.Get("打开文件夹"), new Vector2(folderWidth, buttonHeight)) && !EditorApplication.Headless)
                 {
                     try
                     {

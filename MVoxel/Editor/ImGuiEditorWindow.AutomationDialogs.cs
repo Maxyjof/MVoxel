@@ -153,6 +153,11 @@ internal sealed partial class ImGuiEditorWindow
         if (save && discard) throw new ArgumentException(UiText.Get("save 与 discard 不能同时为真"));
         if (discard)
         {
+            if (EditorApplication.Headless)
+            {
+                RequestWorkerStop();
+                return new { queued = true, closing = true };
+            }
             _allowWindowClose = true;
             DismissExitDialog();
             _pendingActions.Enqueue(Close);

@@ -744,6 +744,7 @@ internal sealed class ProjectAssetBrowser
 
     private static void OpenWithShell(ProjectHandle? project, string relativePath, Action<string> reportStatus)
     {
+        if (EditorApplication.Headless) return;
         var path = ResolveAssetPath(project, relativePath);
         if (path is null)
         {
@@ -759,6 +760,7 @@ internal sealed class ProjectAssetBrowser
 
     private static void RevealInExplorer(ProjectHandle? project, string relativePath, Action<string> reportStatus)
     {
+        if (EditorApplication.Headless) return;
         var path = ResolveAssetPath(project, relativePath);
         if (path is null)
         {

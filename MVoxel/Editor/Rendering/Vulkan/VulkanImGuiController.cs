@@ -235,6 +235,12 @@ internal sealed class VulkanImGuiController : IDisposable
     private void UpdateInput()
     {
         ImGuiIOPtr io = ImGui.GetIO();
+        // 无窗口会话只使用 FrameInput 注入的虚拟输入；两条指令间保持 ImGui 焦点。
+        if (EditorApplication.Headless)
+        {
+            io.AddFocusEvent(true);
+            return;
+        }
         MouseState mouse = _window.MouseState;
         KeyboardState keyboard = _window.KeyboardState;
         for (int index = 0; index < 5; index++)

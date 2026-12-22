@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Numerics;
 using System.Text.Json;
 
 namespace MVoxel.Editor;
@@ -23,6 +24,52 @@ internal sealed partial class ImGuiEditorWindow
 
     [DllImport("cimgui", CallingConvention = CallingConvention.Cdecl)]
     private static extern unsafe int mvInspect(int request, out int count, out ControlInfo* items);
+
+    [DllImport("cimgui", EntryPoint = "igGetHoveredID", CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint HoveredControlId();
+
+    private static unsafe void RequestInputInspection() => mvInspect(1, out _, out _);
+
+    // 每个点击步骤单独持有定位结果，按下与释放共享坐标，不因菜单关闭而重新查找。
+    private sealed class InputControl(string label, string? window, string? id)
+    {
+        public Vector2 Center { get; private set; }
+        public uint Id { get; private set; }
+
+        public static InputControl Parse(JsonElement step)
+        {
+            var label = ReadString(step, "label");
+            var window = ReadString(step, "window");
+            var id = ReadString(step, "id");
+            if (string.IsNullOrWhiteSpace(label)) throw new ArgumentException("label: non-empty string");
+            if (step.TryGetProperty("window", out _) && string.IsNullOrWhiteSpace(window))
+                throw new ArgumentException("window: non-empty string");
+            if (step.TryGetProperty("id", out _) && (id is not { Length: 8 } || !id.All(char.IsAsciiHexDigit)))
+                throw new ArgumentException("id: 8 hex digits from ui.inspect");
+            return new InputControl(label, window, id);
+        }
+
+        public unsafe string? Resolve()
+        {
+            mvInspect(0, out var count, out var items);
+            if (count == 4096) return "controlListTruncated";
+            ControlInfo* match = null;
+            for (var i = 0; i < count; i++)
+            {
+                var item = items + i;
+                if (id != null && !id.Equals(item->Id.ToString("X8"), StringComparison.OrdinalIgnoreCase)) continue;
+                if (Marshal.PtrToStringUTF8((IntPtr)item->Label) != label) continue;
+                if (window != null && Marshal.PtrToStringUTF8((IntPtr)item->Window) != window) continue;
+                if (match != null) return "controlAmbiguous";
+                match = item;
+            }
+            if (match == null) return "controlNotFound";
+            if (match->Disabled != 0) return "controlDisabled";
+            Id = match->Id;
+            Center = new Vector2((match->Left + match->Right) / 2, (match->Top + match->Bottom) / 2);
+            return null;
+        }
+    }
 
     private unsafe object InspectControls(JsonElement args)
     {

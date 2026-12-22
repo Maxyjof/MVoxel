@@ -27,7 +27,7 @@ internal static class EditorScreenColorSampler
     internal static bool TrySample(out Rgba32 color)
     {
         color = default;
-        if (!OperatingSystem.IsWindows() || !GetCursorPos(out var point)) return false;
+        if (EditorApplication.Headless || !OperatingSystem.IsWindows() || !GetCursorPos(out var point)) return false;
         var window = WindowFromPoint(point);
         if (window == 0 || GetWindowThreadProcessId(window, out var processId) == 0 || processId != (uint)Environment.ProcessId)
             return false;

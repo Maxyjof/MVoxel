@@ -14,6 +14,8 @@ internal static partial class Program
 
     private static JsonObject Schema(string type)
     {
+        if (type.EndsWith('?'))
+            return new JsonObject { ["anyOf"] = new JsonArray(Schema(type[..^1]), new JsonObject { ["type"] = "null" }) };
         if (type.EndsWith(']') && type.LastIndexOf('[') is var i && i > 0)
         {
             var array = new JsonObject { ["type"] = "array", ["items"] = Schema(type[..i]) };
@@ -47,7 +49,7 @@ internal static partial class Program
         foreach (var (name, entry) in Catalog.Value)
         {
             // project.info already describes an offline project. The live variant remains available via editor.exec.
-            if (name is "editor.history" or "editor.undo" or "editor.redo" or "voxel.brush" or "project.info" or "material.set") continue;
+            if (name is "editor.history" or "editor.undo" or "editor.redo" or "voxel.brush" or "project.info") continue;
             if (_compact && !name.StartsWith("ui.input", StringComparison.Ordinal) && name != "ui.inspect") continue;
             var properties = new Dictionary<string, JsonObject>();
             var required = new HashSet<string>();

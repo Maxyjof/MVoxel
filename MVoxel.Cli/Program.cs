@@ -52,6 +52,15 @@ internal static partial class Program
             }
             args = args.Where((_, index) => index != editorDirectoryIndex && index != editorDirectoryIndex + 1).ToArray();
         }
+        if (args.FirstOrDefault() == "--headless")
+        {
+            try { return RunHeadless(args); }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return 1;
+            }
+        }
         if (args.Any(item => item.Equals("--mcp", StringComparison.OrdinalIgnoreCase)))
         {
             _compact = args.Contains("--compact");
@@ -82,6 +91,10 @@ internal static partial class Program
     private static void PrintHelp()
     {
         Console.WriteLine("MVoxel CLI");
+        Console.WriteLine("  --headless <project> [--size 1920x1080] <command>   Private invisible Vulkan editor. Save changes explicitly.");
+        Console.WriteLine("      Use --mcp for a persistent session, or --batch to share one process across steps.");
+        PrintToolsHelp();
+        PrintCaptureHelp();
         Console.WriteLine("  --mcp");
         PrintQueueHelp();
         Console.WriteLine("  --plugin-preflight <project> <plugin-id>   Preview dependency order and issues as JSON without activation.");
@@ -160,6 +173,8 @@ internal static partial class Program
     {
         switch (args[0].ToLowerInvariant())
         {
+            case "--tools" or "--call" or "--batch": return RunTools(args);
+            case "--screenshot" or "--record": return RunCapture(args);
             case "--render-status" when args.Length == 1:
                 Console.WriteLine(MVoxel.Editor.OfflineRenderer.Status());
                 return 0;
@@ -637,6 +652,7 @@ internal static partial class Program
             "editor.openProject" => CallEditor("editor.openProject", arguments),
             "editor.captureView" => CallEditor("editor.captureView", arguments),
             "editor.captureWindow" => CallEditor("editor.captureWindow", arguments),
+            "editor.showAbout" => CallEditor("editor.showAbout", arguments),
             "editor.showWindowMenu" => CallEditor("editor.showWindowMenu", arguments),
             "editor.showPanelMenu" => CallEditor("editor.showPanelMenu", arguments),
             "editor.captureStatus" => CallEditor("editor.captureStatus", arguments),
@@ -833,6 +849,15 @@ internal static partial class Program
     /// <returns>编辑器返回结果</returns>
     private static object CallEditor(string method, JsonElement arguments)
     {
+        // The worker's current directory is its transient log folder, never an output destination.
+        if (_headless && method is ("editor.captureView" or "editor.captureWindow" or "editor.captureStatus"
+                or "editor.exportVideo" or "editor.exportStatus" or "editor.cancelExport")
+            && arguments.TryGetProperty("path", out var path) && !string.IsNullOrWhiteSpace(path.GetString()))
+        {
+            var payload = System.Text.Json.Nodes.JsonNode.Parse(arguments.GetRawText())!.AsObject();
+            payload["path"] = Path.GetFullPath(path.GetString()!);
+            arguments = JsonSerializer.SerializeToElement(payload);
+        }
         if (!File.Exists(_editorEndpointPath)) throw new InvalidOperationException(UiText.Format($"没有发现运行中的 MVoxel 编辑器：{_editorEndpointPath}；分目录部署请使用 --editor-directory 指定 MVoxel.exe 所在目录"));
         var pipeName = File.ReadAllText(_editorEndpointPath).Trim();
         if (string.IsNullOrWhiteSpace(pipeName)) throw new InvalidDataException(UiText.Get("编辑器控制端点为空"));
@@ -896,6 +921,7 @@ internal static partial class Program
         new { name = "editor.pendingDialog", description = UiText.Get("读取当前待处理的确认框：退出、关闭项目、切换项目、时间轴保存与撤销警告，含 kind 与可执行动作"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.answerDialog", description = UiText.Get("回答当前确认框，动作与界面按钮一致：save / saveAs / discard / cancel / confirm；时间轴 saveAs 需要 path"), inputSchema = new { type = "object", properties = new { action = new { type = "string", @enum = new[] { "save", "saveAs", "discard", "cancel", "confirm" } }, path = new { type = "string", description = UiText.Get("saveAs 的目标时间轴路径（相对 Assets）") }, overwrite = new { type = "boolean", description = UiText.Get("允许覆盖已存在的时间轴资产") } }, required = new[] { "action" } } },
         new { name = "editor.exitEditor", description = UiText.Get("请求退出编辑器：save 先保存后退出，discard 直接退出，都不传时按界面流程弹确认框"), inputSchema = new { type = "object", properties = new { save = new { type = "boolean" }, discard = new { type = "boolean" }, timelinePath = new { type = "string", description = UiText.Get("临时时间轴的保存路径（相对 Assets）") }, overwrite = new { type = "boolean" } } } },
+        new { name = "editor.showAbout", description = UiText.Get("打开关于 MVoxel 对话框"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.showPanelMenu", description = UiText.Get("打开检查器停靠面板的窗口创建菜单"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.showWindowMenu", description = UiText.Get("在编辑器中打开窗口分类菜单"), inputSchema = new { type = "object", properties = new { } } },
         new { name = "editor.captureWindow", description = UiText.Get("从 Vulkan 帧捕获编辑器画面（不含系统标题栏），不受窗口遮挡影响；使用 editor.captureStatus 查询"), inputSchema = new { type = "object", properties = new { path = new { type = "string" } }, required = new[] { "path" } } },

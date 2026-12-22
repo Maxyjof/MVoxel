@@ -524,6 +524,7 @@ export function runCommand(id, payload) {
 
     private static void OpenPathInExplorer(string path)
     {
+        if (EditorApplication.Headless) return;
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
