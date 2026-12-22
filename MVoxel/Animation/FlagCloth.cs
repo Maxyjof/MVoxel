@@ -7,12 +7,22 @@ namespace MVoxel.Animation;
 /// <summary>单层 XY 布片。每个体素中心对应一个质点，固定整条上沿或两肩。</summary>
 internal static class FlagCloth
 {
-    private const int Substeps = 3;
-    private const float Step = 1f / (30 * Substeps);
     private readonly record struct Link(int A, int B, float Length, float Stiffness);
 
+    // 所有位置都相对于初始布片左上角。相对首帧的旋转绕根枢轴进行。
+    internal readonly record struct Pose(Vector3 Pivot, Vector3 Offset, Quaternion Rotation)
+    {
+        internal static Pose Identity => new(default, default, Quaternion.Identity);
+        internal Vector3 Move(Vector3 point) => Rotation == Quaternion.Identity
+            ? point + Offset : Pivot + Offset + Vector3.Transform(point - Pivot, Rotation);
+        internal Vector3 Inverse(Vector3 point) => Rotation == Quaternion.Identity
+            ? point - Offset : Pivot + Vector3.Transform(point - Pivot - Offset, Quaternion.Conjugate(Rotation));
+        internal Pose Toward(Pose next, float t) => t == 1 ? next : new(Pivot, Vector3.Lerp(Offset, next.Offset, t),
+            Quaternion.Normalize(Quaternion.Slerp(Rotation, next.Rotation, t)));
+    }
+
     internal static IEnumerable<VoxelWorld> Bake(VoxelWorld source, int frames, float wind, float gravity, long? floor,
-        bool cape = false, VoxelWorld? collider = null, Vector3[]? offsets = null)
+        bool cape = false, VoxelWorld? collider = null, Pose[]? poses = null, bool colliderFollowsRoot = false)
     {
         if (!source.TryGetBounds(out var min, out var max)) throw new ArgumentException(nameof(source));
         var width = checked((int)(max.X - min.X + 1));
@@ -56,21 +66,33 @@ internal static class FlagCloth
         var safe = collider is not null ? (Vector3[])pos.Clone() : null;
         var constraints = links.ToArray();
         var distances = new Dictionary<VoxelCoord64, float>(pos.Length);
-        yield return Rasterize(origin, width, height, pos, colors, distances, collider);
+        var body = Pose.Identity;
+        yield return Rasterize(origin, width, height, pos, colors, distances, collider, body);
+        float previousDt = 1f / 90;
         for (int frame = 0; frame < frames; frame++)
         {
-            for (int step = 0; step < Substeps; step++)
+            var from = poses?[frame] ?? Pose.Identity;
+            var to = poses?[frame + 1] ?? Pose.Identity;
+            // 格旋转在帧边界跳变。子步内沿最短圆弧细分，保持每个输出帧与原轨一致。
+            int substeps = from.Rotation == to.Rotation ? 3 : 18;
+            float dt = 1f / (30 * substeps);
+            float drag = MathF.Pow(.989f, 90 * dt);
+            for (int step = 0; step < substeps; step++)
             {
-                float time = (frame * Substeps + step) * Step;
-                if (offsets != null)
+                float time = frame / 30f + step * dt;
+                var before = body;
+                if (poses != null)
                 {
                     // 仅挂点直接随动。自由质点沿用世界坐标中的前一子步速度，由布面约束传递拉力。
-                    var offset = Vector3.Lerp(offsets[frame], offsets[frame + 1], (step + 1f) / Substeps);
+                    var pose = from.Toward(to, (step + 1f) / substeps);
+                    if (colliderFollowsRoot) body = pose;
                     for (int x = 0; x < width; x++)
                     {
                         if (radii[x] != 0) continue;
-                        var next = new Vector3(x, 0, 0) + offset;
-                        if (collider is not null && Slide(collider, origin, pos[x], next) != next)
+                        var next = pose.Move(new Vector3(x, 0, 0));
+                        if (next.Y < ground - .0001f)
+                            throw new InvalidOperationException(UiText.Get("挂点运动时低于地面，请调整根对象轨道。"));
+                        if (collider is not null && !colliderFollowsRoot && Slide(collider, origin, pos[x], next) != next)
                             throw new InvalidOperationException(UiText.Get("挂点路径穿过碰撞模型，请调整角色轨道或碰撞模型。"));
                         pos[x] = next;
                     }
@@ -79,20 +101,21 @@ internal static class FlagCloth
                 {
                     if (radii[i] == 0) continue;
                     var p = pos[i];
-                    var velocity = (p - previous[i]) * .989f;
+                    var velocity = (p - previous[i]) * (drag * dt / previousDt);
                     previous[i] = p;
                     // 阵风沿布面传播，使用静止格位置计算相位，保证逐次烘焙一致。
                     float gust = 1 + .55f * MathF.Sin(time * 5 - i % width * .38f)
                                    + .32f * MathF.Sin(time * 8 - i / width * .53f);
-                    pos[i] = p + velocity + new Vector3(0, -gravity, wind * gust) * (Step * Step);
+                    pos[i] = p + velocity + new Vector3(0, -gravity, wind * gust) * (dt * dt);
                     // 先限制积分位置，再扫掠障碍；滑动回退的起点也不能位于地面下。
                     if (pos[i].Y < ground)
                     {
                         pos[i].Y = ground;
                         previous[i].Y = ground;
                     }
-                    if (collider != null) safe![i] = pos[i] = Slide(collider, origin, p, pos[i]);
+                    if (collider != null) safe![i] = pos[i] = Contact(collider, origin, p, pos[i], before, body, ground);
                 }
+                previousDt = dt;
 
                 // 交替约束方向，减轻长布片向扫描末端偏移。固定边的逆质量为零。
                 for (int pass = 0; pass < 6; pass++)
@@ -123,11 +146,11 @@ internal static class FlagCloth
                             pos[i].Y = ground;
                             previous[i].Y = ground;
                         }
-                        if (collider != null) safe![i] = pos[i] = Slide(collider, origin, safe![i], pos[i]);
+                        if (collider != null) safe![i] = pos[i] = Contact(collider, origin, safe![i], pos[i], body, body, ground);
                     }
                 }
             }
-            yield return Rasterize(origin, width, height, pos, colors, distances, collider);
+            yield return Rasterize(origin, width, height, pos, colors, distances, collider, body);
         }
     }
 
@@ -136,6 +159,22 @@ internal static class FlagCloth
 
     private static VoxelCoord64 WorldCell(VoxelCoord64 origin, Vector3 cell) =>
         new(checked(origin.X + (long)cell.X), checked(origin.Y + (long)cell.Y), checked(origin.Z + (long)cell.Z));
+
+    // 把线段两端分别变换到对应时刻的碰撞体局部空间。无需逐帧复制或重建障碍体素。
+    private static Vector3 Contact(VoxelWorld collider, VoxelCoord64 origin, Vector3 start, Vector3 end,
+        Pose before, Pose body, float ground)
+    {
+        if (before == Pose.Identity && body == Pose.Identity) return Slide(collider, origin, start, end);
+        var goal = body.Inverse(end);
+        var contact = Slide(collider, origin, before.Inverse(start), goal);
+        if (contact == goal) return end;
+        var point = body.Move(contact);
+        if (point.Y >= ground) return point;
+        point.Y = ground;
+        if (collider.TryGet(WorldCell(origin, Cell(body.Inverse(point))), out _))
+            throw new InvalidOperationException(UiText.Get("布片被夹在碰撞模型和地面之间，请调整轨道或降低地面。"));
+        return point;
+    }
 
     // 沿线段依次查询质点跨过的格。碰到实体时去掉朝向碰撞面的位移，保留切向分量重试。
     // 每次碰撞至少固定一个轴，不遍历障碍世界，也不在大坐标上做浮点运算。
@@ -169,7 +208,7 @@ internal static class FlagCloth
     }
 
     private static VoxelWorld Rasterize(VoxelCoord64 origin, int width, int height, Vector3[] pos,
-        VoxelValue[] colors, Dictionary<VoxelCoord64, float> distances, VoxelWorld? collider)
+        VoxelValue[] colors, Dictionary<VoxelCoord64, float> distances, VoxelWorld? collider, Pose body)
     {
         var result = new VoxelWorld();
         distances.Clear();
@@ -191,7 +230,7 @@ internal static class FlagCloth
                     var coord = WorldCell(origin, cell);
                     var distance = Vector3.DistanceSquared(cell, sample);
                     if (distances.TryGetValue(coord, out var old) && old <= distance) continue;
-                    if (collider != null && collider.TryGet(coord, out _)) continue;
+                    if (collider != null && collider.TryGet(WorldCell(origin, Cell(body.Inverse(cell))), out _)) continue;
                     distances[coord] = distance;
                     result.Set(coord, colors[i + (u == 2 ? dx : 0) + (v == 2 ? dy : 0)]);
                 }

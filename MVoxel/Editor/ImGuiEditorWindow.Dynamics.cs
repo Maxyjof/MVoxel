@@ -16,6 +16,7 @@ internal sealed partial class ImGuiEditorWindow
     private int _springFrames = 60, _springForce = 14, _springDrag = 3, _springGravity = 90, _springWind = 55;
     private bool _springGround;
     private int _springFloor;
+    private StableId? _springOwner, _springCollider;
 
     private static EditorCommandEntry[] DynamicsCommands() =>
     [
@@ -25,6 +26,8 @@ internal sealed partial class ImGuiEditorWindow
                 Param("stiffness", "integer", false, "0–300"), Param("damping", "integer", false, "0–60"),
                 Param("gravity", "integer", false, "0–500"), Param("wind", "integer", false, "-500–500"),
                 Param("floor", "integer", false, UiText.Get("地面高度")),
+                Param("colliderId", "string", false, UiText.Get("身体碰撞模型标识")),
+                Param("colliderName", "string", false, UiText.Get("身体碰撞模型名称")),
                 Param("path", "string", false, UiText.Get("项目 Assets 内的 .mvanim.json 路径")),
                 Param("bind", "boolean", false, UiText.Get("生成并绑定到目标")),
                 Param("commit", "boolean", false, UiText.Get("默认预览，true 提交为一次可撤销操作"))])
@@ -33,7 +36,7 @@ internal sealed partial class ImGuiEditorWindow
     private object ExecuteDynamics(JsonElement args) => RunOnUi(() =>
     {
         RequireAutomationArguments(args, "rig.dynamics", "name", "id", "commandId", "frames", "stiffness",
-            "damping", "gravity", "wind", "floor", "path", "bind", "commit");
+            "damping", "gravity", "wind", "floor", "path", "bind", "commit", "colliderId", "colliderName");
         if (!args.TryGetProperty("id", out _))
         {
             var name = CellString(args, "name");
@@ -46,18 +49,64 @@ internal sealed partial class ImGuiEditorWindow
         var commit = CellBoolean(args, "commit");
         var bind = CellBoolean(args, "bind", true);
         var root = RequireObject(args);
+        SceneObject? collider = null;
+        if (args.TryGetProperty("colliderId", out _))
+        {
+            if (args.TryGetProperty("colliderName", out _)) throw new ArgumentException("colliderName");
+            collider = FindSceneObject(CellString(args, "colliderId"), null) ?? throw new ArgumentException("colliderId");
+        }
+        else if (args.TryGetProperty("colliderName", out _))
+        {
+            var name = CellString(args, "colliderName");
+            if (RequireScene().Objects.Count(o => o.Name == name) > 1)
+                throw new ArgumentException(UiText.Get("对象名称重复，请使用 id 指定模型"));
+            collider = FindSceneObject(id: null, name: name) ?? throw new ArgumentException("colliderName");
+        }
         var plan = PlanDynamics(root, Number("frames", 60), Number("stiffness", 14), Number("damping", 3),
             Number("gravity", 90), Number("wind", 55), args.TryGetProperty("floor", out _) ? Number("floor", 0) : null,
-            args.TryGetProperty("path", out _) ? CellString(args, "path") : null);
+            args.TryGetProperty("path", out _) ? CellString(args, "path") : null, collider, out var box);
         if (commit) CommitClipCommand(() => SaveActionCopy(plan, root, bind));
         var clip = plan.Copy;
         return new { commit, bound = commit && bind, path = plan.Asset, plan.PreviousAsset,
             clip.FrameRate, clip.LengthFrames, links = clip.DynamicsLinks, keyCount = clip.Keyframes.Count,
-            lastTip = clip.Keyframes[^1].GridPosition };
+            lastTip = clip.Keyframes[^1].GridPosition, colliderId = collider?.Id.ToString(),
+            movingCollider = box?.Moving ?? false, bodyContacts = box?.Contacts ?? 0 };
     });
 
+    private BoneDynamics.BodyBox SpringBodyBox(SceneObject body, VoxelCoord64 origin, int frames, int fps)
+    {
+        var scene = RequireScene();
+        if (body.Transform.Mode != TransformMode.Grid || EnabledModel(body) is null ||
+            _objectVoxels.ModifierError(body, scene) != null ||
+            _objectVoxels.GetEvaluatedWorld(body, scene) is not { OccupiedVoxelCount: > 0 } world ||
+            !world.TryGetBounds(out var min, out var max))
+            throw new InvalidOperationException(UiText.Get("碰撞模型必须是另一个已加载的非空模型。"));
+        var offsets = new Vec[frames + 1];
+        // 位置键使用世界格。优先部件自己的轨道，其次查找祖先动作中针对该部件的轨道。
+        SceneObject? owner = body;
+        for (int depth = 0; owner is not null && depth < MaxVisibilityChainDepth; ++depth)
+        {
+            var component = owner.Components.FirstOrDefault(SceneComponentTypes.IsAnimation);
+            if (component is { Enabled: true } &&
+                SceneComponentTypes.ReadAnimation(component).ClipAsset is { Length: > 0 } path &&
+                LoadAnimationClip(path) is { } clip &&
+                AnimationSampling.Tracks(clip).ForTarget(owner.Id, body.Id)
+                    .FirstOrDefault(t => t.Component == "Transform" && t.Parameter == "Position") is { } track)
+            {
+                for (int i = 0; i <= frames; ++i)
+                {
+                    double frame = Math.Min(clip.LengthFrames, (double)i * clip.FrameRate / fps);
+                    offsets[i] = TwoBoneIk.Difference(track.SampleGridPosition(frame), body.Transform.Grid.Position);
+                }
+                break;
+            }
+            owner = owner.ParentId is { } parent ? scene.Objects.FirstOrDefault(o => o.Id == parent) : null;
+        }
+        return new(TwoBoneIk.Difference(min, origin) - Vec.One, TwoBoneIk.Difference(max, origin) + Vec.One, offsets);
+    }
+
     private ActionPlan PlanDynamics(SceneObject root, int frames, int stiffness, int damping, int gravity,
-        int wind, int? floor, string? path)
+        int wind, int? floor, string? path, SceneObject? collider, out BoneDynamics.BodyBox? box)
     {
         var project = RequireProject();
         if (frames is < 1 or > 600 || stiffness is < 0 or > 300 || damping is < 0 or > 60 ||
@@ -86,6 +135,8 @@ internal sealed partial class ImGuiEditorWindow
         }
         if (parts.Count < 2)
             throw new InvalidOperationException(UiText.Get("物理骨骼需要 2–64 个不分叉的网格模型。"));
+        if (collider is not null && parts.Contains(collider))
+            throw new InvalidOperationException(UiText.Get("身体碰撞模型不能是当前骨链的部件。"));
         var component = root.Components.FirstOrDefault(SceneComponentTypes.IsAnimation);
         var data = component is null ? new AnimationComponentData() : SceneComponentTypes.ReadAnimation(component);
         if (data.Recording) throw new InvalidOperationException(UiText.Get("请先停止目标对象的录制。"));
@@ -113,8 +164,9 @@ internal sealed partial class ImGuiEditorWindow
         };
         var anchors = new VoxelCoord64[frames + 1];
         for (int n = 0; n <= frames; n++) anchors[n] = motion?.SampleGridPosition(n) ?? rest[0];
+        box = collider is null ? null : SpringBodyBox(collider, anchors[0], frames, clip.FrameRate);
         int frame = 0;
-        foreach (var pose in BoneDynamics.Bake(rest, anchors, clip.FrameRate, stiffness, damping, gravity, wind, floor))
+        foreach (var pose in BoneDynamics.Bake(rest, anchors, clip.FrameRate, stiffness, damping, gravity, wind, floor, box))
         {
             for (int i = 0; i < pose.Length; ++i)
             {
@@ -186,12 +238,27 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.Checkbox(UiText.Get("关节地面碰撞"), ref _springGround);
             if (_springGround) InlineInt(UiText.Get("地面高度"), ref _springFloor, 1, int.MinValue, int.MaxValue);
             ImGui.PopItemWidth();
+            if (_springOwner != root.Id)
+            {
+                _springOwner = root.Id;
+                _springCollider = null;
+            }
+            var scene = RequireScene();
+            var body = _springCollider is { } id ? scene.Objects.FirstOrDefault(o => o.Id == id) : null;
+            BeginInspectorField(UiText.Get("身体碰撞模型"), UiText.Get("关节避开此模型的包围盒，盒子跟随位置轨移动。"));
+            if (ImGui.BeginCombo("##Body", body?.Name ?? UiText.Get("无")))
+            {
+                if (ImGui.Selectable(UiText.Get("无"), body is null)) body = null;
+                body = SelectModifierOperand(root, scene, body) ?? body;
+                _springCollider = body?.Id;
+                ImGui.EndCombo();
+            }
             ImGui.TextWrapped(UiText.Get("绑定后替换当前引用，保留原文件"));
             var bind = ImGui.Button(UiText.Get("烘焙并绑定摆动"));
             if (bind || ImGui.Button(UiText.Get("仅生成新片段")))
             {
                 var plan = PlanDynamics(root, _springFrames, _springForce, _springDrag, _springGravity,
-                    _springWind, _springGround ? _springFloor : null, null);
+                    _springWind, _springGround ? _springFloor : null, null, body, out _);
                 SaveActionCopy(plan, root, bind);
                 SetStatus(UiText.Format($"动画片段：{plan.Asset}"));
             }

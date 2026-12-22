@@ -106,7 +106,7 @@ On Windows x64, extract the entire ZIP and run `MVoxel.exe`. Select **English** 
 | 学习编辑器 | [快速入门](MVoxel/Editor/Guide/Docs/快速入门.md) · [English](MVoxel/Editor/Guide/Docs/en/快速入门.md) · [面板布局](MVoxel/Editor/Guide/Docs/对象与图层.md#调整面板布局) |
 | 建模、配色与动画 | [建模与绘制快捷键](Handbook/creation/建模与绘制.md) · [动画](MVoxel/Editor/Guide/Docs/动画.md) · [世界环境](MVoxel/Editor/Guide/Docs/参考资料/世界环境.md) |
 | 接入编辑器 | [MCP 工具与批处理](Handbook/automation/MCP.md) · [脚本生成器](MVoxel/Editor/Guide/Docs/脚本生成器.md) · [插件开发](MVoxel/Editor/Guide/Docs/插件开发.md) |
-| 参与开发 | [功能清单](Handbook/engineering/功能清单.md) · [编辑器设计记录](Handbook/engineering/editor/) · [渲染研究](Handbook/engineering/rendering/) · [贡献指南](CONTRIBUTING.md) |
+| 参与开发 | [功能清单](Handbook/engineering/功能清单.md) · [编辑器设计记录](Handbook/engineering/editor/) · [移动端交互提案](Handbook/engineering/editor/移动端.md) · [渲染研究](Handbook/engineering/rendering/) · [贡献指南](CONTRIBUTING.md) |
 | 维护版本 | [版本与发布](Handbook/releases/版本与发布.md) · [发布记录与实测](Handbook/releases/发布记录.md) · [itch 主题素材](Showcase/itch/) |
 
 编辑器内置帮助随程序发布，在欢迎页或“帮助”菜单打开。更详细的参数说明见[参考资料](MVoxel/Editor/Guide/Docs/参考资料/)。

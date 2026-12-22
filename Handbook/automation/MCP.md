@@ -13,7 +13,7 @@
 - `clip.retarget` 传源对象 id 和独立目标层级 targetId，先检查预览映射。指定 preview=false、bind=true 生成并绑定新片段。接触区间和物理骨骼链会随对象映射，scaleBones=true 按骨长调整子节点位置轨。体素快照暂不支持复用。
 - 在 Humanoid 模板选中骨盆，`rig.skeleton {"enabled":true}` 显示全身。用 `rig.humanoid {"name":"骨盆"}` 检查命名和层级，核对 ready 与 mapping 后加 commit=true 绑定。
 - 在静止姿势用 `rig.skin {"name":"左手","radius":6,"commit":true}` 打开两骨自动权重，半径 0 切回刚性。选中左手后用 `rig.paint {"name":"左手","lower":true,"center":[21,55,-2],"radius":2,"weight":0.65,"heat":true,"commit":true}` 绘制。用 op=get 查询，erase 恢复自动，clear 清空手绘。
-- `rig.dynamics {"name":"上臂","frames":60,"gravity":90,"wind":55}` 预览非分叉链。用 `cloth.bake {"name":"Flag","frames":30,"wind":60,"gravity":40,"cape":true}` 检查 XY 平面矩形布片。两条命令均需 commit=true 才生成片段。
+- `rig.dynamics {"name":"上臂","frames":60,"gravity":90,"wind":55}` 预览非分叉链。用 `cloth.bake {"name":"Flag","frames":30,"wind":60,"gravity":40,"cape":true}` 检查 XY 平面矩形布片。两条命令均需 commit=true 才生成片段。物理骨骼可用 colliderName 或 colliderId 指定一个随位置轨平移的碰撞盒，返回 bodyContacts 和 movingCollider。布料可用 rootName 或 rootId 指定带位置轨或格旋转轨的根，另设 colliderName 或 colliderId 并开启 colliderFollowsRoot 可让碰撞模型和挂点一起转身。
 - `light.set {"name":"Lamp","shape":"Point","range":16,"intensity":240}` 为已有对象设置点光。自动烘焙完成后查询 probe.fit 的 lastBake。
 - `model.modifiers.set {"name":"墙","items":[{"kind":"difference","operandName":"工具"}]}` 使用工具源体素挖孔，intersection 取交集。用 `model.modifiers.apply {"name":"墙"}` 烘焙并清空堆栈，空结果需显式 confirmEmpty=true。
 - `material.presets` 列出可用预设。`material.createPreset {"preset":"frosted-glass","path":"Materials/Frost.material"}` 新建磨砂玻璃，路径相对 Assets。
@@ -174,7 +174,7 @@ print(mvoxel.projectName, mvoxel.sceneObjectCount, mvoxel.voxelCount, mvoxel.ena
 {"name":"蓝色空心方块","frame":15}
 ```
 
-clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编辑场景取样。targetId 指向子对象，默认根对象。Position 的网格坐标为整数，Quaternion 按 xyzw 排列，Rotation 用弧度，VoxelData 用 capture。插值支持 Step、Linear、Smooth、Bezier。clip.track 按轨道移帧、复制、删除、调曲线和改绑。clip.track 可用 op=matchSpeed 匹配中间键两侧的速率，from 和 to 限定修改范围，邻键从完整播放区间读取，跳过端点、离散键和阶梯段。clip.update 调整帧率、长度、循环和录制。clip.seek 和 clip.sample 支持小数帧或秒。用 clip.play、pause、stop 控制预览，clip.state 读取播放头和轨道。
+clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编辑场景取样。targetId 指向子对象，默认根对象。Position 的网格坐标为整数，GridRotation 使用行优先的九个矩阵元素并省略 mode（离散键），Quaternion 按 xyzw 排列，Rotation 用弧度，VoxelData 用 capture。插值支持 Step、Linear、Smooth、Bezier。clip.track 按轨道移帧、复制、删除、调曲线和改绑。clip.track 可用 op=matchSpeed 匹配中间键两侧的速率，from 和 to 限定修改范围，邻键从完整播放区间读取，跳过端点、离散键和阶梯段。clip.update 调整帧率、长度、循环和录制。clip.seek 和 clip.sample 支持小数帧或秒。用 clip.play、pause、stop 控制预览，clip.state 读取播放头和轨道。
 
 ## 布局和画笔
 

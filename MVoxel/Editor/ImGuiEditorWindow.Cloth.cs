@@ -12,7 +12,7 @@ internal sealed partial class ImGuiEditorWindow
 {
     private int _clothFrames = 30;
     private float _clothWind = 60, _clothGravity = 40;
-    private bool _clothCape, _clothGround;
+    private bool _clothCape, _clothGround, _clothFollow;
     private string _clothFloor = "0";
     private StableId? _clothCollider, _clothOwner, _clothDriver;
 
@@ -27,15 +27,16 @@ internal sealed partial class ImGuiEditorWindow
                 Param("cape", "boolean", false, UiText.Get("披风模式（只固定双肩）")),
                 Param("rootId", "string", false, UiText.Get("挂点跟随的角色根对象标识")),
                 Param("rootName", "string", false, UiText.Get("挂点跟随的角色根对象名称")),
-                Param("colliderId", "string", false, UiText.Get("静态碰撞模型标识")),
-                Param("colliderName", "string", false, UiText.Get("静态碰撞模型名称")),
+                Param("colliderId", "string", false, UiText.Get("碰撞模型标识")),
+                Param("colliderName", "string", false, UiText.Get("碰撞模型名称")),
+                Param("colliderFollowsRoot", "boolean", false, UiText.Get("碰撞模型跟随挂点根对象")),
                 Param("commit", "boolean", false, UiText.Get("默认预览，true 提交为一次可撤销操作"))])
     ];
 
     private object ExecuteClothBake(JsonElement args) => RunOnUi(() =>
     {
         RequireAutomationArguments(args, "cloth.bake", "commandId", "id", "name", "frames", "wind", "gravity",
-            "floor", "cape", "colliderName", "colliderId", "rootId", "rootName", "commit");
+            "floor", "cape", "colliderName", "colliderId", "rootId", "rootName", "colliderFollowsRoot", "commit");
         var scene = RequireScene();
         SceneObject Resolve(string idKey, string nameKey)
         {
@@ -71,40 +72,60 @@ internal sealed partial class ImGuiEditorWindow
         var gravity = Acceleration("gravity", 40, 0);
         var cape = CellBoolean(args, "cape");
         var commit = CellBoolean(args, "commit");
-        var plan = PrepareCloth(target, body, driver, floor, frames);
+        var follow = args.TryGetProperty("colliderFollowsRoot", out _)
+            ? CellBoolean(args, "colliderFollowsRoot") : body != null && body == driver;
+        var plan = PrepareCloth(target, body, driver, floor, frames, follow);
         if (commit) CommitClipCommand(() => BakeCloth(plan, target, frames, wind, gravity, floor, cape));
         return new { commit, path = plan.Asset, plan.PreviousAsset, frameRate = 30, frames, keys = frames + 1,
             cells = plan.Source.OccupiedVoxelCount, wind, gravity, floor, cape, colliderId = body?.Id.ToString(),
-            rootId = driver?.Id.ToString(), endOffset = plan.Offsets is null ? null : AnimationValueCodec.FromVector(plan.Offsets[^1]) };
+            rootId = driver?.Id.ToString(), colliderFollowsRoot = plan.Follow,
+            endOffset = plan.Poses is null ? null : AnimationValueCodec.FromVector(plan.Poses[^1].Offset),
+            endLeftOffset = plan.Poses is null ? null : AnimationValueCodec.FromVector(Vector3.Round(plan.Poses[^1].Move(Vector3.Zero))),
+            endRightOffset = plan.Poses is null ? null : AnimationValueCodec.FromVector(Vector3.Round(plan.Poses[^1].Move(plan.Right) - plan.Right)) };
     });
 
-    private sealed record ClothPlan(VoxelWorld Source, VoxelWorld? Body, string Asset, string PreviousAsset, Vector3[]? Offsets);
+    private sealed record ClothPlan(VoxelWorld Source, VoxelWorld? Body, string Asset, string PreviousAsset,
+        FlagCloth.Pose[]? Poses, Vector3 Right, bool Follow);
 
-    private Vector3[] ClothAnchorOffsets(SceneObject root, int frames, long top, long? floor)
+    private FlagCloth.Pose[] ClothAnchorPoses(SceneObject root, int frames, VoxelCoord64 origin, Vector3 right, long? floor)
     {
         var component = root.Components.FirstOrDefault(SceneComponentTypes.IsAnimation);
         var clip = component is { Enabled: true } ? LoadAnimationClip(SceneComponentTypes.ReadAnimation(component).ClipAsset) : null;
-        if (root.Transform.Mode != TransformMode.Grid || clip is null ||
-            AnimationSampling.Tracks(clip).ForTarget(root.Id, root.Id)
-                .FirstOrDefault(t => t.Component == "Transform" && t.Parameter == "Position") is not { } position)
-            throw new InvalidOperationException(UiText.Get("挂点跟随需要已绑定位置轨的网格根对象。"));
-        var first = position.SampleGridPosition(0);
-        var offsets = new Vector3[frames + 1];
-        for (int frame = 1; frame <= frames; frame++)
+        var tracks = clip is null ? null : AnimationSampling.Tracks(clip).ForTarget(root.Id, root.Id);
+        var position = tracks?.FirstOrDefault(t => t.Component == "Transform" && t.Parameter == "Position");
+        var rotation = tracks?.FirstOrDefault(t => t.Component == "Transform" && t.Parameter == "GridRotation");
+        if (root.Transform.Mode != TransformMode.Grid || clip is null || (position is null && rotation is null))
+            throw new InvalidOperationException(UiText.Get("挂点跟随需要已绑定位置轨或格旋转轨的网格根对象。"));
+
+        static Vector3 Difference(VoxelCoord64 a, VoxelCoord64 b) => new((float)((decimal)a.X - b.X),
+            (float)((decimal)a.Y - b.Y), (float)((decimal)a.Z - b.Z));
+        OrthogonalRotation Orientation(double at) => rotation is null ? OrthogonalRotation.Identity :
+            ReadAnimationGridRotation(rotation.Sample(at)) ?? throw new ArgumentException("GridRotation");
+        var first = position?.SampleGridPosition(0) ?? root.Transform.Grid.Position;
+        var inverse = Orientation(0).Inverse();
+        var pivot = Difference(first, origin);
+        var poses = new FlagCloth.Pose[frames + 1];
+        for (int frame = 0; frame <= frames; frame++)
         {
-            var p = position.SampleGridPosition(Math.Min(clip.LengthFrames, frame * clip.FrameRate / 30d));
-            decimal dy = (decimal)p.Y - first.Y;
-            if (floor is { } level && top + dy < level)
-                throw new InvalidOperationException(UiText.Get("挂点运动时低于地面，请调整根对象轨道。"));
-            var delta = new Vector3((float)((decimal)p.X - first.X), (float)dy, (float)((decimal)p.Z - first.Z));
-            if (Vector3.DistanceSquared(offsets[frame - 1], delta) > 16)
+            var at = Math.Min(clip.LengthFrames, frame * clip.FrameRate / 30d);
+            var delta = Difference(position?.SampleGridPosition(at) ?? first, first);
+            if (frame > 0 && Vector3.DistanceSquared(poses[frame - 1].Offset, delta) > 16)
                 throw new InvalidOperationException(UiText.Get("挂点每帧移动不能超过 4 格，请放慢根对象动作。"));
-            offsets[frame] = delta;
+            var r = Orientation(at).Compose(inverse);
+            if (!r.Equals(OrthogonalRotation.Identity) && pivot.LengthSquared() > 128 * 128)
+                throw new InvalidOperationException(UiText.Get("旋转枢轴距布片左上角不能超过 128 格，请移近挂点。"));
+            // System.Numerics 使用行向量，格旋转的列向量矩阵需要转置。
+            var q = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+                r.M00, r.M10, r.M20, 0, r.M01, r.M11, r.M21, 0, r.M02, r.M12, r.M22, 0, 0, 0, 0, 1)));
+            var pose = poses[frame] = new FlagCloth.Pose(pivot, delta, q);
+            if (floor is { } level && MathF.Min(pose.Move(Vector3.Zero).Y, pose.Move(right).Y) + .0001f <
+                (float)((decimal)level - origin.Y))
+                throw new InvalidOperationException(UiText.Get("挂点运动时低于地面，请调整根对象轨道。"));
         }
-        return offsets;
+        return poses;
     }
 
-    private ClothPlan PrepareCloth(SceneObject target, SceneObject? body, SceneObject? driver, long? floor, int frames)
+    private ClothPlan PrepareCloth(SceneObject target, SceneObject? body, SceneObject? driver, long? floor, int frames, bool follow)
     {
         var project = RequireProject();
         if (_worldLoadFailed || _projectOperation.IsRunning || _voxelEditTargetId.HasValue ||
@@ -124,7 +145,9 @@ internal sealed partial class ImGuiEditorWindow
             throw new InvalidOperationException(UiText.Get("布片格数乘末帧不能超过 131072，请缩短片段或缩小布片。"));
         if (body != null && source.OccupiedVoxelCount * frames > 65536)
             throw new InvalidOperationException(UiText.Get("指定碰撞模型时，布片格数乘末帧不能超过 65536。"));
-        if (driver != null && (driver == target || driver == body))
+        if (follow && (driver == null || body == null))
+            throw new InvalidOperationException(UiText.Get("动态碰撞需要同时选择挂点跟随对象和碰撞模型。"));
+        if (driver != null && (driver == target || (driver == body && !follow)))
             throw new InvalidOperationException(UiText.Get("跟随对象不能是布片自身或静态碰撞模型。"));
         if (floor > max.Y) throw new InvalidOperationException(UiText.Get("地面不能高于布片上沿。"));
         VoxelWorld? obstacle = null;
@@ -147,7 +170,9 @@ internal sealed partial class ImGuiEditorWindow
         if (component is { Enabled: false }) throw new InvalidOperationException(UiText.Get("请先启用动画组件。"));
         var fullPath = NewClipPath(target);
         var asset = Path.GetRelativePath(project.RootPath, fullPath).Replace('\\', '/');
-        return new(source, obstacle, asset, animation.ClipAsset, driver is null ? null : ClothAnchorOffsets(driver, frames, max.Y, floor));
+        var right = new Vector3(max.X - min.X, 0, 0);
+        var poses = driver is null ? null : ClothAnchorPoses(driver, frames, new VoxelCoord64(min.X, max.Y, min.Z), right, floor);
+        return new(source, obstacle, asset, animation.ClipAsset, poses, right, follow);
     }
 
     private void BakeCloth(ClothPlan plan, SceneObject target, int frames, float wind, float gravity, long? floor, bool cape)
@@ -157,7 +182,7 @@ internal sealed partial class ImGuiEditorWindow
             RootObjectId = target.Id.ToString(), FrameRate = 30, LengthFrames = frames };
         try
         {
-            foreach (var world in FlagCloth.Bake(plan.Source, frames, wind, gravity, floor, cape, plan.Body, plan.Offsets))
+            foreach (var world in FlagCloth.Bake(plan.Source, frames, wind, gravity, floor, cape, plan.Body, plan.Poses, plan.Follow))
             {
                 // 序列化局部格前排除相对坐标溢出。
                 if (world.TryGetBounds(out var min, out var max))
@@ -191,6 +216,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             _clothOwner = target.Id;
             _clothCollider = _clothDriver = null;
+            _clothFollow = false;
         }
         ImGui.PushID("FlagCloth");
         try
@@ -222,7 +248,7 @@ internal sealed partial class ImGuiEditorWindow
             var body = _clothCollider.HasValue ? scene.Objects.FirstOrDefault(o => o.Id == _clothCollider) : null;
             var none = UiText.Get("无");
             var driver = _clothDriver.HasValue ? scene.Objects.FirstOrDefault(o => o.Id == _clothDriver) : null;
-            BeginInspectorField(UiText.Get("挂点跟随"), UiText.Get("按角色根对象位置轨的首帧相对位移烘焙。"));
+            BeginInspectorField(UiText.Get("挂点跟随"), UiText.Get("按角色根对象相对首帧的位置和格旋转烘焙。"));
             if (ImGui.BeginCombo("##Driver", driver?.Name ?? none))
             {
                 if (ImGui.Selectable(none, driver is null)) driver = null;
@@ -235,7 +261,7 @@ internal sealed partial class ImGuiEditorWindow
                 _clothDriver = driver?.Id;
                 ImGui.EndCombo();
             }
-            BeginInspectorField(UiText.Get("静态碰撞模型"), null);
+            BeginInspectorField(UiText.Get("碰撞模型"), UiText.Get("默认使用静态形状。开启跟随后，模型随根对象平移和旋转。"));
             if (ImGui.BeginCombo("##Collider", body?.Name ?? none))
             {
                 if (ImGui.Selectable(none, body is null)) body = null;
@@ -243,13 +269,21 @@ internal sealed partial class ImGuiEditorWindow
                 _clothCollider = body?.Id;
                 ImGui.EndCombo();
             }
+            if (driver != null && body != null)
+            {
+                if (driver == body) _clothFollow = true;
+                ImGui.BeginDisabled(driver == body);
+                ImGui.Checkbox(UiText.Get("碰撞模型跟随挂点根对象"), ref _clothFollow);
+                ImGui.EndDisabled();
+            }
+            else _clothFollow = false;
             ImGui.TextWrapped(UiText.Get("需要在世界 XY 平面中填满单层矩形，宽高各 2–64 格。"));
             if (target.Components.FirstOrDefault(SceneComponentTypes.IsAnimation) is { } component &&
                 SceneComponentTypes.ReadAnimation(component).ClipAsset is { Length: > 0 } previous)
                 ImGui.TextWrapped(UiText.Get("绑定后替换当前引用，保留原文件") + " · " + previous);
             if (ImGui.Button(UiText.Get("烘焙并绑定新片段")))
             {
-                var plan = PrepareCloth(target, body, driver, floor, _clothFrames);
+                var plan = PrepareCloth(target, body, driver, floor, _clothFrames, _clothFollow);
                 BakeCloth(plan, target, _clothFrames, _clothWind, _clothGravity, floor, _clothCape);
             }
         }

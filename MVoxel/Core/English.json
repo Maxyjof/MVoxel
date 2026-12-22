@@ -5414,5 +5414,22 @@
   "请检查源和目标的关节层级、网格模型与枢轴。": "Check the joint hierarchy, grid models and pivots on the source and target.",
   "两骨柔性蒙皮": "Two-bone skinning",
   "过渡半径": "Blend radius",
-  "按中间关节距离混合两段，半径为零时保持刚性": "Blend segments by distance from the middle joint. Zero keeps them rigid."
+  "按中间关节距离混合两段，半径为零时保持刚性": "Blend segments by distance from the middle joint. Zero keeps them rigid.",
+  "身体碰撞模型标识": "Body collider ID",
+  "身体碰撞模型名称": "Body collider name",
+  "身体碰撞模型": "Body collider",
+  "关节避开此模型的包围盒，盒子跟随位置轨移动。": "Joints avoid this model's bounding box as it follows the position track.",
+  "关节无法避开碰撞盒，请调整碰撞模型或骨长。": "A joint cannot clear the collision box. Adjust the collider or link length.",
+  "初始关节位于身体碰撞盒内，请先分开。": "An initial joint is inside the body collider. Separate them before baking.",
+  "身体碰撞模型不能是当前骨链的部件。": "Choose a body collider outside this chain.",
+  "碰撞模型标识": "Collider model ID",
+  "碰撞模型名称": "Collider model name",
+  "碰撞模型": "Collider",
+  "碰撞模型跟随挂点根对象": "Collider follows anchor driver",
+  "按角色根对象相对首帧的位置和格旋转烘焙。": "Use the root's position and grid rotation relative to frame zero.",
+  "挂点跟随需要已绑定位置轨或格旋转轨的网格根对象。": "Choose a grid root with a position or grid rotation track.",
+  "旋转枢轴距布片左上角不能超过 128 格，请移近挂点。": "Move the rotation pivot within 128 cells of the top left corner.",
+  "动态碰撞需要同时选择挂点跟随对象和碰撞模型。": "Select both an anchor driver and a collider for dynamic collisions.",
+  "默认使用静态形状。开启跟随后，模型随根对象平移和旋转。": "Static by default. Enable following to move and turn with the root.",
+  "布片被夹在碰撞模型和地面之间，请调整轨道或降低地面。": "Cloth is trapped between the collider and ground. Adjust the track or lower the ground."
 }
