@@ -178,6 +178,9 @@ internal sealed partial class ImGuiEditorWindow
     private static EditorCommandEntry[] TwoBoneIkCommands() =>
     [
         .. ContactCommands(),
+        new("rig.display", UiText.Get("动画片段"), UiText.Get("显示骨骼"), UiText.Get("指定末端模型，切换场景中的骨骼显示"),
+        [.. TargetIdOrName, Param("enabled", "boolean", false, UiText.Get("显示骨骼")),
+            Param("pin", "boolean", false, UiText.Get("固定显示此链"))]),
         new("rig.inspect", UiText.Get("动画片段"), UiText.Get("读取两节骨骼"), UiText.Get("指定末端模型，读取上两级关节与绑定长度"), TargetIdOrName),
         new("rig.solve", UiText.Get("动画片段"), UiText.Get("两节 IK 摆姿"), UiText.Get("指定末端模型，按世界格坐标求解肘部或膝盖位置"),
         [
@@ -204,6 +207,16 @@ internal sealed partial class ImGuiEditorWindow
         else CellString(args, "id");
         var chain = FindIkChain(RequireObject(args)) ??
             throw new InvalidOperationException(UiText.Get("请选中连续三级网格模型的末端。"));
+        if (id == "rig.display")
+        {
+            var enabled = ReadBoolean(args, "enabled");
+            var pin = ReadBoolean(args, "pin");
+            if (enabled.HasValue) _showRig = enabled.Value;
+            if (pin == true) _pinnedRig = chain.End.Id;
+            else if (pin == false && _pinnedRig == chain.End.Id) _pinnedRig = null;
+            return new { enabled = _showRig, pinned = _pinnedRig == chain.End.Id,
+                selected = _selectedSceneObjectId == chain.End.Id };
+        }
         if (id is "rig.contacts" or "rig.contact") return ExecuteContactCommand(chain, id, args);
         var binding = BindIk(chain, CellBoolean(args, "rebind"));
         var lengths = new[] { TwoBoneIk.Difference(binding.UpperVector, default).Length,
@@ -233,6 +246,13 @@ internal sealed partial class ImGuiEditorWindow
         if (chain is null || !ImGui.TreeNode(UiText.Get("两节 IK 摆姿"))) return;
         try
         {
+            ImGui.Checkbox(UiText.Get("显示骨骼"), ref _showRig);
+            var pinned = _pinnedRig == item.Id;
+            if (ImGui.Checkbox(UiText.Get("固定显示此链"), ref pinned))
+            {
+                _pinnedRig = pinned ? item.Id : null;
+                if (pinned) _showRig = true;
+            }
             if (ImGui.Button(UiText.Get("读取当前姿势")) || _ikEndId != item.Id)
             {
                 _ikEndId = item.Id;

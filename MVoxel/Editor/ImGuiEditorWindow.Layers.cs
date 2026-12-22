@@ -8,6 +8,9 @@ internal sealed partial class ImGuiEditorWindow
     {
         if (_sceneDocument is { } layerDocument)
         {
+            ImGui.Checkbox(UiText.Get("显示骨骼"), ref _showRig);
+            if (_pinnedRig.HasValue && ImGui.Button(UiText.Get("取消固定骨骼"))) _pinnedRig = null;
+            ImGui.Separator();
             ImGui.TextUnformatted(UiText.Get("场景窗口可见图层"));
             ImGui.SetNextItemWidth(Math.Max(80F, ImGui.GetContentRegionAvail().X - 66F));
             ImGui.InputTextWithHint("##新建场景图层", UiText.Get("新图层名称"), ref _newSceneLayerName, 64, ImGuiInputTextFlags.AutoSelectAll);

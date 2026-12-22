@@ -6,6 +6,7 @@
 
 ## 摆姿、建模与布光
 
+- 选中末端自动显示骨骼。用 `rig.display {"name":"夹爪","enabled":true,"pin":true}` 固定显示，切换对象时保留；传 pin=false 取消固定。省略两个开关查询当前状态。
 - 在「机械臂工作台」调用 `rig.inspect {"name":"夹爪"}`。用 `rig.solve {"name":"夹爪","target":[12,10,0],"pole":[-18,40,0]}` 预览坐标，增加 `"commit":true` 应用。选择动画片段后用 `clip.onionSkin {"enabled":true,"gap":2}` 叠加前后帧枢轴。
 - `model.modifiers.set {"name":"待抓工件","items":[{"kind":"array","axis":"Z","count":3,"gap":1},{"kind":"mirror","axis":"X"}]}` 替换堆栈。`model.modifiers.get` 按同一名称查询源与结果。传空 items 清空。
 - 对已有片段用 `rig.contact {"name":"夹爪","from":0,"to":10,"pole":[-18,40,0],"commit":true}` 锁定末端，用 `rig.contacts {"name":"夹爪","frame":10}` 查看实际姿势。

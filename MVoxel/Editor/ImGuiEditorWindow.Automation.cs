@@ -643,7 +643,7 @@ internal sealed partial class ImGuiEditorWindow
             "ui.inspect" => InspectControls(payload),
             _ when commandId.StartsWith("ui.input", StringComparison.Ordinal) => ExecuteInputCommand(commandId, payload),
             "probe.fit" => ExecuteProbeFit(payload),
-            "rig.solve" or "rig.inspect" or "rig.contacts" or "rig.contact" => ExecuteTwoBoneIk(commandId, payload),
+            "rig.display" or "rig.solve" or "rig.inspect" or "rig.contacts" or "rig.contact" => ExecuteTwoBoneIk(commandId, payload),
             "model.modifiers.get" or "model.modifiers.set" or "model.modifiers.apply" => HandleModifierCommand(commandId, payload),
             "material.presets" => DescribeMaterialPresets(),
             "material.createPreset" => CreatePresetMaterial(payload),

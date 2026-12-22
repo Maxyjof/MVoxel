@@ -2567,6 +2567,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         DrawSceneWorldAxes(drawList, origin, size, camera);
         DrawClipOnionSkin(drawList, origin, size, camera);
         DrawSceneGizmos(drawList, origin, size, camera);
+        DrawRigOverlay(drawList, origin, size, camera);
         DrawSliceHandle(drawList, origin, size, camera);
 
         // 工具列在场景辅助线之后提交，避免轴线穿过图标。
