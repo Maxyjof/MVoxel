@@ -16,6 +16,8 @@ Create a project from **Neon Street**. Open the **Render** tab. Check the camera
 2. Set **Run OIDN** to **Manual**. Return to the view, hold the camera still and click **Denoise Now**. Once the result appears, choose **Original**, **Denoised** or **Split View** at the bottom.
 3. The left side shows the original and the right shows the result from the same samples. Drag the divider across the lettering and reflections. Double-click the divider to center it. If fine lines soften, lower **OIDN Blend** and denoise again. A value of 0 keeps the original and 1 uses the full result.
 
+![The same samples before and after OIDN in Split View](images/oidn/previewEN.jpg)
+
 The status shows samples per pixel (spp) for the processed image. The time in milliseconds covers the entire operation from image readback through CPU filtering to display, including time waiting for the view to update. Widen the view if the comparison controls or timing are hidden.
 
 For automatic updates, choose **After Sampling** or **Progressive**. Progressive mode first runs at **Start at Sample**, then tries again after each **Sample interval** and processes the final image when sampling finishes. A starting value at or above the sample limit gives only the final pass. **Interactive Fast Denoise** uses the GPU while you wait. OIDN still works from the raw samples.
