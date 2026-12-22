@@ -85,6 +85,8 @@ try {
             throw "Self-contained publish output missing content directory: $content"
         }
     }
+    # 固定 CPU 版发行物。缓存只放在被忽略的构建目录，每次使用均核对上游摘要。
+    & (Join-Path $repo 'tools\package-oidn.ps1') -Destination (Join-Path $package 'OIDN')
     $license = Join-Path $package 'Editor\Rendering\LICENSE.Bytesized.txt'
     if (-not (Test-Path -LiteralPath $license -PathType Leaf)) {
         throw "Self-contained publish output missing rendering license: $license"

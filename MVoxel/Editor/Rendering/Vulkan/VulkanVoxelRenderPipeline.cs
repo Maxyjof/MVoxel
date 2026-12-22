@@ -2032,18 +2032,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         var slot = AcquireRingSlot();
         UploadParameters(slot, parameters);
         var commandBuffer = _ringCommands[slot];
-        TransitionOutputToGeneral(commandBuffer);
         TransitionAccumulationToGeneral(commandBuffer);
+        RecordDisplayPass(api, commandBuffer, _ringSets[slot], widthPixels, heightPixels);
+        CommitRingSlot(slot);
+        parameters[VoxelRenderParameters.DisplayPass] = 0F;
+    }
+
+    // 调用方保证 binding 4 指向可读取的线性 HDR 图，来源可以是累积或离线降噪结果。
+    private void RecordDisplayPass(Vk api, CommandBuffer commandBuffer, DescriptorSet set, int widthPixels, int heightPixels)
+    {
+        TransitionOutputToGeneral(commandBuffer);
         TransitionGuideToGeneral(commandBuffer);
-        BindComputeTile(commandBuffer, _ringSets[slot], 0, 0, post: !_editingView);
+        BindComputeTile(commandBuffer, set, 0, 0, post: !_editingView);
         var groupX = ((uint)widthPixels + 7U) / 8U;
         var groupY = ((uint)heightPixels + 7U) / 8U;
         api.CmdDispatch(commandBuffer, groupX, groupY, 1);
         LastDispatchCount++;
-        LastWorkgroupCount += (long)groupX * (long)groupY;
+        LastWorkgroupCount += (long)groupX * groupY;
         TransitionOutputToShaderRead(commandBuffer);
-        CommitRingSlot(slot);
-        parameters[VoxelRenderParameters.DisplayPass] = 0F;
     }
 
     /// <summary>
@@ -2157,22 +2163,42 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     {
         var saveWatch = Stopwatch.StartNew();
         LastSaveKind = "HDR";
-        if (_context is null || _api is not { } api ||
+        if (_context is null || _api is null ||
             _accumulationImage.Handle == 0 || _outputWidth == 0 || _outputHeight == 0)
         {
             return false;
         }
 
-        var bytesPerPixel = 8; // R16G16B16A16 = 4 × half = 8 bytes
-        var byteCount = checked((ulong)_outputWidth * _outputHeight * (ulong)bytesPerPixel);
+        try
+        {
+            var rgb = ReadLinearHdr();
+            LastSaveReadbackMs = saveWatch.Elapsed.TotalMilliseconds;
+            var rgbe = RadianceImage.EncodeRgbe(rgb);
+            AtomicFile.WriteBytes(path, RadianceImage.ComposeRadiance((int)_outputWidth, (int)_outputHeight, rgbe));
+            LastSaveMs = saveWatch.Elapsed.TotalMilliseconds;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            MVoxelLog.Error("导出 Vulkan HDR 图像失败", exception);
+            return false;
+        }
+    }
+
+    // 直接从映射的 RGBA16F 解包为连续 RGB32F。A 为标准误，既不是颜色也不是透明度。
+    private float[] ReadLinearHdr()
+    {
+        var api = _api!;
+        var pixels = checked((int)(_outputWidth * _outputHeight));
+        var rgb = new float[checked(pixels * 3)];
+        var byteCount = checked((ulong)pixels * 8);
         var (stagingBuffer, stagingMemory) = CreateBuffer(
             byteCount,
             BufferUsageFlags.TransferDstBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
         try
         {
-            var pixels = new byte[checked((int)byteCount)];
-            _context.ExecuteImmediate(commandBuffer =>
+            _context!.ExecuteImmediate(commandBuffer =>
             {
                 // 累积图像常驻 General 布局，只需访问掩码屏障
                 ImageMemoryBarrier toTransfer = new()
@@ -2212,45 +2238,29 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     Image = _accumulationImage,
                     SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
                     SrcAccessMask = AccessFlags.TransferReadBit,
-                    DstAccessMask = AccessFlags.ShaderWriteBit
+                    DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit
                 };
                 api.CmdPipelineBarrier(commandBuffer, PipelineStageFlags.TransferBit,
                     PipelineStageFlags.ComputeShaderBit, 0, 0, null, 0, null, 1, in backToShader);
             });
-            LastSaveReadbackMs = saveWatch.Elapsed.TotalMilliseconds;
-
+            if (_context.IsDeviceLost) throw new InvalidOperationException("Vulkan device lost during HDR readback.");
             void* mapped = null;
             Check(api.MapMemory(_device, stagingMemory, 0, byteCount, 0, &mapped), UiText.Get("映射 HDR 导出暂存缓冲"));
             try
             {
-                Marshal.Copy((nint)mapped, pixels, 0, pixels.Length);
+                var source = new ReadOnlySpan<Half>(mapped, checked(pixels * 4));
+                for (int i = 0; i < pixels; i++)
+                {
+                    rgb[i * 3] = (float)source[i * 4];
+                    rgb[i * 3 + 1] = (float)source[i * 4 + 1];
+                    rgb[i * 3 + 2] = (float)source[i * 4 + 2];
+                }
+                return rgb;
             }
             finally
             {
                 api.UnmapMemory(_device, stagingMemory);
             }
-
-            // rgba16f → float RGB → RGBE
-            var rgbe = new byte[_outputWidth * _outputHeight * 4];
-            var halfSpan = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>(pixels.AsSpan());
-            for (var pixelIndex = 0; pixelIndex < _outputWidth * _outputHeight; pixelIndex++)
-            {
-                var r = (float)halfSpan[pixelIndex * 4];
-                var g = (float)halfSpan[pixelIndex * 4 + 1];
-                var b = (float)halfSpan[pixelIndex * 4 + 2];
-                var encoded = RadianceImage.EncodeRgbe([r, g, b]);
-                for (var channel = 0; channel < 4; channel++)
-                    rgbe[pixelIndex * 4 + channel] = encoded[channel];
-            }
-
-            AtomicFile.WriteBytes(path, RadianceImage.ComposeRadiance((int)_outputWidth, (int)_outputHeight, rgbe));
-            LastSaveMs = saveWatch.Elapsed.TotalMilliseconds;
-            return true;
-        }
-        catch (Exception exception)
-        {
-            MVoxelLog.Error("导出 Vulkan HDR 图像失败", exception);
-            return false;
         }
         finally
         {

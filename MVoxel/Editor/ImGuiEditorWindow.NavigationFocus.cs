@@ -289,7 +289,7 @@ internal sealed partial class ImGuiEditorWindow
         {
             if (!visited.Add(item.Id)) return;
             // 生成器对象的体素也存在 _objectVoxels 里，必须按实际体素外轮廓计算，否则聚焦会落到原点
-            if (_objectVoxels.TryGetWorld(item.Id, out var objectWorld))
+            if (SelectionWorld(item) is { } objectWorld)
             {
                 foreach (var cell in objectWorld.EnumerateOccupied()) IncludeVoxel(cell.Coordinate);
             }

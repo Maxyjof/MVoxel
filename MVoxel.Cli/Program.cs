@@ -83,6 +83,8 @@ internal static partial class Program
     {
         Console.WriteLine("MVoxel CLI");
         Console.WriteLine("  --mcp");
+        PrintQueueHelp();
+        Console.WriteLine("  --plugin-preflight <project> <plugin-id>   Preview dependency order and issues as JSON without activation.");
         Console.WriteLine("  --render-status   Show live offline GPU jobs as JSON.");
         Console.WriteLine("  --render <project> <shots.json> [--resume]   Render saved scene cameras to PNG without a window.");
         Console.WriteLine("      Use --resume from the first run to record and skip verified, completed shots.");
@@ -161,6 +163,8 @@ internal static partial class Program
             case "--render-status" when args.Length == 1:
                 Console.WriteLine(MVoxel.Editor.OfflineRenderer.Status());
                 return 0;
+            case "--plugin-preflight" when args.Length == 3: return RunPluginPreflight(args[1], args[2]);
+            case "--queue": return RunQueue(args);
             case "--render" when args.Length == 3 || (args.Length == 4 && args[3] == "--resume"):
                 MVoxel.Editor.OfflineRenderer.Render(args[1], args[2], resume: args.Length == 4);
                 return 0;

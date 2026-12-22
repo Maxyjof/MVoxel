@@ -317,6 +317,9 @@ public sealed class SceneObject
     /// </summary>
     public string Name { get; set; } = "Object";
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TwoBoneBinding? IkBinding { get; set; }
+
     /// <summary>
     /// 父对象 ID，null 表示场景根
     /// </summary>

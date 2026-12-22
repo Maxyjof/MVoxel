@@ -171,6 +171,8 @@ internal sealed partial class ImGuiEditorWindow
                 if (ImGui.MenuItem(UiText.Get("另存为动画片段"))) { SaveAnimationClipAs(root, animation, clip); return; }
                 ImGui.Separator();
                 DrawClipSettings(root, animation, clip);
+                ImGui.Separator();
+                DrawOnionSkinOptions();
             }
             finally { ImGui.EndPopup(); }
         }

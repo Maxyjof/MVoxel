@@ -4,7 +4,16 @@
 
 完整模式用 `tools/list` 获取工具及参数。客户端工具数量受限时加 `--compact`，用 `editor.commands` 查询，再通过 `editor.exec` 调用。例如查询 `{"prefix":"clip.","limit":10,"offset":0}`，再调用 `{"commandId":"clip.list","arguments":{}}`。可按 category 分类或用 query 搜索编号、标题和描述。离线 project.info 读取磁盘项目，当前编辑器的同名命令从 editor.exec 进入。
 
+## 摆姿、建模与布光
+
+- 在「机械臂工作台」调用 `rig.inspect {"name":"夹爪"}`。用 `rig.solve {"name":"夹爪","target":[12,10,0],"pole":[-18,40,0]}` 预览坐标，增加 `"commit":true` 应用。选择动画片段后用 `clip.onionSkin {"enabled":true,"gap":2}` 叠加前后帧枢轴。
+- `model.modifiers.set {"name":"待抓工件","items":[{"kind":"array","axis":"Z","count":3,"gap":1},{"kind":"mirror","axis":"X"}]}` 替换堆栈。`model.modifiers.get` 按同一名称查询源与结果。传空 items 清空。
+- `material.presets` 列出可用预设。`material.createPreset {"preset":"frosted-glass","path":"Materials/Frost.material"}` 新建磨砂玻璃，路径相对 Assets。
+- 在「探针 GI 中庭」使用 `probe.fit {"padding":3}` 预览覆盖范围和射线数，附加 `"commit":true` 应用。多个探针时指定 id 或 name。
+
 ## 多工程无窗口渲染
+
+需要按优先级执行多个清单、重启后继续或保持后台等待时，参阅[持久渲染队列](任务队列.md)。
 
 需要支持 Vulkan 的 GPU。把下列数组保存为 UTF-8 的 shots.json。把相机名换成启动场景里唯一的、启用了相机组件的对象名称。输出不会覆盖已有文件。
 
@@ -29,6 +38,8 @@
 - 在另一个终端用 --render-status 或 MCP 的 `render.status`（无参数）查询同一份程序目录下的离线作业。绿色包的任务状态位于 MVoxelData/Temp/RenderJobs。不同解压目录的程序仍共用 GPU 槽位，各自显示本目录的任务。queued 表示等待槽位，loading 表示读工程，waitingForMemory 时可根据 availableMiB 和 neededMiB 改排轻量工作。rendering 包含管线准备，开始采样后约每秒更新 samples。index 从 0 开始。进程退出后条目消失，完成情况以命令输出的 completed、skipped、failed 和退出码为准。
 
 自适应采样只对上限至少 256 的路径追踪生效。render.settings.set 和 editor.captureView 均支持 adaptiveSampling，后者只覆盖本次截图。editor.captureStatus 返回实际启用状态。samples 是全图进度，每像素正式样本数可为上限的一半、四分之三或全额。
+
+光追镜头可设 `"oidn":true` 使用 [Intel Open Image Denoise 的 CPU 降噪](../engineering/rendering/OIDN.md)。它优先于 denoise，只在最终出图时执行。实时镜头不支持此项。
 
 ### 从未完成的镜头继续
 

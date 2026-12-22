@@ -22,6 +22,9 @@ internal sealed partial class ImGuiEditorWindow
 
     private void ResetProjectAnimation()
     {
+        _onionEnabled = false;
+        _onionGap = 2;
+        _onionPivots.Clear();
         StopAnimationPreview();
         ResetClipSelection();
         _recordingBaseline = null;

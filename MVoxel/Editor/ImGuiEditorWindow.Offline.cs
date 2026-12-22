@@ -42,7 +42,8 @@ internal sealed partial class ImGuiEditorWindow
             settings.PathTracingEnabled = shot.PathTracing;
             settings.PathMaxAccumulatedSamples = shot.Samples;
             settings.PathSamplesPerFrame = 1;
-            settings.PathDenoising = shot.Denoise;
+            if (shot.Oidn) OidnDenoiser.EnsureAvailable();
+            settings.PathDenoising = shot.Denoise && !shot.Oidn;
             settings.PathAdaptiveSampling = shot.AdaptiveSampling;
             var camera = ToSceneCamera(obj) with { FieldOfViewDegrees = settings.CameraFovDegrees, Orthographic = false };
             static Vector3 V(OpenTK.Mathematics.Vector3 v) => new(v.X, v.Y, v.Z);
@@ -50,6 +51,11 @@ internal sealed partial class ImGuiEditorWindow
             EnvironmentFrame.Resolve(settings, pos, 0);
             if (previousMask != mask || composed is null)
             {
+                foreach (var entry in ObjectVoxelStore.GetVisibleEntries(scene, mask, false))
+                    if (entry.Recipe.ValueKind != System.Text.Json.JsonValueKind.Undefined &&
+                        store.TryGetWorld(entry.ObjectId, out var source) &&
+                        VoxelModifiers.Error(byId[entry.ObjectId], source) is { } issue)
+                        throw new InvalidDataException($"{byId[entry.ObjectId].Name}: {issue}");
                 previousMask = mask;
                 composed = store.Compose(scene, mask, false,
                     remap: (id, value) => RemapRuntimeMaterial(map.SlotsByObject, map.Materials, id, value));
@@ -95,6 +101,7 @@ internal sealed partial class ImGuiEditorWindow
                 }
             } while (shot.PathTracing ? pipeline.AccumulatedSamples < shot.Samples :
                 progressive && pipeline.RealtimeConvergedFrames < settings.SunAccumulationFrames - 1);
+            if (shot.Oidn) pipeline.DenoiseOfflineOidn(shot.Samples);
             Directory.CreateDirectory(Path.GetDirectoryName(shot.Path)!);
             var temp = shot.Path + "." + Guid.NewGuid().ToString("N") + ".png";
             try

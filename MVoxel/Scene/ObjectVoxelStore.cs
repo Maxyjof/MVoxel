@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MVoxel.Core;
 using MVoxel.Voxels;
 
@@ -14,6 +15,36 @@ internal sealed class ObjectVoxelStore
     private const int ParallelComposeThreshold = 64 * 1024;
 
     private readonly Dictionary<StableId, VoxelWorld> _objects = new();
+    private sealed record Evaluated(VoxelWorld Source, int Version, string Recipe, VoxelWorld Result);
+    private readonly Dictionary<StableId, Evaluated> _evaluated = new();
+
+    /// <summary>仅供只读合成、选取和预览。模型编辑及持久化始终访问 _objects。</summary>
+    internal VoxelWorld? GetEvaluatedWorld(SceneObject obj) =>
+        EvaluatedWorld(obj.Id, VoxelModifiers.Recipe(obj));
+
+    private VoxelWorld? EvaluatedWorld(StableId id, JsonElement recipe, CancellationToken cancellation = default)
+    {
+        if (!_objects.TryGetValue(id, out var source)) return null;
+        if (recipe.ValueKind == JsonValueKind.Undefined)
+        {
+            _evaluated.Remove(id);
+            return source;
+        }
+        var version = source.ContentVersion;
+        var key = recipe.GetRawText();
+        if (_evaluated.TryGetValue(id, out var cached) && ReferenceEquals(source, cached.Source) &&
+            version == cached.Version && key == cached.Recipe) return cached.Result;
+        VoxelWorld result;
+        try { result = VoxelModifiers.Evaluate(recipe, source, cancellation); }
+        catch (InvalidDataException)
+        {
+            // 无法解释的配方保留在场景里，检查器报告问题，编辑器仍允许修复源模型。
+            result = source;
+        }
+        if (source.ContentVersion != version) throw new InvalidOperationException(UiText.Get("拆分期间体素世界发生变化，请重新尝试"));
+        _evaluated[id] = new(source, version, key, result);
+        return result;
+    }
 
     /// <summary>
     /// 将非重叠合并世界按对象归属拆分为独立世界
@@ -67,7 +98,7 @@ internal sealed class ObjectVoxelStore
     internal void SetWorld(StableId id, VoxelWorld world)
     {
         ArgumentNullException.ThrowIfNull(world);
-        _objects[id] = world.Clone();
+        AssignWorld(id, world.Clone());
     }
 
     /// <summary>
@@ -81,6 +112,7 @@ internal sealed class ObjectVoxelStore
     internal void AssignWorld(StableId id, VoxelWorld world)
     {
         ArgumentNullException.ThrowIfNull(world);
+        _evaluated.Remove(id);
         _objects[id] = world;
     }
 
@@ -97,15 +129,23 @@ internal sealed class ObjectVoxelStore
         }
     }
 
-    internal bool Remove(StableId id) => _objects.Remove(id);
+    internal bool Remove(StableId id)
+    {
+        _evaluated.Remove(id);
+        return _objects.Remove(id);
+    }
 
-    internal void Clear() => _objects.Clear();
+    internal void Clear()
+    {
+        _evaluated.Clear();
+        _objects.Clear();
+    }
 
     internal Dictionary<StableId, VoxelWorld> CaptureReferences() => new(_objects);
 
     internal void RestoreReferences(Dictionary<StableId, VoxelWorld> worlds)
     {
-        _objects.Clear();
+        Clear();
         foreach (var (id, world) in worlds) _objects.Add(id, world);
     }
 
@@ -220,7 +260,8 @@ internal sealed class ObjectVoxelStore
                 var layer = scene.SortingLayerNames.FindIndex(name =>
                     string.Equals(name, sortingLayerName, StringComparison.Ordinal));
                 if (layer < 0) layer = scene.SortingLayerNames.IndexOf("默认");
-                entries.Add(new ObjectVoxelRenderEntry(item.Id, Math.Max(0, layer), sortingOrder));
+                entries.Add(new ObjectVoxelRenderEntry(item.Id, Math.Max(0, layer), sortingOrder,
+                    VoxelModifiers.Recipe(component)));
             }
             foreach (var child in byParent[item.Id]) Visit(child, visible);
         }
@@ -235,9 +276,10 @@ internal sealed class ObjectVoxelStore
     internal VoxelWorld Compose(SceneDocument scene, uint cameraMask, bool useSceneVisibility,
         CancellationToken cancellation = default, Func<StableId, VoxelValue, VoxelValue>? remap = null,
         IDictionary<ChunkCoord64, StableId>? chunkOwners = null,
-        StableId shiftObjectId = default, VoxelCoord64 shift = default, StableId excludeObjectId = default) =>
+        StableId shiftObjectId = default, VoxelCoord64 shift = default, StableId excludeObjectId = default,
+        StableId sourceOnlyId = default) =>
         Compose(GetVisibleEntries(scene, cameraMask, useSceneVisibility), cancellation, remap, chunkOwners,
-            shiftObjectId, shift, excludeObjectId);
+            shiftObjectId, shift, excludeObjectId, sourceOnlyId);
 
     /// <summary>
     /// 构建渲染表面接收图层快照。排序与 Compose 一致，重叠位置以后绘制对象为准；
@@ -262,7 +304,8 @@ internal sealed class ObjectVoxelStore
             if (!layers.TryGetValue(entry.value.ObjectId, out var layer) || layer is < 0 or >= 32 ||
                 !sources.TryGetValue(entry.value.ObjectId, out var source)) continue;
             var processed = 0;
-            foreach (var (coordinate, _) in source.World.EnumerateOccupied())
+            var evaluated = EvaluatedWorld(entry.value.ObjectId, entry.value.Recipe, cancellation) ?? source.World;
+            foreach (var (coordinate, _) in evaluated.EnumerateOccupied())
             {
                 if ((processed++ & 4095) == 0) cancellation.ThrowIfCancellationRequested();
                 result[coordinate] = (byte)layer;
@@ -279,7 +322,7 @@ internal sealed class ObjectVoxelStore
     /// 查询指定位置最终可见的对象和体素，与合成顺序保持一致
     /// </summary>
     internal bool TryGetVisibleVoxel(SceneDocument scene, uint cameraMask, bool useSceneVisibility,
-        VoxelCoord64 coordinate, out StableId owner, out VoxelValue value)
+        VoxelCoord64 coordinate, out StableId owner, out VoxelValue value, StableId sourceOnlyId = default)
     {
         var entries = GetVisibleEntries(scene, cameraMask, useSceneVisibility);
         foreach (var entry in entries.Select((item, index) => (item, index))
@@ -287,7 +330,10 @@ internal sealed class ObjectVoxelStore
                      .ThenByDescending(item => item.item.SortingOrder)
                      .ThenByDescending(item => item.index))
         {
-            if (!_objects.TryGetValue(entry.item.ObjectId, out var world) ||
+            var world = entry.item.ObjectId == sourceOnlyId
+                ? _objects.GetValueOrDefault(sourceOnlyId)
+                : EvaluatedWorld(entry.item.ObjectId, entry.item.Recipe);
+            if (world is null ||
                 !world.TryGet(coordinate, out value)) continue;
             owner = entry.item.ObjectId;
             return true;
@@ -301,7 +347,7 @@ internal sealed class ObjectVoxelStore
         SceneDocument scene, uint cameraMask, bool useSceneVisibility, IReadOnlyCollection<VoxelCoord64> coordinates)
     {
         var entries = GetVisibleEntries(scene, cameraMask, useSceneVisibility)
-            .Select((value, index) => (value, index))
+            .Select((value, index) => (value, index, world: EvaluatedWorld(value.ObjectId, value.Recipe)))
             .OrderByDescending(item => item.value.SortingLayer)
             .ThenByDescending(item => item.value.SortingOrder)
             .ThenByDescending(item => item.index)
@@ -310,7 +356,7 @@ internal sealed class ObjectVoxelStore
         foreach (var coordinate in coordinates)
         foreach (var entry in entries)
         {
-            if (!_objects.TryGetValue(entry.value.ObjectId, out var world) ||
+            if (entry.world is not { } world ||
                 !world.TryGet(coordinate, out var value)) continue;
             result[coordinate] = (entry.value.ObjectId, value);
             break;
@@ -328,7 +374,7 @@ internal sealed class ObjectVoxelStore
                      .ThenBy(item => item.value.SortingOrder)
                      .ThenBy(item => item.index))
         {
-            if (!_objects.TryGetValue(entry.value.ObjectId, out var world) ||
+            if (EvaluatedWorld(entry.value.ObjectId, entry.value.Recipe) is not { } world ||
                 !world.TryGetChunk(coordinate, out _)) continue;
             owner = entry.value.ObjectId;
         }
@@ -347,7 +393,8 @@ internal sealed class ObjectVoxelStore
     internal VoxelWorld Compose(IEnumerable<ObjectVoxelRenderEntry> entries, CancellationToken cancellation = default,
         Func<StableId, VoxelValue, VoxelValue>? remap = null,
         IDictionary<ChunkCoord64, StableId>? chunkOwners = null,
-        StableId shiftObjectId = default, VoxelCoord64 shift = default, StableId excludeObjectId = default)
+        StableId shiftObjectId = default, VoxelCoord64 shift = default, StableId excludeObjectId = default,
+        StableId sourceOnlyId = default)
     {
         var chunks = new System.Collections.Concurrent.ConcurrentDictionary<ChunkCoord64, SparseVoxelChunk>();
         var owners = chunkOwners is null ? null : new System.Collections.Concurrent.ConcurrentDictionary<ChunkCoord64, StableId>();
@@ -360,8 +407,11 @@ internal sealed class ObjectVoxelStore
             // 拖动实例预览把目标对象单独交给加速结构实例，静态世界必须排除它，
             // 否则旧位置的几何会和实例位置的新几何同时出现
             if (excludeObjectId != StableId.Empty && entry.value.ObjectId == excludeObjectId) continue;
-            if (!_objects.TryGetValue(entry.value.ObjectId, out var world)) continue;
             var objectId = entry.value.ObjectId;
+            var world = objectId == sourceOnlyId
+                ? _objects.GetValueOrDefault(sourceOnlyId)
+                : EvaluatedWorld(objectId, entry.value.Recipe, cancellation);
+            if (world is null) continue;
             var sourceChunks = world.SnapshotChunks();
             if (sourceChunks.Count == 0) continue;
             // 拖动预览只给目标对象叠加平移，其余对象照旧
@@ -465,4 +515,5 @@ internal sealed class ObjectVoxelStore
     private static long FloorMod(long value, long divisor) => value - FloorDiv(value, divisor) * divisor;
 }
 
-internal readonly record struct ObjectVoxelRenderEntry(StableId ObjectId, int SortingLayer, int SortingOrder);
+internal readonly record struct ObjectVoxelRenderEntry(StableId ObjectId, int SortingLayer, int SortingOrder,
+    JsonElement Recipe = default);

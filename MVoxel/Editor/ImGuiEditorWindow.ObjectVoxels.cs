@@ -268,6 +268,10 @@ internal sealed partial class ImGuiEditorWindow
     private bool TryApplyIncrementalObjectEdit(StableId objectId, IReadOnlyCollection<VoxelCoord64> changedCells)
     {
         if (_sceneDocument is null || changedCells.Count == 0 || _sceneGizmoGridDragObjectId is not null) return false;
+        // 源包围盒的改变可能移动所有副本，单笔格子列表无法描述完整变化。
+        if (_sceneDocument.Objects.FirstOrDefault(item => item.Id == objectId) is { } edited &&
+            VoxelModifiers.Recipe(edited).ValueKind != System.Text.Json.JsonValueKind.Undefined) return false;
+        if (_composedWorlds.Any(entry => entry.SourceOnlyId != StableId.Empty)) return false;
         var contexts = new List<(VoxelWorld World, uint Mask, bool SceneVisibility,
             IReadOnlyDictionary<ChunkCoord64, StableId>? Owners)>();
         void AddContext(VoxelWorld world, uint mask, bool sceneVisibility,

@@ -13,7 +13,7 @@ public static class OfflineRenderer
 {
     internal sealed record Shot(string Camera, string Path, int Width = 1280, int Height = 720,
         int Samples = 128, bool PathTracing = true, bool Denoise = true, string? Project = null, int ReserveMiB = 256,
-        bool AdaptiveSampling = false);
+        bool AdaptiveSampling = false, bool Oidn = false);
     private sealed record Receipt(Guid Renderer, Shot Shot, string ProjectSha256, string PngSha256);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
@@ -103,6 +103,8 @@ public static class OfflineRenderer
                 s.ReserveMiB is < 0 or > 131072 || s.Width is < 16 or > 8192 || s.Height is < 16 or > 8192 || s.Samples is < 1 or > 16384 ||
                 !s.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"Invalid camera, PNG path, size or samples at index {i}.");
+            if (s.Oidn && !s.PathTracing)
+                throw new ArgumentException($"OIDN requires path tracing at index {i}.");
             var path = Path.GetFullPath(s.Path, root);
             if (!paths.Add(path) || (!resume && File.Exists(path))) throw new IOException($"Output already exists or repeated: {path}");
             shots[i] = s with { Path = path, Project = s.Project is null ? Path.GetFullPath(project) : Path.GetFullPath(s.Project, root) };
@@ -128,7 +130,7 @@ public static class OfflineRenderer
             var shot = shots[index];
             if (samples is null) { lastFree = availableMiB; lastNeed = neededMiB; }
             var line = JsonSerializer.Serialize(new { pid = self.Id, started, state, index, count = shots.Length,
-                shot.Project, shot.Camera, shot.Path, shot.Width, shot.Height, shot.ReserveMiB, shot.PathTracing, shot.AdaptiveSampling,
+                shot.Project, shot.Camera, shot.Path, shot.Width, shot.Height, shot.ReserveMiB, shot.PathTracing, shot.AdaptiveSampling, shot.Oidn,
                 availableMiB = lastFree, neededMiB = lastNeed, samples, target = shot.PathTracing ? shot.Samples : 0 }, Json);
             if (publish)
             {
@@ -204,7 +206,7 @@ public static class OfflineRenderer
                     : shots[index..end];
                 ImGuiEditorWindow.RenderOffline(context, batch, (voxels, shot) =>
                 {
-                    long need = 192L + shot.ReserveMiB + (shot.Width * (long)shot.Height * 96 + voxels * 96) / 1048576;
+                    long need = 192L + shot.ReserveMiB + (shot.Width * (long)shot.Height * (shot.Oidn ? 112 : 96) + voxels * 96) / 1048576;
                     var wait = Stopwatch.StartNew();
                     long? free = budget ? AvailableMiB(context) : null;
                     while (free < need)

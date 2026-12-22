@@ -83,6 +83,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.EndCombo();
         }
         var selectedProbe = probes[selectedIndex];
+        DrawProbeFit(selectedProbe.item, selectedProbe.component);
         var data = SceneComponentTypes.ReadProbeVolume(selectedProbe.component);
         ImGui.SeparatorText(selectedProbe.item.Name);
         ImGui.Text(UiText.Format($"尺寸 {data.SizeX:0.##} × {data.SizeY:0.##} × {data.SizeZ:0.##} · 密度 {data.Density:0.##}"));
@@ -302,6 +303,8 @@ internal sealed partial class ImGuiEditorWindow
             {
                 if (!SceneComponentTypes.IsVoxelModel(component)) continue;
                 hash.Add(component.Enabled);
+                var recipe = VoxelModifiers.Recipe(component);
+                if (recipe.ValueKind != JsonValueKind.Undefined) hash.Add(recipe.GetRawText());
                 if (_objectVoxels.TryGetWorld(sceneObject.Id, out var world)) hash.Add(world.ContentVersion);
             }
         }

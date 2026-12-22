@@ -781,6 +781,7 @@ internal static class TemplateScenes
             TemplateKit.Box(world, x, 2, z, x, 13, z, Paint(new Rgba32(58, 64, 78)), seed);
         }
 
+        MaterialPresetLibrary.AddLabSamples(world);
         return world;
     }
 

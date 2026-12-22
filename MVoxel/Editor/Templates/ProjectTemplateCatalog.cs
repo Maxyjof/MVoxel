@@ -126,6 +126,8 @@ public enum ProjectTemplateId
     SunlitBath,
     EspressoBar,
     TidalPoint,
+    NeonStreet,
+    RobotArm,
 }
 
 /// <summary>
@@ -149,6 +151,8 @@ public static class ProjectTemplateCatalog
     private static readonly ProjectTemplateDefinition[] Definitions =    [
         new(ProjectTemplateId.Empty, "空", "创建没有场景对象的空项目。", "从零开始", "起步"),
         new(ProjectTemplateId.SnowInn, "雪松旅店", "蓝调暮色下的山间旅店。", "灯光 · 雪景 · 景深", "中型"),
+        new(ProjectTemplateId.NeonStreet, "雨夜霓虹商业街", "雨中的面馆、唱片店与高架电车。", "雨夜 · 霓虹 · 湿面反射", "中型"),
+        new(ProjectTemplateId.RobotArm, "机械臂工作台", "选中夹爪，以 (12, 10, 0) 为目标、(-18, 40, 0) 为弯向，对准传送带上的工件。", "两节 IK · 父子层级 · 枢轴", "小型"),
         new(ProjectTemplateId.SunlitBath, "晨光浴室", "百叶窗、洗手盆、镜前灯与圆镜。", "镜面 · 水 · 体积光", "中型"),
         new(ProjectTemplateId.EspressoBar, "复古咖啡吧", "双头咖啡机、手摇磨豆机与陶瓷杯。", "金属 · 陶瓷 · 景深", "中型"),
         new(ProjectTemplateId.TidalPoint, "海岸灯塔", "岩石海岸、灯塔、守塔人小屋与浪花。", "海岸 · 暮光 · 远雾", "中型"),
@@ -206,7 +210,7 @@ public static class ProjectTemplateCatalog
             ProjectTemplateId.CloudAndFog or ProjectTemplateId.WaterStudy => "材质与渲染",
         ProjectTemplateId.WorldOcean or
             ProjectTemplateId.WorldMist or ProjectTemplateId.WorldSunset or ProjectTemplateId.WeatherRain or ProjectTemplateId.WeatherSnow or ProjectTemplateId.WeatherStorm or ProjectTemplateId.WeatherHeatHaze => "环境与天气",
-        ProjectTemplateId.SnowInn or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint or
+        ProjectTemplateId.RobotArm or ProjectTemplateId.NeonStreet or ProjectTemplateId.SnowInn or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint or
         ProjectTemplateId.Showcase or ProjectTemplateId.Architecture or ProjectTemplateId.MoonbaseOutpost or
             ProjectTemplateId.ClockworkConservatory or ProjectTemplateId.DesertCaravanserai => "建模与场景",
         ProjectTemplateId.ProceduralTerrain or ProjectTemplateId.MinecraftValley or ProjectTemplateId.SparseWorld or
@@ -296,10 +300,19 @@ public static class ProjectTemplateCatalog
             {
                 Xianxia.XianxiaWorld.Populate(project, materialSlots, report);
             }
-            else if (id is ProjectTemplateId.SnowInn or ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint)
+            else if (id == ProjectTemplateId.RobotArm)
+            {
+                RobotArm.Populate(project, settings.RenderSettings, materialSlots);
+            }
+            else if (id is ProjectTemplateId.NeonStreet or ProjectTemplateId.SnowInn or ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint)
             {
                 var parts = new List<SceneModelPart>();
-                var layers = id == ProjectTemplateId.SnowInn ? SnowInn.Build() : StudioScenes.Build(id);
+                var layers = id switch
+                {
+                    ProjectTemplateId.NeonStreet => NeonStreet.Build(),
+                    ProjectTemplateId.SnowInn => SnowInn.Build(),
+                    _ => StudioScenes.Build(id),
+                };
                 foreach (var (name, world) in layers)
                 {
                     string file = name + ".mvmodel";
@@ -619,6 +632,8 @@ public static class ProjectTemplateCatalog
             ProjectTemplateId.DefaultRoom => TemplateScenes.BuildDefaultRoom(),
             ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint => StudioScenes.Preview(id),
             ProjectTemplateId.SnowInn => SnowInn.Preview(),
+            ProjectTemplateId.NeonStreet => NeonStreet.Preview(),
+            ProjectTemplateId.RobotArm => RobotArm.Preview(),
             ProjectTemplateId.GlassStudy => TemplateScenes.BuildGlassStudy(),
             ProjectTemplateId.GlassShowcase => TemplateScenes.BuildGlassShowcase(),
             ProjectTemplateId.CornellBox => TemplateScenes.BuildCornellBox(),
@@ -663,6 +678,7 @@ public static class ProjectTemplateCatalog
             At(TemplateKit.SlotMetal, new() { Name = "抛光金属", Roughness = .12F, Metallic = 1F }),
             At(TemplateKit.SlotGlow, new() { Name = "灯与炉", EmissiveScale = 6F }),
         };
+        if (id == ProjectTemplateId.NeonStreet) NeonStreet.Materials(materials);
         if (id is ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint)
         {
             materials.Add(At(StudioScenes.Porcelain, new MaterialAsset { Name = "釉面", Roughness = .22F, Metallic = 0 }));
@@ -753,6 +769,7 @@ public static class ProjectTemplateCatalog
         }
         if (id == ProjectTemplateId.MaterialLab)
         {
+            materials.AddRange(MaterialPresetLibrary.LabMaterials());
             for (var step = 0; step < 5; step++)
             {
                 materials.Add(At(5 + step, new MaterialAsset
@@ -1017,15 +1034,26 @@ public static class ProjectTemplateCatalog
             case ProjectTemplateId.LodPlayground:
                 settings.DefaultRenderPreset = Get(id).Name;
                 break;
+            case ProjectTemplateId.RobotArm:
+                settings.DefaultRenderPreset = Get(id).Name;
+                RobotArm.Light(settings.RenderSettings);
+                settings.ExportRenderSettings = settings.RenderSettings.CloneForExport();
+                break;
             case ProjectTemplateId.SunlitBath:
             case ProjectTemplateId.EspressoBar:
             case ProjectTemplateId.TidalPoint:
+            case ProjectTemplateId.NeonStreet:
                 settings.DefaultRenderPreset = Get(id).Name;
                 settings.RenderAspectPresets.Add(new() { Id = "studio32", Name = "3:2", Width = 3, Height = 2 });
                 settings.RenderAspectPresetId = "studio32";
                 settings.RenderResolutionPresets.Add(new() { Id = "studio", Name = "1500 × 1000", Width = 1500, Height = 1000 });
                 settings.RenderResolutionPresetId = "studio";
-                StudioScenes.Light(id, settings.RenderSettings);
+                if (id == ProjectTemplateId.NeonStreet)
+                {
+                    NeonStreet.Light(settings.RenderSettings);
+                    settings.ExportRenderSettings = settings.RenderSettings.CloneForExport();
+                }
+                else StudioScenes.Light(id, settings.RenderSettings);
                 break;
             case ProjectTemplateId.SnowInn:
                 settings.DefaultRenderPreset = Get(id).Name;
@@ -1073,7 +1101,7 @@ public static class ProjectTemplateCatalog
                 settings.RenderSettings.PathMetalness = .28F;
                 settings.RenderSettings.PathSpecularF0 = .08F;
                 settings.RenderSettings.TransmissiveAbsorption = .42F;
-                settings.RenderSettings.EmissiveIntensity = 22F;
+                settings.RenderSettings.EmissiveIntensity = 3F;
                 settings.RenderSettings.PathDenoiseStrength = .65F;
                 break;
             case ProjectTemplateId.PaletteWorkshop:
@@ -1387,6 +1415,11 @@ public static class ProjectTemplateCatalog
             positions[0] = new Double3(67, 98, 148);
             target = new Vector3(-2, 81, 1);
         }
+        if (template.Id == ProjectTemplateId.NeonStreet)
+        {
+            positions[0] = new Double3(3, 15, 112);
+            target = new Vector3(0, 18, 3);
+        }
         if (template.Id == ProjectTemplateId.EspressoBar)
         {
             positions[0] = new Double3(47, 89, 176);
@@ -1449,7 +1482,7 @@ public static class ProjectTemplateCatalog
                     FieldOfViewDegrees = 62F,
                     PostProcess = CreateProbeGiPostProcess(),
                 })
-                : template.Id is ProjectTemplateId.SnowInn or ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint
+                : template.Id is ProjectTemplateId.NeonStreet or ProjectTemplateId.SnowInn or ProjectTemplateId.SunlitBath or ProjectTemplateId.EspressoBar or ProjectTemplateId.TidalPoint
                     ? SceneComponentTypes.CreateCamera(CameraComponentData.Default with { FieldOfViewDegrees = 40F })
                     : SceneComponentTypes.CreateCamera());
         }

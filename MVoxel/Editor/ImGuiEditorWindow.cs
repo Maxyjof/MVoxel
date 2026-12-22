@@ -2565,6 +2565,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
         // ImGui 绘制列表没有场景深度，轴线在体素图像之后提交并按体素射线裁剪遮挡段
         DrawSceneWorldAxes(drawList, origin, size, camera);
+        DrawClipOnionSkin(drawList, origin, size, camera);
         DrawSceneGizmos(drawList, origin, size, camera);
         DrawSliceHandle(drawList, origin, size, camera);
 
@@ -5604,6 +5605,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         if (SceneComponentTypes.IsTransform(component))
         {
             DrawTransformInputs(selectedObject);
+            DrawTwoBoneIk(selectedObject);
             return;
         }
 
@@ -5680,6 +5682,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             var voxelCount = _objectVoxels.TryGetWorld(selectedObject.Id, out var objectWorld)
                 ? objectWorld.OccupiedVoxelCount : data.VoxelCount;
             ImGui.TextDisabled($"{voxelCount:N0}");
+            DrawVoxelModifiers(selectedObject);
             DrawModelBoolean(selectedObject);
             DrawModelMaterialSlots(selectedObject);
             if (changed)
@@ -7558,6 +7561,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         {
             target.Name = source.Name;
             target.ParentId = source.ParentId;
+            target.IkBinding = source.IkBinding;
             target.Visible = source.Visible;
             target.Locked = source.Locked;
             target.LayerIndex = source.LayerIndex;

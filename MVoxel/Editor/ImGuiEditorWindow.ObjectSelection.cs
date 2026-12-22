@@ -131,7 +131,7 @@ internal sealed partial class ImGuiEditorWindow
     {
         minimum = new Vector2(float.MaxValue);
         maximum = new Vector2(float.MinValue);
-        if (!_objectVoxels.TryGetWorld(item.Id, out var world) ||
+        if (SelectionWorld(item) is not { } world ||
             !world.TryGetBounds(out var boundsMinimum, out var boundsMaximum)) return false;
         for (var index = 0; index < 8; index++)
         {

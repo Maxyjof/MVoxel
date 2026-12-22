@@ -122,7 +122,7 @@ internal sealed partial class ImGuiEditorWindow
 
         var selected = GetSelectedSceneObject();
         if (selected is null || selected.Transform.Mode != TransformMode.Grid ||
-            !_objectVoxels.TryGetWorld(selected.Id, out var source) ||
+            SelectionWorld(selected) is not { } source ||
             !_scenePipeline.CanUseDragPreview(source.OccupiedVoxelCount))
         {
             ResetDragPrewarm();
@@ -1548,7 +1548,7 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
-        if (!_objectVoxels.TryGetWorld(sceneObject.Id, out var source))
+        if (SelectionWorld(sceneObject) is not { } source)
         {
             MVoxelLog.Info("拖动实例跳过：对象没有体素世界");
             return;

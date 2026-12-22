@@ -107,10 +107,18 @@ internal sealed partial class ImGuiEditorWindow
     private StableId _soloId;
     private long _soloSignature, _soloVersion;
 
+    private StableId ModifierEditSource =>
+        _voxelEditTargetId is { } id && _sceneDocument?.Objects.FirstOrDefault(item => item.Id == id) is { } obj &&
+        VoxelModifiers.Recipe(obj).ValueKind != JsonValueKind.Undefined ? id : default;
+
+    private VoxelWorld? SelectionWorld(SceneObject item) =>
+        _voxelEditTargetId == item.Id && _objectVoxels.TryGetWorld(item.Id, out var source)
+            ? source : _objectVoxels.GetEvaluatedWorld(item);
+
     private VoxelWorld SceneViewportWorld()
     {
         if (!SoloDrawing || _voxelEditTargetId is not { } id || _sceneDocument is null)
-            return GetRenderWorld(uint.MaxValue, sceneVisibility: true);
+            return GetRenderWorld(uint.MaxValue, sceneVisibility: true, sourceOnlyId: ModifierEditSource);
 
         RefreshRuntimeMaterialTable();
         if (!_objectVoxels.TryGetWorld(id, out var source)) return _emptyScenePreviewWorld;
@@ -134,7 +142,8 @@ internal sealed partial class ImGuiEditorWindow
         value = default;
         if (_sceneDocument is null) return false;
         if (!SoloDrawing || _voxelEditTargetId is not { } id)
-            return _objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, cell, out owner, out value);
+            return _objectVoxels.TryGetVisibleVoxel(_sceneDocument, uint.MaxValue, true, cell, out owner, out value,
+                ModifierEditSource);
         owner = id;
         return _objectVoxels.TryGetWorld(id, out var source) && source.TryGet(cell, out value);
     }
@@ -1096,7 +1105,7 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     /// <param name="cullingMask">相机图层遮罩</param>
     /// <returns>可同步到 GPU 的渲染世界</returns>
-    private VoxelWorld GetRenderWorld(uint cullingMask, bool sceneVisibility = false)
+    private VoxelWorld GetRenderWorld(uint cullingMask, bool sceneVisibility = false, StableId sourceOnlyId = default)
     {
         RefreshRuntimeMaterialTable();
         if (_sceneDocument is null)
@@ -1110,7 +1119,8 @@ internal sealed partial class ImGuiEditorWindow
         for (var index = 0; index < _composedWorlds.Count; index++)
         {
             var entry = _composedWorlds[index];
-            if (entry.Mask != cullingMask || entry.Signature != signature || !ReferenceEquals(entry.Scene, _sceneDocument)) continue;
+            if (entry.Mask != cullingMask || entry.Signature != signature || entry.SourceOnlyId != sourceOnlyId ||
+                !ReferenceEquals(entry.Scene, _sceneDocument)) continue;
             if (index > 0)
             {
                 _composedWorlds.RemoveAt(index);
@@ -1128,7 +1138,7 @@ internal sealed partial class ImGuiEditorWindow
             for (var index = 0; index < _composedWorlds.Count; index++)
             {
                 var entry = _composedWorlds[index];
-                if (entry.Mask != cullingMask || entry.Signature != alternateSignature ||
+                if (entry.Mask != cullingMask || entry.Signature != alternateSignature || entry.SourceOnlyId != sourceOnlyId ||
                     !ReferenceEquals(entry.Scene, _sceneDocument)) continue;
                 if (index > 0)
                 {
@@ -1150,7 +1160,7 @@ internal sealed partial class ImGuiEditorWindow
             composed = _objectVoxels.Compose(_sceneDocument, cullingMask, sceneVisibility,
                 remap: RemapRuntimeMaterial, chunkOwners: owners,
                 shiftObjectId: _sceneGizmoGridDragObjectId ?? StableId.Empty,
-                shift: _sceneGizmoGridDragCells);
+                shift: _sceneGizmoGridDragCells, sourceOnlyId: sourceOnlyId);
             _lastComposeMs = composeWatch.Elapsed.TotalMilliseconds;
         }
         if (_composedWorlds.Count >= ComposedWorldCacheCapacity)
@@ -1159,7 +1169,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         _composedWorlds.Insert(0, new ComposedWorldEntry(signature, cullingMask, composed, _sceneDocument, owners,
-            sceneVisibility));
+            sceneVisibility, sourceOnlyId));
         return composed;
     }
 
@@ -1203,6 +1213,8 @@ internal sealed partial class ImGuiEditorWindow
         // 只按场景对象计算级数，数量远小于区块数；区块在构建时经归属表查对象级
         foreach (var item in _sceneDocument!.Objects)
         {
+            // 源模型烘焙的 LOD 不含修改器副本，不能拿它覆盖求值后的区块。
+            if (VoxelModifiers.Recipe(item).ValueKind != JsonValueKind.Undefined) continue;
             var level = ComputeObjectLodLevel(item.Id, cameraPosition, lod);
             if (level <= 0) continue;
             levelByObject[item.Id] = level;
@@ -1322,6 +1334,9 @@ internal sealed partial class ImGuiEditorWindow
                     hash = hash * 31 + (component.Enabled ? 7 : 3);
                     hash = hash * 31 + StringComparer.Ordinal.GetHashCode(model.SortingLayer);
                     hash = hash * 31 + model.SortingOrder;
+                    var recipe = VoxelModifiers.Recipe(component);
+                    if (recipe.ValueKind != JsonValueKind.Undefined)
+                        hash = hash * 31 + StringComparer.Ordinal.GetHashCode(recipe.GetRawText());
                     foreach (var slot in model.MaterialSlots ?? [])
                     {
                         hash = hash * 31 + slot.Slot;
@@ -1572,7 +1587,7 @@ internal sealed partial class ImGuiEditorWindow
     /// ChunkOwners 记录每个区块最终由哪个对象写入，供模型级 LOD 按模型分档
     /// </summary>
     private readonly record struct ComposedWorldEntry(long Signature, uint Mask, VoxelWorld World, SceneDocument? Scene,
-        IReadOnlyDictionary<ChunkCoord64, StableId>? ChunkOwners, bool SceneVisibility);
+        IReadOnlyDictionary<ChunkCoord64, StableId>? ChunkOwners, bool SceneVisibility, StableId SourceOnlyId = default);
 
     /// <summary>按图层遮罩组成的渲染世界缓存，最近使用的排在最前面</summary>
     private readonly List<ComposedWorldEntry> _composedWorlds = new(ComposedWorldCacheCapacity);
@@ -3945,6 +3960,7 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.TextWrapped(Path.GetFileName(path));
         var name = material.Name;
         if (ImGui.InputText(UiText.Get("名称"), ref name, 48, ImGuiInputTextFlags.AutoSelectAll)) material.Name = name;
+        DrawMaterialPresets(material);
 
         DrawFollowableSlider(UiText.Get("粗糙度"), UiText.Get("粗糙度##mat"), 0.01F, 1F, material.Roughness, value => material.Roughness = value);
         DrawFollowableSlider(UiText.Get("金属度"), UiText.Get("金属度##mat"), 0F, 1F, material.Metallic, value => material.Metallic = value);
@@ -4383,7 +4399,7 @@ internal sealed partial class ImGuiEditorWindow
                     (SceneComponentTypes.IsVoxelModel(component) ||
                      SceneComponentTypes.IsGeneratedVoxelComponent(component)));
             hash.Add(visible);
-            if (visible && _objectVoxels.TryGetWorld(item.Id, out var objectWorld))
+            if (visible && SelectionWorld(item) is { } objectWorld)
             {
                 hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(objectWorld));
                 hash.Add(objectWorld.ContentVersion);
@@ -4401,7 +4417,7 @@ internal sealed partial class ImGuiEditorWindow
                     !item.Components.Any(component => component.Enabled &&
                         (SceneComponentTypes.IsVoxelModel(component) ||
                          SceneComponentTypes.IsGeneratedVoxelComponent(component))) ||
-                    !_objectVoxels.TryGetWorld(item.Id, out var part)) continue;
+                    SelectionWorld(item) is not { } part) continue;
                 // 选中描边靠“坐标 + 值”与场景工作集比对，而工作集的体素已经过运行时材质重映射，
                 // 这里必须做同一套重映射，否则带材质的对象会被判为未命中，选中外轮廓整片消失。
                 // 拖动预览中的对象同样按合位移量偏移，保证外轮廓跟着模型

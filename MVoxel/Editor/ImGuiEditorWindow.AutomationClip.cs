@@ -46,6 +46,8 @@ internal sealed partial class ImGuiEditorWindow
             Command("sample", "采样动画片段", "读取指定帧的轨道采样值，不改变播放头",
                 [.. TargetIdOrName, .. time, Param("targetId", "string", false, UiText.Get("子对象标识，缺省取根对象"))]),
             Command("seek", "定位片段", "暂停并定位播放头，录制模式下仅定位", [.. TargetIdOrName, .. time]),
+            Command("onionSkin", "洋葱皮", "显示片段前后帧的枢轴与连线",
+                [Param("enabled", "boolean", false, UiText.Get("洋葱皮")), Param("gap", "integer", false, "1–120")]),
             Command("play", "播放片段", "按动画组件设置继续播放，播放时关闭录制", [.. TargetIdOrName]),
             Command("pause", "暂停片段", "暂停并保留预览画面", []),
             Command("stop", "退出预览", "退出当前动画片段预览", [])
@@ -77,6 +79,14 @@ internal sealed partial class ImGuiEditorWindow
             if (!valid) throw new ArgumentException(field.Name);
         }
         var project = RequireProject();
+        if (id == "clip.onionSkin")
+        {
+            var gap = args.TryGetProperty("gap", out var distance) ? distance.GetInt32() : _onionGap;
+            if (gap is < 1 or > 120) throw new ArgumentOutOfRangeException("gap");
+            _onionGap = gap;
+            _onionEnabled = ReadBoolean(args, "enabled") ?? _onionEnabled;
+            return new { enabled = _onionEnabled, gap = _onionGap };
+        }
         if (id == "clip.list")
         {
             var assets = FindTimelineAssets(true);

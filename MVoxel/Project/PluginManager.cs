@@ -65,6 +65,20 @@ public sealed record ProjectPluginDiagnostic(string PluginId, bool Installed, st
 public sealed record PluginDependencyDiagnostic(string PluginId, string RequiredVersion,
     string? InstalledVersion, bool? VersionSatisfied, bool Enabled);
 
+/// <summary>启用预检中的插件节点，Enabled 仅表示原项目清单中的状态。</summary>
+public sealed record PluginPreflightNode(string PluginId, string? InstalledVersion, bool Enabled,
+    IReadOnlyList<PluginDependencyDiagnostic> Dependencies);
+
+/// <summary>从目标插件出发的依赖路径。循环以重复出现的 ID 结束。</summary>
+public sealed record PluginPreflightIssue(string Code, IReadOnlyList<string> Path,
+    string? RequiredVersion, string? InstalledVersion);
+
+public sealed record PluginPreflight(string PluginId, IReadOnlyList<PluginPreflightNode> Plugins,
+    IReadOnlyList<PluginPreflightIssue> Issues, IReadOnlyList<string> LoadOrder, IReadOnlyList<string> ToEnable)
+{
+    public bool Ok => Issues.Count == 0;
+}
+
 /// <summary>
 /// 管理编辑器级插件和项目级启停状态
 /// </summary>
@@ -579,6 +593,58 @@ public static class PluginManager
                 version is null ? null : IsVersionSatisfied(version, range), enabled.Contains(id)));
         }
         return result;
+    }
+
+    /// <summary>只读检查指定插件的依赖闭包，包括未启用的包。不会执行入口或改写项目清单。</summary>
+    public static PluginPreflight Preflight(ProjectHandle project, string pluginId)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (!IsValidPluginId(pluginId)) throw new ArgumentException(UiText.Get("插件 ID 不合法"), nameof(pluginId));
+        var installed = ListInstalled().ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var enabled = ReadEnabled(project, strict: true).ToHashSet(StringComparer.Ordinal);
+        var plugins = new List<PluginPreflightNode>();
+        var issues = new List<PluginPreflightIssue>();
+        var ordered = new List<string>();
+        var path = new List<string>();
+        var active = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        // 使用显式栈，深依赖链不会占满调用栈。按运行时相同的 ID 顺序访问兄弟节点。
+        var pending = new Stack<(string Id, PluginDependencyDiagnostic? Edge, bool Exit)>();
+        pending.Push((pluginId, null, false));
+        while (pending.TryPop(out var step))
+        {
+            var (id, edge, exit) = step;
+            if (exit)
+            {
+                active.Remove(id);
+                path.RemoveAt(path.Count - 1);
+                ordered.Add(id);
+                continue;
+            }
+            // 共享依赖只展开一次，但不同父插件的约束仍须逐条检查。
+            installed.TryGetValue(id, out var package);
+            if (package is null)
+                issues.Add(new("missing", [.. path, id], edge?.RequiredVersion, null));
+            else if (edge?.VersionSatisfied == false)
+                issues.Add(new("versionMismatch", [.. path, id], edge.RequiredVersion, package.Version));
+            if (active.Contains(id))
+                issues.Add(new("cycle", [.. path, id], edge?.RequiredVersion, package?.Version));
+            if (!visited.Add(id)) continue;
+
+            PluginDependencyDiagnostic[] dependencies = package is null ? [] :
+                DescribeDependencies(package, installed, enabled).OrderBy(d => d.PluginId, StringComparer.Ordinal).ToArray();
+            plugins.Add(new(id, package?.Version, enabled.Contains(id), dependencies));
+            if (package is null) continue;
+            active.Add(id);
+            path.Add(id);
+            pending.Push((id, null, true));
+            for (int i = dependencies.Length - 1; i >= 0; i--)
+                pending.Push((dependencies[i].PluginId, dependencies[i], false));
+        }
+
+        // 有阻塞项时不提供半套执行顺序，以免调用方将其当成可启用的方案。
+        if (issues.Count != 0) return new(pluginId, plugins, issues, [], []);
+        return new(pluginId, plugins, issues, ordered, ordered.Where(id => !enabled.Contains(id)).ToArray());
     }
 
     /// <summary>
