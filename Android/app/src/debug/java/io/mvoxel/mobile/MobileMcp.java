@@ -18,6 +18,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.view.inputmethod.EditorInfo;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -117,7 +119,7 @@ final class MobileMcp extends BroadcastReceiver {
                     .put("properties", new JSONObject().put("commandId", new JSONObject().put("type", "string"))
                         .put("arguments", new JSONObject().put("type", "object")));
                 JSONObject tool = new JSONObject().put("name", "editor.exec")
-                    .put("description", "status, studio, capture, render, click, tap, swipe, pinch, child, template, export, import (replaces current scene)")
+                    .put("description", "status, studio, capture, render, click, input, tap, swipe, pinch, child, template, export, import (replaces current scene)")
                     .put("inputSchema", schema);
                 return new JSONObject().put("tools", new JSONArray().put(tool));
             case "tools/call":
@@ -135,7 +137,7 @@ final class MobileMcp extends BroadcastReceiver {
     private JSONObject execute(String command, JSONObject args) throws Exception {
         if (activity.isFinishing() || activity.isDestroyed() || !view.isAttachedToWindow())
             throw new IllegalStateException("Editor unavailable");
-        View root = activity.getWindow().getDecorView();
+        View root = EditorDialog.activeRoot(activity);
         JSONObject result = new JSONObject();
         switch (command) {
             case "status":
@@ -174,6 +176,17 @@ final class MobileMcp extends BroadcastReceiver {
                 return result.put("path", "cache/" + file).put("width", width).put("height", height);
             case "pinch":
                 return pinch(args.optDouble("scale", 1.5));
+            case "input":
+                View field = find(root, args.getString("text"), null);
+                if (!(field instanceof EditText input) || !input.isEnabled() || !input.requestFocus())
+                    throw new IllegalArgumentException("Field unavailable");
+                String value = args.getString("value");
+                if (value.length() > 512) throw new IllegalArgumentException("Input too long");
+                input.selectAll();
+                input.getText().replace(0, input.length(), value);
+                input.onEditorAction(EditorInfo.IME_ACTION_DONE);
+                input.clearFocus();
+                return result.put("value", input.getText().toString());
             case "click":
                 View button = find(root, args.getString("text"), null);
                 if (button == null || !button.isEnabled()) throw new IllegalArgumentException("Control unavailable");
@@ -224,7 +237,7 @@ final class MobileMcp extends BroadcastReceiver {
         if (v.isClickable()) {
             CharSequence text = v instanceof TextView ? ((TextView) v).getText() : null;
             CharSequence desc = v.getContentDescription();
-            if (text == null || text.length() == 0) text = desc;
+            if (text == null || text.length() == 0 || (v instanceof EditText && desc != null)) text = desc;
             if (text != null && label != null && (label.contentEquals(text) || label.equals(String.valueOf(desc)))) return v;
             if (text != null && labels != null && labels.length() < 64) labels.put(text.toString());
         }
@@ -282,9 +295,10 @@ final class MobileMcp extends BroadcastReceiver {
     }
 
     private JSONObject dispatch(View target, float x, float y, float endX, float endY, int moves) throws Exception {
-        if (!activity.hasWindowFocus()) throw new IllegalStateException("Editor window does not have focus");
+        if (!target.hasWindowFocus()) throw new IllegalStateException("Editor window does not have focus");
         int[] xy = new int[2];
         target.getLocationInWindow(xy);
+        View root = target.getRootView();
         long now = SystemClock.uptimeMillis();
         long start = now - 8L * (moves + 1);
         boolean handled = false;
@@ -295,7 +309,7 @@ final class MobileMcp extends BroadcastReceiver {
             MotionEvent event = MotionEvent.obtain(start, start + 8L * i, action,
                 xy[0] + x + (endX - x) * t, xy[1] + y + (endY - y) * t, 0);
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            try { handled |= activity.dispatchTouchEvent(event); }
+            try { handled |= root.dispatchTouchEvent(event); }
             finally { event.recycle(); }
         }
         return new JSONObject().put("handled", handled);

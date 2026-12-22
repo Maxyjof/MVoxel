@@ -2,7 +2,7 @@
 
 仅 Debug 变体在编辑器活动期间动态注册广播，要求发送者持有系统 DUMP 权限。Release 的 MobileMcp 为空实现，不注册接收器。使用获授权的 ADB 连接，在独立项目副本上操作。以下示例针对单台设备，多台设备时给 adb 添加 -s 选择目标。
 
-这是应用内 MCP 工具的 Android 广播传输，公开 editor.exec。没有常驻网络端口。命令会直接作用于编辑器，触摸命令经过 Activity.dispatchTouchEvent。保持编辑器前台可见，先关闭遮挡窗口。触摸返回 handled 仅表示事件已分发，请在界面刷新后查询状态或查看截图。
+这是应用内 MCP 工具的 Android 广播传输，公开 editor.exec。没有常驻网络端口。命令会直接作用于编辑器，单指手势从窗口根视图分发。保持编辑器前台可见，打开弹窗时使用 window=true 在弹窗内定位，操作视口前先关闭弹窗。触摸返回 handled 仅表示事件已分发，请在界面刷新后查询状态或查看截图。
 
 ## 直接调用
 
@@ -17,11 +17,12 @@ adb shell am broadcast -p io.mvoxel.mobile -a io.mvoxel.mobile.MCP --es command 
 | 查询视口像素范围、相机、体素数、部件、当前帧和可见控件 | status 或 studio |
 | 新建领航员、方块或空白，分别传 0、1、2，会替换当前草稿 | template --ei index 0 --ez confirm true |
 | 在当前选择下新增部件 | child --es name Helmet |
-| 点击当前主窗口内文字或辅助名称匹配的首个可见按钮 | click --es text 建模 |
+| 点击当前窗口（含编辑器弹窗）内文字或辅助名称匹配的首个可见按钮 | click --es text 建模 |
+| 按辅助名称替换可见输入框的内容并完成编辑 | input --es text 当前帧 --es value 15 |
 | 点击视口中心 | tap --ef x 0.5 --ef y 0.5 |
 | 在视口拖动 | swipe --ef x 0.5 --ef y 0.5 --ef toX 0.65 --ef toY 0.4 |
 | 双指围绕视口中心缩放，比例 0.25 到 4 | pinch --ef scale 1.5 |
-| 保存应用主窗口截图到 cache/mcp.png | capture |
+| 保存当前窗口截图（有编辑器弹窗时仅截弹窗）到 cache/mcp.png | capture |
 | 导出无辅助线的视口图到 cache/render.png，最多 4194304 像素 | render --ei width 1280 --ei height 720 |
 | 导出当前姿势为原生静态模型到 cache/export.mvmodel | export |
 | 读取 cache/import.mvmodel 并替换当前模型，先保存项目 | import --ez confirm true |

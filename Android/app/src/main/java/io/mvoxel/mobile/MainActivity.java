@@ -15,7 +15,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.concurrent.*;
-import java.util.function.IntConsumer;
+import java.util.HashSet;
 
 /** One activity and one editing session for every Android window size. */
 public final class MainActivity extends Activity {
@@ -30,12 +30,14 @@ public final class MainActivity extends Activity {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private VoxelView view;
     private LinearLayout root, inspector;
-    private TextView info,play,undo,redo,frame,angle,swatch;
+    private TextView info,play,undo,redo,frame,swatch;
     private TimelineView timeline;
-    private SeekBar pose;
+    private InspectorControls.NumberBox pose, currentFrame, brush;
+    private InspectorControls.NumberBox[] pivots;
+    private final HashSet<String> folded=new HashSet<>();
     private LinearLayout tree;
     private EditText filter;
-    private TextView partLabel,pivots;
+    private TextView partLabel;
     private int shownPart;
     private int mode, format, width,height;
     private boolean topTabs,wide,shortWindow,panel,playing,ready,reading,opening;
@@ -53,6 +55,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         useTheme(EditorTheme.find(getSharedPreferences("editor",MODE_PRIVATE).getString("theme","")));
         root=line(false,BG);
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -105,13 +108,11 @@ public final class MainActivity extends Activity {
         HorizontalScrollView menu=new HorizontalScrollView(this);menu.addView(options);
         menu.setBackgroundColor(BAR);root.addView(menu,-1,dp(48));separator(root,false);
     }
-    private AlertDialog.Builder dialog(){
-        return new AlertDialog.Builder(this,theme.light()?android.R.style.Theme_Material_Light_Dialog_Alert:
-                android.R.style.Theme_Material_Dialog_Alert);
-    }
+    private EditorDialog.Builder dialog(){return new EditorDialog.Builder(this,theme);}
     private EditText input(){
-        EditText e=new EditText(this);e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setBackground(field(INPUT));
-        e.setPadding(dp(9),dp(6),dp(9),dp(6));e.setMinHeight(dp(48));return e;
+        EditText e=new EditText(this);
+        InspectorControls.style(e,theme);
+        return e;
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void resize(){
@@ -202,11 +203,6 @@ public final class MainActivity extends Activity {
     private void separator(LinearLayout parent,boolean vertical){
         View line=new View(this);line.setBackgroundColor(BORDER);parent.addView(line,vertical?dp(1):-1,vertical?-1:dp(1));
     }
-    private void section(String title){
-        TextView titleBar=heading(title);titleBar.setBackgroundColor(ACTIVE);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-        lp.setMargins(0,dp(7),0,dp(4));inspector.addView(titleBar,lp);
-    }
     private void switchMode(int m){
         themeOpen=false;
         stop();mode=m;s.tool=m==1?1:m==3?5:0;panel=wide;rebuild();schedule();
@@ -224,7 +220,8 @@ public final class MainActivity extends Activity {
     private void rebuild(){
         view.cancelGesture();
         if(view.getParent() instanceof ViewGroup p)p.removeView(view);
-        root.removeAllViews();timeline=null;pose=null;frame=angle=play=partLabel=pivots=swatch=null;
+        root.removeAllViews();timeline=null;pose=currentFrame=brush=null;
+        frame=play=partLabel=swatch=null;pivots=null;
         inspector=tree=null;filter=null;shownPart=-2;
         LinearLayout top=line(true,HEADER);
         TextView brand=button("MVoxel",false,this::files);
@@ -251,11 +248,11 @@ public final class MainActivity extends Activity {
             TextView treeTitle=heading("层级");icon(treeTitle,"层级",17,BLUE,false);grow(title,treeTitle);
             title.addView(symbol("添加子件",false,this::addPart));
             dock.addView(title,-1,dp(48));separator(dock,false);
-            filter=input();filter.setHint("搜索对象");filter.setTextSize(14);
-            filter.setHintTextColor(MUTED);filter.setTextColor(TEXT);filter.setSingleLine();
-            filter.setBackground(field(INPUT));filter.setPadding(dp(9),0,dp(6),0);
+            filter=input();filter.setHint("搜索对象");
+            filter.setMinHeight(dp(36));
+            filter.setPadding(dp(9),0,dp(6),0);
             icon(filter,"搜索",16,MUTED,false);
-            LinearLayout.LayoutParams search=new LinearLayout.LayoutParams(-1,dp(42));
+            LinearLayout.LayoutParams search=new LinearLayout.LayoutParams(-1,-2);
             search.setMargins(dp(6),dp(6),dp(6),dp(6));dock.addView(filter,search);
             filter.addTextChangedListener(new android.text.TextWatcher(){
                 public void beforeTextChanged(CharSequence t,int start,int count,int after){}
@@ -310,12 +307,13 @@ public final class MainActivity extends Activity {
             LinearLayout pane=line(false,BG);
             LinearLayout head=line(true,HEADER);TextView h=heading("检查器");icon(h,"检查器",17,BLUE,false);
             grow(head,h);head.addView(symbol("收起",false,()->{panel=false;rebuild();}));
-            pane.addView(head,-1,dp(48));separator(pane,false);
+            pane.addView(head,-1,dp(40));separator(pane,false);
             inspector=line(false,BG);inspector.setPadding(dp(8),dp(6),dp(8),dp(10));
             ScrollView scroll=new ScrollView(this);scroll.addView(inspector,-1,-2);grow(pane,scroll);
-            if(side){separator(body,true);body.addView(pane,dp(wide?Math.min(284,width/3):208),-1);}
-            else root.addView(pane,-1,dp(Math.max(108,Math.min(height/3,height-(mode==2?419:340)))));
-            properties();
+            int paneWidth=side?Math.min(338,width*2/5):width;
+            if(side){separator(body,true);body.addView(pane,dp(paneWidth),-1);}
+            else root.addView(pane,-1,dp(Math.max(108,Math.min(mode==2?343:height*2/5,height-(mode==2?435:330)))));
+            properties(new InspectorControls(inspector,theme,paneWidth,folded,this::stop));
         }
         if(mode==2){
             separator(root,false);
@@ -352,16 +350,6 @@ public final class MainActivity extends Activity {
     private void tool(LinearLayout tools,String name,int value){
         tools.addView(symbol(name,s.tool==value,()->{stop();s.tool=value;rebuild();schedule();}),dp(48),dp(48));
     }
-    private SeekBar slider(int max,int value,IntConsumer change){
-        SeekBar bar=new SeekBar(this);bar.setMax(max);bar.setProgress(value);bar.setMinimumHeight(dp(48));
-        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(BLUE));
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int n,boolean user){if(user)change.accept(n);}
-            public void onStartTrackingTouch(SeekBar b){}
-            public void onStopTrackingTouch(SeekBar b){}
-        });return bar;
-    }
     private void refreshTree(){
         if(tree==null)return;
         tree.removeAllViews();
@@ -378,48 +366,50 @@ public final class MainActivity extends Activity {
             b.setTextSize(13);tree.addView(b,-1,-2);
         }
     }
-    private void properties(){
-        partLabel=command("选择部件",this::parts);
-        partLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    private void properties(InspectorControls fields){
+        partLabel=button("选择部件",false,this::parts);
         partLabel.setContentDescription("选择部件");
-        inspector.addView(partLabel,-1,-2);
+        fields.combo("部件",partLabel,true);
         if(mode==1){
-            section("体素笔刷");
-            TextView size=label("笔刷半径　"+s.radius+" 格",14,TEXT);inspector.addView(size);
-            inspector.addView(slider(3,s.radius,n->{s.radius=n;size.setText("笔刷半径　"+n+" 格");schedule();}),-1,-2);
-            LinearLayout chips=line(true,BG);
+            fields.section("体素笔刷");
+            brush=fields.number("笔刷半径",0,3,n->{s.radius=n;edited();});
+            LinearLayout chips=line(true,Color.TRANSPARENT);
             for(int color:new int[]{0xffed502b,0xfff6b440,0xfff6f2de,0xff39dcca,0xff285686}){
-                TextView chip=button("●",false,()->{s.color=color;edited();});
-                chip.setContentDescription(String.format("#%06X",color&0xffffff));chip.setTextSize(28);
-                chip.setTextColor(color);chip.setPadding(0,0,0,0);chip.setShadowLayer(dp(1),0,0,MUTED);grow(chips,chip);
+                TextView chip=button("",false,()->{s.color=color;edited();});
+                chip.setContentDescription(String.format("#%06X",color&0xffffff));
+                chip.setBackground(new android.graphics.drawable.InsetDrawable(field(color),dp(3),dp(7),dp(3),dp(7)));
+                LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,dp(44),1);
+                chips.addView(chip,size);
             }
-            inspector.addView(chips,-1,dp(48));
-            inspector.addView(command("选择颜色",this::palette),-1,-2);
-            section("触控笔");
-            inspector.addView(button("仅用笔绘制",view.penOnly,()->{view.penOnly=!view.penOnly;rebuild();schedule();}),-1,-2);
-            inspector.addView(button("压感半径",view.pressure,()->{view.pressure=!view.pressure;rebuild();schedule();}),-1,-2);
-        }else if(mode==2){
-            section("变换");
-            angle=label("",14,BLUE);angle.setBackground(field(INPUT));inspector.addView(angle,-1,-2);
-            pose=slider(300,s.angle+150,n->{stop();s.pose(n-150);refresh();});
-            inspector.addView(pose,-1,-2);
-            section("动画片段");
-            LinearLayout row=line(true,BG);
-            grow(row,button("上一帧",false,()->{stop();s.seek(s.frame-1);edited();}));
-            grow(row,button("下一帧",false,()->{stop();s.seek(s.frame+1);edited();}));
-            inspector.addView(row,-1,dp(48));
+            fields.add(chips);
+            fields.actions(command("选择颜色",this::palette));
+            fields.section("触控笔");
+            fields.toggle("仅用笔绘制",view.penOnly,()->{view.penOnly=!view.penOnly;rebuild();schedule();});
+            fields.toggle("压感半径",view.pressure,()->{view.pressure=!view.pressure;rebuild();schedule();});
         }else if(mode==3){
-            section("输出尺寸");
-            inspector.addView(command(FORMATS[format],this::chooseFormat),-1,-2);
-            inspector.addView(command("导出 PNG",()->create(PNG)),-1,-2);
-            inspector.addView(command("导出当前姿势模型",()->create(MODEL)),-1,-2);
-        }
-        if(mode==0||mode==2){
-            section("骨骼与枢轴");
-            pivots=command("枢轴",this::changePivot);inspector.addView(pivots,-1,-2);
-            inspector.addView(command("添加子件",this::addPart),-1,-2);
+            fields.section("输出尺寸");
+            fields.combo("画幅",button(FORMATS[format],false,this::chooseFormat),false);
+            fields.actions(command("导出 PNG",()->create(PNG)));
+            fields.actions(command("导出当前姿势模型",()->create(MODEL)));
+        }else{
+            fields.section("变换");
+            pivots=fields.pivot((axis,n)->{
+                stop();
+                int[] p=s.pivot();p[axis]=n;
+                s.pivot(p[0],p[1],p[2]);edited();
+            });
+            if(mode==2){
+                pose=fields.number("旋转 Z",-150,150,n->{stop();s.pose(n);refresh();});
+                fields.section("动画片段");
+                currentFrame=fields.number("当前帧",0,60,n->{stop();s.seek(n);edited();});
+                fields.actions(button("上一帧",false,()->{stop();s.seek(s.frame-1);edited();}),
+                    button("下一帧",false,()->{stop();s.seek(s.frame+1);edited();}));
+            }
+            fields.section("骨骼与枢轴");
+            fields.toggle("显示骨骼",s.showBones,()->{s.showBones=!s.showBones;rebuild();schedule();});
+            fields.actions(command("枢轴",this::changePivot),command("添加子件",this::addPart));
             if(tree==null&&mode==0){
-                section("层级");tree=line(false,BG);inspector.addView(tree,-1,-2);
+                fields.section("层级");tree=line(false,Color.TRANSPARENT);fields.add(tree);
             }
         }
     }
@@ -437,9 +427,11 @@ public final class MainActivity extends Activity {
         }
         if(pivots!=null){
             int[] p=s.pivot();
-            pivots.setText(s.selected<0?"未选择部件":"枢轴    "+p[0]+"    "+p[1]+"    "+p[2]);
-            pivots.setEnabled(s.selected>=0);
+            for(int i=0;i<3;i++)pivots[i].sync(p[i],s.selected,s.selected>=0);
         }
+        if(brush!=null)brush.sync(s.radius,0,true);
+        if(currentFrame!=null)currentFrame.sync(s.frame,0,true);
+        if(pose!=null)pose.sync(s.angle,s.selected,s.selected>=0);
         if(timeline!=null){
             if(frame!=null)frame.setText(s.frame+" / 60");
             timeline.invalidate();
@@ -447,10 +439,6 @@ public final class MainActivity extends Activity {
             if(!title.contentEquals(play.getText())||play.getCompoundDrawables()[0]==null){
                 play.setText(title);icon(play,title,18,BLUE,false);
             }
-        }
-        if(angle!=null){
-            angle.setText("旋转  Z      "+s.angle+"°");pose.setEnabled(s.selected>=0);
-            pose.setProgress(s.angle+150);
         }
         undo.setEnabled(s.canUndo());redo.setEnabled(s.canRedo());
         undo.setAlpha(s.canUndo()?1:.42f);redo.setAlpha(s.canRedo()?1:.42f);
@@ -465,17 +453,17 @@ public final class MainActivity extends Activity {
     }
     private void stop(){if(playing){playing=false;ui.removeCallbacks(tick);refresh();schedule();}}
     private void parts(){
-        stop();dialog().setTitle("选择部件").setItems(s.parts(),(d,i)->{s.select(i);edited();}).show();
+        stop();dialog().setTitle("选择部件").setSelection(s.selected).setItems(s.parts(),(d,i)->{s.select(i);edited();}).show();
     }
     private void chooseFormat(){
-        dialog().setTitle("出图比例").setItems(FORMATS,(d,i)->{format=i;rebuild();schedule();}).show();
+        dialog().setTitle("出图比例").setSelection(format).setItems(FORMATS,(d,i)->{format=i;rebuild();schedule();}).show();
     }
     private void palette(){
         GridLayout grid=new GridLayout(this);grid.setColumnCount(Math.max(3,Math.min(5,(width-80)/48)));
         String[] colors={"eff5ff","b6c7d7","6c8198","2a384e","101724","ff634b","ff953c","ffdb61","c2ed60","47da99",
             "39dcca","45bdf6","4278eb","987bfc","e896ed","983641","95552e","e3ad87","87a353","df4681"};
         ScrollView colorsPanel=new ScrollView(this);colorsPanel.addView(grid);
-        AlertDialog dialog=dialog().setTitle("画笔颜色").setView(colorsPanel).create();
+        EditorDialog dialog=dialog().setTitle("画笔颜色").setView(colorsPanel).create();
         for(String hex:colors){
             int color=Color.parseColor("#"+hex);
             TextView b=button(s.color==color?"✓":"",false,()->{s.color=color;dialog.dismiss();rebuild();schedule();});
@@ -665,6 +653,10 @@ public final class MainActivity extends Activity {
     private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(opening)return true;
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN && getCurrentFocus() instanceof InspectorControls.NumberBox box){
+            Rect bounds=new Rect();
+            if(!box.getGlobalVisibleRect(bounds)||!bounds.contains((int)event.getX(),(int)event.getY()))box.finish();
+        }
         return super.dispatchTouchEvent(event);
     }
     @Override protected void onPause(){
