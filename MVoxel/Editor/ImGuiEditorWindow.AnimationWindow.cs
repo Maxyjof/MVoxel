@@ -162,6 +162,7 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.TextDisabled(UiText.Get("新建或选择片段后即可插入关键帧。"));
             return;
         }
+        DrawActionReuse(root, animation);
         if (ClipButton(UiText.Get("片段选项"))) ImGui.OpenPopup("##clipOptions");
         if (ImGui.BeginPopup("##clipOptions"))
         {

@@ -445,6 +445,7 @@ internal partial class ImGuiEditorWindow
                     EmbeddedVoxelData.Write(component, world, BakeLodFor(world));
                 }
                 item.Id = idMap[originalId];
+                VoxelModifiers.RemapOperands(item, id => idMap.TryGetValue(id, out var mappedId) ? mappedId : null);
                 item.ParentId = originalId == instanceRoot.Id ? null : item.ParentId is { } parent && idMap.TryGetValue(parent, out var mapped) ? mapped : null;
                 if (originalId == instanceRoot.Id) item.Prefab = null;
             }

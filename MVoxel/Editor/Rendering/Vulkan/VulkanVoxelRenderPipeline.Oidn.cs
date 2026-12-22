@@ -7,7 +7,7 @@ namespace MVoxel.Editor.Rendering.Vulkan;
 internal sealed unsafe partial class VulkanVoxelRenderPipeline
 {
     /// <summary>只为完成的离线光追镜头重做一次显示后处理，不覆盖原始累积、历史和引导图。</summary>
-    internal void DenoiseOfflineOidn(int targetSamples)
+    internal void DenoiseOfflineOidn(int targetSamples, string? temporalGroup = null, string? camera = null)
     {
         if (_context is null || _context.IsDeviceLost || _api is not { } api || _editingView ||
             !_accumulationInitialized || _pathRoundOpen || targetSamples < 1 || AccumulatedSamples != targetSamples ||
@@ -16,9 +16,30 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             throw new InvalidOperationException("OIDN requires a complete path-traced image.");
 
         int width = checked((int)_outputWidth), height = checked((int)_outputHeight);
-        var rgb = OidnDenoiser.Denoise(ReadLinearHdr(), width, height);
+        var previous = _oidnHistory;
+        ResetOidnHistory();
+        bool temporal = !string.IsNullOrWhiteSpace(temporalGroup) && !string.IsNullOrWhiteSpace(camera);
+        if (!temporal || previous is null || previous.Group != temporalGroup || previous.Camera != camera ||
+            previous.Width != width || previous.Height != height)
+            previous = null;
+        var source = ReadLinearHdr();
+        var rgb = OidnDenoiser.Denoise(source, width, height);
         if (rgb.Length != checked(width * height * 3))
             throw new InvalidDataException("Unexpected OIDN output size.");
+
+        TemporalFrame? current = null;
+        if (temporal)
+        {
+            // 复用已送入 OIDN 的源数组作为混合输出，邻域始终取未混合的当前帧。
+            current = new TemporalFrame(temporalGroup!, camera!, width, height,
+                TemporalProjection.From(snapshot, height), ReadTemporalGuide(api), rgb);
+            if (previous is not null && current.Projection.Accepts(previous.Projection))
+            {
+                current.Resolve(previous, source);
+                rgb = source;
+                current = current with { Rgb = rgb };
+            }
+        }
 
         var size = checked((ulong)_outputWidth * _outputHeight * 8);
         var (staging, memory) = CreateBuffer(size, BufferUsageFlags.TransferSrcBit,
@@ -41,6 +62,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             finally { api.UnmapMemory(_device, memory); }
 
             DisplayOidnResult(api, staging, snapshot);
+            _oidnHistory = current;
         }
         finally
         {

@@ -177,6 +177,7 @@ internal sealed partial class ImGuiEditorWindow
 
     private static EditorCommandEntry[] TwoBoneIkCommands() =>
     [
+        .. ContactCommands(),
         new("rig.inspect", UiText.Get("动画片段"), UiText.Get("读取两节骨骼"), UiText.Get("指定末端模型，读取上两级关节与绑定长度"), TargetIdOrName),
         new("rig.solve", UiText.Get("动画片段"), UiText.Get("两节 IK 摆姿"), UiText.Get("指定末端模型，按世界格坐标求解肘部或膝盖位置"),
         [
@@ -203,6 +204,7 @@ internal sealed partial class ImGuiEditorWindow
         else CellString(args, "id");
         var chain = FindIkChain(RequireObject(args)) ??
             throw new InvalidOperationException(UiText.Get("请选中连续三级网格模型的末端。"));
+        if (id is "rig.contacts" or "rig.contact") return ExecuteContactCommand(chain, id, args);
         var binding = BindIk(chain, CellBoolean(args, "rebind"));
         var lengths = new[] { TwoBoneIk.Difference(binding.UpperVector, default).Length,
             TwoBoneIk.Difference(binding.LowerVector, default).Length };
@@ -234,6 +236,7 @@ internal sealed partial class ImGuiEditorWindow
             if (ImGui.Button(UiText.Get("读取当前姿势")) || _ikEndId != item.Id)
             {
                 _ikEndId = item.Id;
+                _contactClip = null;
                 _ikRebind = false;
                 (_ikGoal[0], _ikGoal[1], _ikGoal[2]) = (chain.Tip.X, chain.Tip.Y, chain.Tip.Z);
                 (_ikPole[0], _ikPole[1], _ikPole[2]) = (chain.Joint.X, chain.Joint.Y, chain.Joint.Z);
@@ -244,6 +247,7 @@ internal sealed partial class ImGuiEditorWindow
                 UiText.Get("关节弯向的参考点，默认使用当前中间关节"));
             if (chain.Binding is not null) ImGui.Checkbox(UiText.Get("用当前姿势重新绑定"), ref _ikRebind);
             static VoxelCoord64 Point(double[] p) => new(checked((long)p[0]), checked((long)p[1]), checked((long)p[2]));
+            DrawContactRanges(chain);
             var binding = BindIk(chain, _ikRebind);
             var pose = TwoBoneIk.Solve(binding, chain.Root, Point(_ikGoal), Point(_ikPole));
             ImGui.TextWrapped(UiText.Format($"关节 ({pose.Joint.X}, {pose.Joint.Y}, {pose.Joint.Z}) · 末端 ({pose.End.X}, {pose.End.Y}, {pose.End.Z})"));
@@ -255,8 +259,7 @@ internal sealed partial class ImGuiEditorWindow
                 SetStatus(UiText.Get("已应用两节 IK 姿势"));
             }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or
-            UnauthorizedAccessException or OverflowException or InvalidDataException)
+        catch (Exception ex) when (AnimationEditError(ex))
         {
             ImGui.TextWrapped(ex.Message);
         }

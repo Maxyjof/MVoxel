@@ -286,6 +286,7 @@ public static class PrefabSystem
         foreach (var source in asset.Objects)
         {
             var clone = map[source.Id];
+            VoxelModifiers.RemapOperands(clone, id => map.GetValueOrDefault(id)?.Id);
             clone.ParentId = source.Id == asset.PrefabId
                 ? parentId
                 : source.ParentId is not null && map.TryGetValue(source.ParentId.Value, out var parentClone)
@@ -528,6 +529,8 @@ public static class PrefabSystem
             addedLinks[clone.Id.Value.ToString()] = baseObject.Id.Value.ToString();
         }
 
+        foreach (var obj in merged)
+            VoxelModifiers.RemapOperands(obj, id => sourceToVariant.TryGetValue(id, out var mappedId) ? mappedId : null);
         var effective = new PrefabAsset
         {
             Name = variant.Name,

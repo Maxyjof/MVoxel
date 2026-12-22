@@ -113,7 +113,8 @@ internal sealed partial class ImGuiEditorWindow
 
     private VoxelWorld? SelectionWorld(SceneObject item) =>
         _voxelEditTargetId == item.Id && _objectVoxels.TryGetWorld(item.Id, out var source)
-            ? source : _objectVoxels.GetEvaluatedWorld(item);
+            ? source : _objectVoxels.GetEvaluatedWorld(item, _sceneDocument, _sceneGizmoGridDragObjectId ?? default,
+                _sceneGizmoGridDragCells);
 
     private VoxelWorld SceneViewportWorld()
     {

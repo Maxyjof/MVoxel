@@ -271,6 +271,8 @@ internal sealed partial class ImGuiEditorWindow
         // 源包围盒的改变可能移动所有副本，单笔格子列表无法描述完整变化。
         if (_sceneDocument.Objects.FirstOrDefault(item => item.Id == objectId) is { } edited &&
             VoxelModifiers.Recipe(edited).ValueKind != System.Text.Json.JsonValueKind.Undefined) return false;
+        // 隐藏的工具体同样参与差集、交集，后续的阵列还可能整体移动。
+        if (VoxelModifiers.AffectsBoolean(_sceneDocument, objectId, includeTarget: false)) return false;
         if (_composedWorlds.Any(entry => entry.SourceOnlyId != StableId.Empty)) return false;
         var contexts = new List<(VoxelWorld World, uint Mask, bool SceneVisibility,
             IReadOnlyDictionary<ChunkCoord64, StableId>? Owners)>();

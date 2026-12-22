@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CameraVector = OpenTK.Mathematics.Vector3;
 using System.Numerics;
 using MVoxel.Editor.Rendering;
 using MVoxel.Editor.Rendering.Vulkan;
@@ -46,6 +47,16 @@ internal sealed partial class ImGuiEditorWindow
             settings.PathDenoising = shot.Denoise && !shot.Oidn;
             settings.PathAdaptiveSampling = shot.AdaptiveSampling;
             var camera = ToSceneCamera(obj) with { FieldOfViewDegrees = settings.CameraFovDegrees, Orthographic = false };
+            if (shot.Position is [var x, var y, var z] && shot.Target is [var tx, var ty, var tz])
+            {
+                var eye = new CameraVector(x, y, z);
+                var target = new CameraVector(tx, ty, tz);
+                var forward = (target - eye).Normalized();
+                var axis = MathF.Abs(forward.Y) > .9999f ? CameraVector.UnitZ : CameraVector.UnitY;
+                var right = CameraVector.Cross(forward, axis).Normalized();
+                camera = camera with { Position = eye, Target = target, Forward = forward,
+                    Right = right, Up = CameraVector.Cross(right, forward) };
+            }
             static Vector3 V(OpenTK.Mathematics.Vector3 v) => new(v.X, v.Y, v.Z);
             var pos = V(camera.Position);
             EnvironmentFrame.Resolve(settings, pos, 0);
@@ -53,8 +64,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 foreach (var entry in ObjectVoxelStore.GetVisibleEntries(scene, mask, false))
                     if (entry.Recipe.ValueKind != System.Text.Json.JsonValueKind.Undefined &&
-                        store.TryGetWorld(entry.ObjectId, out var source) &&
-                        VoxelModifiers.Error(byId[entry.ObjectId], source) is { } issue)
+                        store.ModifierError(byId[entry.ObjectId], scene) is { } issue)
                         throw new InvalidDataException($"{byId[entry.ObjectId].Name}: {issue}");
                 previousMask = mask;
                 composed = store.Compose(scene, mask, false,
@@ -101,12 +111,13 @@ internal sealed partial class ImGuiEditorWindow
                 }
             } while (shot.PathTracing ? pipeline.AccumulatedSamples < shot.Samples :
                 progressive && pipeline.RealtimeConvergedFrames < settings.SunAccumulationFrames - 1);
-            if (shot.Oidn) pipeline.DenoiseOfflineOidn(shot.Samples);
+            if (shot.Oidn) pipeline.DenoiseOfflineOidn(shot.Samples, shot.TemporalGroup, shot.Camera);
+            else pipeline.ResetOidnHistory();
             Directory.CreateDirectory(Path.GetDirectoryName(shot.Path)!);
             var temp = shot.Path + "." + Guid.NewGuid().ToString("N") + ".png";
             try
             {
-                if (!pipeline.SaveDisplayPng(temp)) throw new IOException("Cannot read back Vulkan image");
+                if (!pipeline.SaveDisplayPng(temp, propagateErrors: true)) throw new IOException("Cannot read back Vulkan image");
                 File.Move(temp, shot.Path);
             }
             finally { File.Delete(temp); }

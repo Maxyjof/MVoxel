@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using MVoxel.Core;
 using MVoxel.Editor;
+using RenderResult = MVoxel.Editor.OfflineRenderer.RenderSession.Result;
 
 namespace MVoxel.Cli;
 
@@ -181,57 +182,100 @@ internal static partial class Program
         private static int ProcessLists(bool watch)
         {
             using var worker = StartWorker();
+            // 每个 ID 的冷却期只在本次 worker 内有效。中断重启后立刻重新检查设备预算。
+            var delayed = new Dictionary<Guid, (int Shot, long FirstWait, long RetryAfter)>();
+            OfflineRenderer.RenderSession? session = null;
             int failures = 0;
-            while (true)
+
+            bool Ready(Job candidate) => candidate.State == "queued" &&
+                (!delayed.TryGetValue(candidate.Id, out var wait) || Environment.TickCount64 >= wait.RetryAfter);
+
+            try
             {
-                Job? job;
-                using (LockState())
+                while (true)
                 {
-                    var data = Read();
-                    if (data.StopRequested)
+                    Job? job;
+                    bool waiting;
+                    using (LockState())
                     {
-                        data.StopRequested = false;
-                        Save(data);
-                        break;
+                        var data = Read();
+                        if (data.StopRequested)
+                        {
+                            data.StopRequested = false;
+                            Save(data);
+                            break;
+                        }
+                        // MaxBy 在优先级相同时保留首项，列表顺序即入队顺序。
+                        job = data.Jobs.Where(Ready).MaxBy(j => j.Priority);
+                        waiting = job is null && data.Jobs.Any(j => j.State == "queued");
+                        if (job is not null)
+                        {
+                            var index = data.Jobs.IndexOf(job);
+                            job = job with { State = "running", Started = DateTimeOffset.UtcNow, Attempts = job.Attempts + 1 };
+                            data.Jobs[index] = job;
+                            Save(data);
+                        }
                     }
-                    // MaxBy 在优先级相同时保留首项，列表顺序即入队顺序。
-                    job = data.Jobs.Where(j => j.State == "queued").MaxBy(j => j.Priority);
-                    if (job is not null)
+                    if (job is null)
                     {
-                        var index = data.Jobs.IndexOf(job);
-                        job = job with { State = "running", Started = DateTimeOffset.UtcNow, Attempts = job.Attempts + 1 };
+                        // 常驻仅保留调度器。队列空闲时释放 GPU，不在状态锁内等待设备。
+                        session?.Dispose();
+                        session = null;
+                        if (!watch && !waiting) break;
+                        Thread.Sleep(1000);
+                        continue;
+                    }
+
+                    bool ShouldYield(RenderResult reason, int shot)
+                    {
+                        using var gate = LockState();
+                        var data = Read();
+                        if (reason == RenderResult.HigherPriority)
+                            return data.Jobs.Any(other => Ready(other) && other.Priority > job.Priority);
+
+                        long now = Environment.TickCount64;
+                        long first = delayed.TryGetValue(job.Id, out var wait) && wait.Shot == shot ? wait.FirstWait : now;
+                        if (now - first >= 300_000) throw new TimeoutException("Insufficient GPU budget");
+                        // 仅在有其他可运行清单时重新调度，避免空队列反复创建设备。
+                        bool defer = data.Jobs.Any(Ready);
+                        delayed[job.Id] = (shot, first, defer ? now + 5000 : now);
+                        return defer;
+                    }
+
+                    Report(new { queueJob = job });
+                    string? error = null;
+                    var outcome = RenderResult.Completed;
+                    try
+                    {
+                        session ??= new OfflineRenderer.RenderSession();
+                        outcome = session.RenderQueued(job.Project, job.Manifest, ShouldYield);
+                    }
+                    catch (Exception ex)
+                    {
+                        error = ex.Message;
+                        failures++;
+                    }
+
+                    // 渲染期间允许其他进程增删待处理项。重新读取并按 ID 合并，不能覆盖同期提交。
+                    using (LockState())
+                    {
+                        var data = Read();
+                        int index = data.Jobs.FindIndex(j => j.Id == job.Id && j.State == "running");
+                        if (index < 0) throw new InvalidDataException($"Lost render queue entry: {job.Id}");
+                        if (outcome == RenderResult.Completed)
+                        {
+                            delayed.Remove(job.Id);
+                            job = job with { State = error is null ? "completed" : "failed", Finished = DateTimeOffset.UtcNow, Error = error };
+                        }
+                        else job = job with { State = "queued", Started = null };
                         data.Jobs[index] = job;
                         Save(data);
                     }
+                    if (outcome == RenderResult.Completed) Report(new { queueJob = job });
+                    else Report(new { queueJob = job, deferred = outcome.ToString() });
                 }
-                if (job is null)
-                {
-                    if (!watch) break;
-                    Thread.Sleep(1000);
-                    continue;
-                }
-
-                Report(new { queueJob = job });
-                string? error = null;
-                try { OfflineRenderer.Render(job.Project, job.Manifest, resume: true); }
-                catch (Exception ex)
-                {
-                    error = ex.Message;
-                    failures++;
-                }
-
-                // 渲染期间允许其他进程增删待处理项。重新读取并按 ID 合并，不能覆盖同期提交。
-                using (LockState())
-                {
-                    var data = Read();
-                    int index = data.Jobs.FindIndex(j => j.Id == job.Id && j.State == "running");
-                    if (index < 0) throw new InvalidDataException($"Lost render queue entry: {job.Id}");
-                    job = job with { State = error is null ? "completed" : "failed", Finished = DateTimeOffset.UtcNow, Error = error };
-                    data.Jobs[index] = job;
-                    Save(data);
-                }
-                Report(new { queueJob = job });
             }
+            finally { session?.Dispose(); }
             return failures == 0 ? 0 : 1;
         }
     }

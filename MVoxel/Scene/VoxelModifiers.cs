@@ -1,14 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using System.Runtime.CompilerServices;
 using MVoxel.Core;
 using MVoxel.Voxels;
 
 namespace MVoxel.Scene;
 
-/// <summary>沿世界坐标正向排列，包括原件。Gap 为两个相邻包围盒之间的空格数。</summary>
-internal sealed record VoxelModifier(string Kind, string Axis, int Count = 2, int Gap = 0, bool Enabled = true);
+/// <summary>复制沿世界坐标正向排列，布尔运算读取指定对象未经修改器求值的源模型。</summary>
+internal sealed record VoxelModifier(string Kind, string Axis, int Count = 2, int Gap = 0, bool Enabled = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OperandId = null)
+{
+    [JsonIgnore] internal bool IsBoolean => Kind is "difference" or "intersection";
+}
 
 internal static class VoxelModifiers
 {
@@ -29,7 +32,7 @@ internal static class VoxelModifiers
     private static InvalidDataException BadStack() =>
         new(UiText.Get("修改器堆栈格式无效或版本不受支持"));
 
-    private static VoxelModifier[] Decode(JsonElement recipe)
+    internal static VoxelModifier[] Decode(JsonElement recipe)
     {
         if (recipe.ValueKind == JsonValueKind.Undefined) return [];
         if (recipe.ValueKind != JsonValueKind.Object ||
@@ -52,12 +55,11 @@ internal static class VoxelModifiers
         catch (InvalidDataException) { return []; }
     }
 
-    internal static void Write(SceneObject obj, IReadOnlyList<VoxelModifier> items, VoxelWorld source)
+    internal static void Write(SceneObject obj, IReadOnlyList<VoxelModifier> items)
     {
         var model = obj.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel) ?? throw BadStack();
         Decode(Recipe(model));
         Validate(items);
-        Plan(items, source);
         var data = model.Data.ValueKind == JsonValueKind.Object
             ? JsonNode.Parse(model.Data.GetRawText())!.AsObject() : new JsonObject();
         if (items.Count == 0) data.Remove(Property);
@@ -65,77 +67,48 @@ internal static class VoxelModifiers
         model.Data = JsonSerializer.SerializeToElement(data, Json);
     }
 
-    private static void Validate(IReadOnlyList<VoxelModifier> items)
+    // 只重写子树内部的稳定标识。外部引用、未知版本和非布尔项保持原样。
+    internal static void RemapOperands(SceneObject obj, Func<StableId, StableId?> resolve)
     {
-        if (items.Count > 8 || items.Any(m => m is null || m.Kind is not ("mirror" or "array") ||
+        var items = Read(obj);
+        bool changed = false;
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (!items[i].IsBoolean || !StableId.TryParse(items[i].OperandId, out var old) ||
+                resolve(old) is not { } replacement || old == replacement) continue;
+            items[i] = items[i] with { OperandId = replacement.ToString() };
+            changed = true;
+        }
+        if (changed) Write(obj, items);
+    }
+
+    internal static void Validate(IReadOnlyList<VoxelModifier> items)
+    {
+        if (items.Count > 8 || items.Any(m => m is null || m.Kind is not ("mirror" or "array" or "difference" or "intersection") ||
             m.Axis is not ("X" or "Y" or "Z") || m.Count is < 2 or > 64 ||
             m.Kind == "mirror" && m.Count != 2 || m.Gap is < 0 or > 4096))
             throw new InvalidDataException(UiText.Get("修改器最多 8 项，数量 2–64，间隔 0–4096，镜像数量固定为 2"));
-    }
-
-    internal static string? Error(SceneObject obj, VoxelWorld source)
-    {
-        try
-        {
-            Plan(Decode(Recipe(obj)), source);
-            return null;
-        }
-        catch (InvalidDataException ex) { return ex.Message; }
-    }
-
-    private readonly record struct Step(VoxelModifier Item, long Maximum, long Stride);
-
-    // 检查器逐帧显示校验信息，不应反复遍历源模型。
-    private sealed class SourceInfo
-    {
-        internal int Version = -1;
-        internal int Count;
-        internal VoxelCoord64 Min, Max;
-    }
-
-    private static readonly ConditionalWeakTable<VoxelWorld, SourceInfo> Bounds = new();
-
-    // 每步按上一步的完整包围盒向外扩展，无重叠。先检查所有轴和格数再分配结果。
-    private static Step[] Plan(IReadOnlyList<VoxelModifier> items, VoxelWorld source)
-    {
-        var copies = 1;
         foreach (var item in items)
         {
-            if (!item.Enabled) continue;
-            copies *= item.Count;
-            if (copies > 4096) break;
-        }
-        if (copies == 1) return [];
-        var info = Bounds.GetOrAdd(source, static _ => new SourceInfo());
-        VoxelCoord64 min, max;
-        lock (info)
-        {
-            if (info.Version != source.ContentVersion)
+            if (item.IsBoolean)
             {
-                var version = source.ContentVersion;
-                info.Count = source.OccupiedVoxelCount;
-                source.TryGetBounds(out info.Min, out info.Max);
-                info.Version = version;
+                if (!StableId.TryParse(item.OperandId, out var id) || id == StableId.Empty)
+                    throw new InvalidDataException(UiText.Get("请指定有效的布尔工具模型"));
             }
-            if (copies > 4096 || (long)info.Count * copies > 4_194_304)
-                throw new InvalidDataException(UiText.Get("修改器总倍率不能超过 4096，结果不能超过 4194304 格"));
-            if (info.Count == 0) return [];
-            min = info.Min;
-            max = info.Max;
+            else if (item.OperandId is not null) throw BadStack();
         }
-        var result = new List<Step>(items.Count);
-        foreach (var item in items)
+    }
+
+    internal static bool AffectsBoolean(SceneDocument scene, StableId id, bool includeTarget)
+    {
+        foreach (var obj in scene.Objects)
         {
-            if (!item.Enabled) continue;
-            var upper = Axis(max, item.Axis);
-            var stride = (Int128)upper - Axis(min, item.Axis) + 1 + item.Gap;
-            var next = upper + stride * (item.Count - 1);
-            if (stride > long.MaxValue || next > long.MaxValue)
-                throw new InvalidDataException(UiText.Get("修改器结果超出坐标范围"));
-            result.Add(new Step(item, upper, (long)stride));
-            max = Replace(max, item.Axis, (long)next);
+            if (Recipe(obj).ValueKind == JsonValueKind.Undefined) continue;
+            foreach (var item in Read(obj))
+                if (item.IsBoolean && item.Enabled &&
+                    ((includeTarget && obj.Id == id) || StableId.Parse(item.OperandId!) == id)) return true;
         }
-        return result.ToArray();
+        return false;
     }
 
     private static long Axis(VoxelCoord64 p, string axis) => axis switch { "X" => p.X, "Y" => p.Y, _ => p.Z };
@@ -144,11 +117,61 @@ internal static class VoxelModifiers
         "X" => p with { X = value }, "Y" => p with { Y = value }, _ => p with { Z = value }
     };
 
-    internal static VoxelWorld Evaluate(JsonElement recipe, VoxelWorld source, CancellationToken cancellation)
+    internal readonly record struct Operand(StableId Id, VoxelWorld World, int Version, VoxelCoord64 Offset)
+    {
+        internal bool Contains(VoxelCoord64 cell)
+        {
+            if (Offset == default) return World.TryGet(cell, out _);
+            // 拖动时只改变查询原点，不修改源世界。极限坐标外没有可命中的工具格。
+            try
+            {
+                return World.TryGet(new VoxelCoord64(checked(cell.X + Offset.X), checked(cell.Y + Offset.Y),
+                    checked(cell.Z + Offset.Z)), out _);
+            }
+            catch (OverflowException) { return false; }
+        }
+    }
+
+    private static InvalidDataException TooLarge() =>
+        new(UiText.Get("修改器总倍率不能超过 4096，结果不能超过 4194304 格"));
+
+    internal static VoxelWorld Evaluate(IReadOnlyList<VoxelModifier> items, VoxelWorld source,
+        IReadOnlyList<Operand> operands, CancellationToken cancellation)
     {
         var input = source;
-        foreach (var (item, upper, stride) in Plan(Decode(recipe), source))
+        int copies = 1, operandIndex = 0;
+        foreach (var item in items)
         {
+            if (!item.Enabled) continue;
+            cancellation.ThrowIfCancellationRequested();
+            if (item.IsBoolean)
+            {
+                var operand = operands[operandIndex++];
+                var keepInside = item.Kind == "intersection";
+                var filtered = new VoxelWorld();
+                var filteredWriter = filtered.CreateBulkWriter();
+                int visited = 0, kept = 0;
+                foreach (var (cell, value) in input.EnumerateOccupied())
+                {
+                    if ((visited++ & 1023) == 0) cancellation.ThrowIfCancellationRequested();
+                    if (operand.Contains(cell) != keepInside) continue;
+                    if (++kept > 4_194_304) throw TooLarge();
+                    filteredWriter.Set(cell, value);
+                }
+                input = filtered;
+                continue;
+            }
+
+            // 布尔步骤可能缩小甚至清空前一步结果，因此下一步必须按实际输入规划。
+            copies *= item.Count;
+            if (copies > 4096 || (long)input.OccupiedVoxelCount * item.Count > 4_194_304)
+                throw TooLarge();
+            if (!input.TryGetBounds(out var min, out var max)) continue;
+            var upper = Axis(max, item.Axis);
+            var width = (Int128)upper - Axis(min, item.Axis) + 1 + item.Gap;
+            if (width > long.MaxValue || upper + width * (item.Count - 1) > long.MaxValue)
+                throw new InvalidDataException(UiText.Get("修改器结果超出坐标范围"));
+            long stride = (long)width;
             var result = new VoxelWorld();
             var writer = result.CreateBulkWriter();
             int processed = 0;

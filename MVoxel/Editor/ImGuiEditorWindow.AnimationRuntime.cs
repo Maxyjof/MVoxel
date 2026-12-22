@@ -361,13 +361,17 @@ internal sealed partial class ImGuiEditorWindow
     private void EvaluateAnimation(SceneObject root, AnimationClip clip, double frame, ILookup<StableId?, SceneObject>? children = null,
         Dictionary<StableId, Vector3>? scales = null)
     {
-        if (clip.Keyframes.Count == 0) return;
+        if (clip.Keyframes.Count == 0 && clip.IkContacts.Count == 0) return;
         frame = Math.Clamp(frame, 0, clip.LengthFrames);
         var index = AnimationSampling.Tracks(clip);
+        var contacts = ActiveContacts(root, clip, frame, index, children);
         foreach (var target in EnumerateAnimationObjects(root, children))
         {
             var tracks = index.ForTarget(root.Id, target.Id);
             if (tracks.Length == 0) continue;
+            // 接触期间以首帧的模型和关节为基准，只冻结这三件的几何轨道。
+            var contact = contacts?.GetValueOrDefault(target.Id);
+            var geometryFrame = contact?.Range.From ?? frame;
             AnimationKeyframe? voxel = null;
             Vector3? position = null;
             VoxelCoord64? gridPosition = null;
@@ -379,21 +383,21 @@ internal sealed partial class ImGuiEditorWindow
             {
                 if (track.Component == "VoxelModel" && track.Parameter == "Scale")
                 {
-                    scale = Vector3.Clamp(AnimationValueCodec.ToVector(track.Sample(frame)),
+                    scale = Vector3.Clamp(AnimationValueCodec.ToVector(track.Sample(geometryFrame)),
                         new Vector3(ModelScaleRule.Minimum), new Vector3(ModelScaleRule.Maximum));
                     continue;
                 }
                 if (track.Component == "VoxelModel" && track.Parameter == "VoxelData")
                 {
-                    voxel = track.At(frame, out _);
+                    voxel = track.At(geometryFrame, out _);
                     continue;
                 }
                 if (target.Transform.Mode == TransformMode.Grid && track.HasGridPosition)
                 {
-                    gridPosition = track.SampleGridPosition(frame);
+                    gridPosition = track.SampleGridPosition(geometryFrame);
                     continue;
                 }
-                var values = track.Sample(frame);
+                var values = track.Sample(track.Component == "Transform" ? geometryFrame : frame);
                 if (track.Component != "Transform")
                 {
                     ApplyAnimationProperty(target, track.Component, track.Parameter, values);
@@ -425,7 +429,12 @@ internal sealed partial class ImGuiEditorWindow
                 target.Transform.SetGrid(destination);
                 if (scale.HasValue)
                 {
-                    if (scales is null) ApplyAnimationScale(target.Id, scale.Value);
+                    if (contact is not null)
+                    {
+                        scales?.Remove(target.Id);
+                        ApplyAnimationScale(target.Id, scale.Value);
+                    }
+                    else if (scales is null) ApplyAnimationScale(target.Id, scale.Value);
                     else scales[target.Id] = scale.Value;
                 }
             }
@@ -439,6 +448,9 @@ internal sealed partial class ImGuiEditorWindow
                 target.Transform.SetFree(new FreeTransform(nextPosition, rotation));
             }
         }
+        if (contacts is not null)
+            foreach (var (id, contact) in contacts)
+                if (id == contact.Chain.End.Id) ApplyContactPose(contact);
     }
 
     private IEnumerable<SceneObject> EnumerateAnimationObjects(SceneObject root, ILookup<StableId?, SceneObject>? children = null)

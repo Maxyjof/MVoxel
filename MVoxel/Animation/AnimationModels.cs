@@ -57,6 +57,7 @@ public sealed class AnimationClip
     public int FrameRate { get; set; } = DefaultFrameRate;
     public int LengthFrames { get; set; } = DefaultFrameRate * 2;
     public List<AnimationKeyframe> Keyframes { get; set; } = [];
+    public List<IkContact> IkContacts { get; set; } = [];
     public HashSet<string> VisibleParameters { get; set; } = new(StringComparer.Ordinal);
 
     public void Normalize()
@@ -64,6 +65,8 @@ public sealed class AnimationClip
         Name ??= UiText.Get("动画片段");
         RootObjectId ??= string.Empty;
         Keyframes ??= [];
+        IkContacts ??= [];
+        IkContacts.RemoveAll(contact => contact is null || !contact.Valid);
         VisibleParameters ??= new HashSet<string>(StringComparer.Ordinal);
         FrameRate = Math.Clamp(FrameRate, 1, 240);
         LengthFrames = Math.Clamp(LengthFrames, 1, 1_000_000);

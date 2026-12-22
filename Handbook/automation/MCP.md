@@ -8,6 +8,9 @@
 
 - 在「机械臂工作台」调用 `rig.inspect {"name":"夹爪"}`。用 `rig.solve {"name":"夹爪","target":[12,10,0],"pole":[-18,40,0]}` 预览坐标，增加 `"commit":true` 应用。选择动画片段后用 `clip.onionSkin {"enabled":true,"gap":2}` 叠加前后帧枢轴。
 - `model.modifiers.set {"name":"待抓工件","items":[{"kind":"array","axis":"Z","count":3,"gap":1},{"kind":"mirror","axis":"X"}]}` 替换堆栈。`model.modifiers.get` 按同一名称查询源与结果。传空 items 清空。
+- 对已有片段用 `rig.contact {"name":"夹爪","from":0,"to":10,"pole":[-18,40,0],"commit":true}` 锁定末端，用 `rig.contacts {"name":"夹爪","frame":10}` 查看实际姿势。
+- `clip.retarget` 传源对象 id 和独立目标层级 targetId，先检查预览映射。指定 preview=false、bind=true 生成并绑定新片段。含接触或体素快照的片段暂不支持复用。
+- `model.modifiers.set {"name":"墙","items":[{"kind":"difference","operandName":"工具"}]}` 使用工具源体素挖孔，intersection 取交集。用 `model.modifiers.apply {"name":"墙"}` 烘焙并清空堆栈，空结果需显式 confirmEmpty=true。
 - `material.presets` 列出可用预设。`material.createPreset {"preset":"frosted-glass","path":"Materials/Frost.material"}` 新建磨砂玻璃，路径相对 Assets。
 - 在「探针 GI 中庭」使用 `probe.fit {"padding":3}` 预览覆盖范围和射线数，附加 `"commit":true` 应用。多个探针时指定 id 或 name。
 

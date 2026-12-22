@@ -2057,7 +2057,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// </summary>
     /// <param name="path">输出文件路径</param>
     /// <returns>当前是否保存成功</returns>
-    internal bool SaveDisplayPng(string path)
+    internal bool SaveDisplayPng(string path, bool propagateErrors = false)
     {
         var saveWatch = Stopwatch.StartNew();
         LastSaveKind = "PNG";
@@ -2144,6 +2144,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         catch (Exception exception)
         {
             MVoxelLog.Error("导出 Vulkan 渲染图像失败", exception);
+            if (propagateErrors) throw;
             return false;
         }
         finally

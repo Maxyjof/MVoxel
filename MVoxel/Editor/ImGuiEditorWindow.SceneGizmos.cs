@@ -1529,6 +1529,14 @@ internal sealed partial class ImGuiEditorWindow
         _sceneGizmoGridDragObjectId = _sceneGizmoGridDragActive &&
             _objectVoxels.TryGetWorld(sceneObject.Id, out var source) && source.OccupiedVoxelCount > 0
             ? sceneObject.Id : null;
+        // 平移目标或工具体时，差集与交集会改变占用。实例平移无法展示这些变化。
+        if (_sceneDocument is not null && VoxelModifiers.AffectsBoolean(_sceneDocument, sceneObject.Id, includeTarget: true))
+        {
+            _dragInstanceObjectId = StableId.Empty;
+            _dragInstanceObjectWorld = _dragInstanceStaticWorld = null;
+            _dragInstanceStaticPrepared = null;
+            return;
+        }
         PrepareGridDragInstanceWorlds(sceneObject);
     }
 

@@ -97,7 +97,15 @@ public static class PrefabOverrides
             }
 
             matchedSourceIds.Add(source.Id);
-            CompareObject(instanceObject, source, result);
+            var comparable = instanceObject;
+            if (VoxelModifiers.Read(instanceObject).Any(item => item.IsBoolean))
+            {
+                comparable = SceneSerializer.CloneObject(instanceObject);
+                VoxelModifiers.RemapOperands(comparable, id =>
+                    prefab.Links.TryGetValue(id.ToString(), out var key) && StableId.TryParse(key, out var mapped)
+                        ? mapped : null);
+            }
+            CompareObject(comparable, source, result);
         }
 
         foreach (var source in asset.Objects)
@@ -169,6 +177,9 @@ public static class PrefabOverrides
                 Data = item.Data.Clone(),
             })
             .ToList();
+        VoxelModifiers.RemapOperands(instanceObject, id =>
+            StableId.TryParse(prefab.Links.FirstOrDefault(pair => pair.Value == id.ToString()).Key, out var mapped)
+                ? mapped : null);
         return true;
     }
 

@@ -13,7 +13,8 @@ public static class OfflineRenderer
 {
     internal sealed record Shot(string Camera, string Path, int Width = 1280, int Height = 720,
         int Samples = 128, bool PathTracing = true, bool Denoise = true, string? Project = null, int ReserveMiB = 256,
-        bool AdaptiveSampling = false, bool Oidn = false);
+        bool AdaptiveSampling = false, bool Oidn = false, string? TemporalGroup = null,
+        float[]? Position = null, float[]? Target = null);
     private sealed record Receipt(Guid Renderer, Shot Shot, string ProjectSha256, string PngSha256);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
@@ -90,7 +91,81 @@ public static class OfflineRenderer
         finally { Core.AtomicFile.DiscardTemporary(temp); }
     }
 
+    /// <summary>一个顺序工作进程的设备缓存。清单、工程、管线与显存预算都按次读取。</summary>
+    public sealed class RenderSession : IDisposable
+    {
+        private readonly object _sync = new();
+        private VulkanWindowContext? _context;
+        private bool _disposed;
+        private bool _running;
+
+        public enum Result { Completed, HigherPriority, MemoryPressure }
+
+        /// <summary>仅在取得 GPU 槽位后或显存不足时询问队列是否让位。让位后用完成记录续做。</summary>
+        public Result RenderQueued(string project, string manifest, Func<Result, int, bool> shouldYield)
+        {
+            ArgumentNullException.ThrowIfNull(shouldYield);
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_running) throw new InvalidOperationException("The render session is busy.");
+                _running = true;
+                try
+                {
+                    RenderCore(project, manifest, true, this, shouldYield);
+                    return Result.Completed;
+                }
+                catch (YieldRequest request) { return request.Reason; }
+                catch
+                {
+                    // 清单解析、校验等发生在分配 GPU 之前的错误也会令上次设备失效。
+                    ReleaseContext();
+                    throw;
+                }
+                finally { _running = false; }
+            }
+        }
+
+        internal bool CanReuse => _context is { IsDeviceLost: false };
+
+        internal VulkanWindowContext GetContext()
+        {
+            if (!CanReuse) ReleaseContext();
+            return _context ??= new VulkanWindowContext();
+        }
+
+        internal void ReleaseContext()
+        {
+            var context = _context;
+            _context = null;
+            if (context?.IsDeviceLost == true) context.Abandon();
+            else context?.Dispose();
+        }
+
+        public void Dispose()
+        {
+            lock (_sync)
+            {
+                if (_running) throw new InvalidOperationException("The render session is busy.");
+                _disposed = true;
+                ReleaseContext();
+            }
+        }
+    }
+
+    private sealed class YieldRequest(RenderSession.Result reason) : Exception
+    {
+        internal RenderSession.Result Reason { get; } = reason;
+    }
+
     public static void Render(string project, string manifest, bool resume = false)
+    {
+        using var session = new RenderSession();
+        RenderCore(project, manifest, resume, session, null);
+    }
+
+    private static void RenderCore(string project, string manifest, bool resume, RenderSession session,
+        Func<RenderSession.Result, int, bool>? shouldYield)
     {
         var shots = JsonSerializer.Deserialize<Shot[]>(File.ReadAllText(manifest), Json);
         if (shots is not { Length: > 0 }) throw new ArgumentException("Expected a nonempty array of shots.");
@@ -103,6 +178,14 @@ public static class OfflineRenderer
                 s.ReserveMiB is < 0 or > 131072 || s.Width is < 16 or > 8192 || s.Height is < 16 or > 8192 || s.Samples is < 1 or > 16384 ||
                 !s.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"Invalid camera, PNG path, size or samples at index {i}.");
+            if (s.TemporalGroup != null && (resume || !s.Oidn || string.IsNullOrWhiteSpace(s.TemporalGroup)))
+                throw new ArgumentException($"Temporal groups require OIDN without --resume at index {i}.");
+            if (s.Position != null || s.Target != null)
+            {
+                if (s.Position is not [var x, var y, var z] || s.Target is not [var tx, var ty, var tz] ||
+                    System.Numerics.Vector3.DistanceSquared(new(x,y,z), new(tx,ty,tz)) is not (>= .0001f and < float.PositiveInfinity))
+                    throw new ArgumentException($"Invalid camera position or target at index {i}.");
+            }
             if (s.Oidn && !s.PathTracing)
                 throw new ArgumentException($"OIDN requires path tracing at index {i}.");
             var path = Path.GetFullPath(s.Path, root);
@@ -119,9 +202,18 @@ public static class OfflineRenderer
         bool acquired = false;
         bool publish = true;
         long? lastFree = null, lastNeed = null;
-        void Acquire()
+        void Acquire(bool betweenLists = false)
         {
-            try { acquired = slot.WaitOne(TimeSpan.FromHours(2)); }
+            try
+            {
+                acquired = slot.WaitOne(0);
+                if (!acquired)
+                {
+                    // 其他进程已开始渲染。只在两份清单之间释放闲置设备，不能拆掉当前镜头的管线。
+                    if (betweenLists) session.ReleaseContext();
+                    acquired = slot.WaitOne(TimeSpan.FromHours(2));
+                }
+            }
             catch (AbandonedMutexException) { acquired = true; }
             if (!acquired) throw new TimeoutException("GPU queue timeout");
         }
@@ -130,7 +222,7 @@ public static class OfflineRenderer
             var shot = shots[index];
             if (samples is null) { lastFree = availableMiB; lastNeed = neededMiB; }
             var line = JsonSerializer.Serialize(new { pid = self.Id, started, state, index, count = shots.Length,
-                shot.Project, shot.Camera, shot.Path, shot.Width, shot.Height, shot.ReserveMiB, shot.PathTracing, shot.AdaptiveSampling, shot.Oidn,
+                shot.Project, shot.Camera, shot.Path, shot.Width, shot.Height, shot.ReserveMiB, shot.PathTracing, shot.AdaptiveSampling, shot.Oidn, shot.TemporalGroup,
                 availableMiB = lastFree, neededMiB = lastNeed, samples, target = shot.PathTracing ? shot.Samples : 0 }, Json);
             if (publish)
             {
@@ -174,7 +266,7 @@ public static class OfflineRenderer
                     if (!verifiedProjects.TryGetValue(shot.Project!, out var hash))
                         verifiedProjects[shot.Project!] = hash = ProjectHash(shot.Project!);
                     var saved = JsonSerializer.Deserialize<Receipt>(File.ReadAllText(receipt), Json);
-                    if (saved != Completion(shot, hash))
+                    if (JsonSerializer.Serialize(saved, Json) != JsonSerializer.Serialize(Completion(shot, hash), Json))
                         throw new IOException($"Shot, renderer, project or PNG changed. Choose a new output: {shot.Path}");
                     skip[index] = true;
                 }
@@ -183,9 +275,12 @@ public static class OfflineRenderer
                 if (index == shots.Length) return;
             }
             Report("queued");
-            Acquire();
-            Report("initializing");
-            using var context = new VulkanWindowContext();
+            Acquire(betweenLists: true);
+            // 锁等待期间队列可能已调整。只在清单开头让位，不打断已提交的镜头。
+            if (shouldYield?.Invoke(RenderSession.Result.HigherPriority, index) == true)
+                throw new YieldRequest(RenderSession.Result.HigherPriority);
+            Report(session.CanReuse ? "reusingContext" : "initializing");
+            var context = session.GetContext();
             var budget = VulkanHardwareRayTracing.EnumerateExtensions(context.Api, context.PhysicalDevice)
                 .Contains("VK_EXT_memory_budget");
             while (index < shots.Length)
@@ -206,13 +301,15 @@ public static class OfflineRenderer
                     : shots[index..end];
                 ImGuiEditorWindow.RenderOffline(context, batch, (voxels, shot) =>
                 {
-                    long need = 192L + shot.ReserveMiB + (shot.Width * (long)shot.Height * (shot.Oidn ? 112 : 96) + voxels * 96) / 1048576;
+                    long need = 192L + shot.ReserveMiB + (shot.Width * (long)shot.Height * (shot.TemporalGroup != null ? 128 : shot.Oidn ? 112 : 96) + voxels * 96) / 1048576;
                     var wait = Stopwatch.StartNew();
                     long? free = budget ? AvailableMiB(context) : null;
                     while (free < need)
                     {
                         Report("waitingForMemory", free, need);
                         if (wait.Elapsed.TotalMinutes >= 5) throw new TimeoutException("Insufficient GPU budget");
+                        if (shouldYield?.Invoke(RenderSession.Result.MemoryPressure, index) == true)
+                            throw new YieldRequest(RenderSession.Result.MemoryPressure);
                         // 大任务让出槽位，显存较小的其他批次仍有机会执行。
                         slot.ReleaseMutex();
                         acquired = false;
@@ -230,15 +327,29 @@ public static class OfflineRenderer
                 });
             }
         }
+        catch (YieldRequest request)
+        {
+            // 显存紧张时连同当前管线一起释放设备，其他任务才能按新的预算调度。
+            if (request.Reason == RenderSession.Result.MemoryPressure) session.ReleaseContext();
+            throw;
+        }
         catch (Exception error)
         {
+            session.ReleaseContext();
             Console.WriteLine(JsonSerializer.Serialize(new { state = "failed", index,
                 path = index < shots.Length ? shots[index].Path : null, error = error.Message }, Json));
             throw;
         }
         finally
         {
-            if (acquired) slot.ReleaseMutex();
+            try
+            {
+                if (shouldYield is null) session.ReleaseContext();
+            }
+            finally
+            {
+                if (acquired) slot.ReleaseMutex();
+            }
             try
             {
                 File.Delete(file);

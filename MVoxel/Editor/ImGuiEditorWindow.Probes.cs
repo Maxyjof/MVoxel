@@ -27,6 +27,9 @@ internal sealed partial class ImGuiEditorWindow
     private ProbeBakeQuality _probeBakeQuality;
     private bool _probeBakePersist;
     private ProbeVolumeBakeData? _liveProbeBake;
+    private ProbeBakeJob.Cache? _probeCache;
+    private SceneDocument? _probeSessionScene;
+    private int _probeLastReused;
     private StableId _liveProbeBakeObjectId;
     private int _probeBakedVersion = -1;
     private long _probeBakedParameters = long.MinValue;
@@ -122,7 +125,10 @@ internal sealed partial class ImGuiEditorWindow
             ImGui.TextDisabled(UiText.Get("参数已修改，点“生成探针数据”应用"));
 
         if (_liveProbeBakeObjectId == selectedProbe.item.Id && _liveProbeBake is { Samples.Count: > 0 } live)
+        {
             ImGui.Text(UiText.Format($"当前生效的探针数据：{live.Samples.Count:N0} 个样本（{live.CountX} × {live.CountY} × {live.CountZ}）"));
+            ImGui.TextWrapped(UiText.Format($"上次重算 {live.Samples.Count - _probeLastReused:N0} 个探针，复用 {_probeLastReused:N0} 个"));
+        }
         else if (!string.IsNullOrWhiteSpace(data.BakedAsset))
             ImGui.TextDisabled(UiText.Format($"已保存到 {data.BakedAsset}，但本次会话尚未重新烘焙"));
         else
@@ -170,9 +176,18 @@ internal sealed partial class ImGuiEditorWindow
         var lighting = BuildProbeLighting();
         var quality = new ProbeBakeQuality(_renderSettings.ProbeBakeRays, _renderSettings.ProbeBakeMaxProbes,
             _renderSettings.ProbeBakeSmoothing, _renderSettings.ProbeBakeDistance);
-        var job = ProbeBakeJob.TryCreate(world, probePosition, data, lighting, ProbeContentSignature(), quality);
+        var previous = !persist && _liveProbeBakeObjectId == sceneObject.Id ? _probeCache : null;
+        var job = ProbeBakeJob.TryCreate(world, probePosition, data, lighting, ProbeContentSignature(), quality, previous);
         if (job is null)
         {
+            if (_liveProbeBakeObjectId == sceneObject.Id)
+            {
+                _liveProbeBake = null;
+                _probeCache = null;
+                _probeBakedSceneSignature = long.MinValue;
+                _pipeline?.ResetAccumulation();
+            }
+            _probeSceneSignatureDirty = false;
             if (persist) SetStatus(UiText.Get("探针烘焙没有可用的体素内容"));
             return;
         }
@@ -192,6 +207,17 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private void PumpProbeBake()
     {
+        if (_probeSessionScene != _sceneDocument)
+        {
+            _probeSessionScene = _sceneDocument;
+            _probeBakeJob = null;
+            _probeBakeComponent = null;
+            _probeCache = null;
+            _liveProbeBake = null;
+            _liveProbeBakeObjectId = StableId.Empty;
+            _probeBakedSceneSignature = _probeAutoBakeSeenSignature = long.MinValue;
+            _probeSceneSignatureDirty = true;
+        }
         if (_project is null || _sceneDocument is null)
         {
             _probeBakeJob = null;
@@ -201,9 +227,14 @@ internal sealed partial class ImGuiEditorWindow
         if (_probeBakeJob is { } running)
         {
             // 烘焙过程中场景内容变了就作废，避免把半新半旧的遮挡结果写进资产
-            if (ProbeContentSignature() != running.SceneSignature)
+            var owner = _sceneDocument.Objects.FirstOrDefault(item => item.Id == _probeBakeObjectId);
+            if (owner is null || _probeBakeComponent is null || !owner.Components.Contains(_probeBakeComponent) ||
+                SceneComponentTypes.ReadProbeVolume(_probeBakeComponent) != _probeBakeData ||
+                ProbeContentSignature() != running.SceneSignature || running.WorldChanged)
             {
                 _probeBakeJob = null;
+                _probeBakeComponent = null;
+                _probeSceneSignatureDirty = true;
                 return;
             }
 
@@ -280,10 +311,12 @@ internal sealed partial class ImGuiEditorWindow
     {
         var hash = new HashCode();
         if (_sceneDocument is null) return hash.ToHashCode();
+        foreach (var name in _sceneDocument.SortingLayerNames) hash.Add(name);
         foreach (var name in _sceneDocument.HiddenLayerNames) hash.Add(name);
         foreach (var sceneObject in _sceneDocument.Objects)
         {
             hash.Add(sceneObject.Id.Value);
+            hash.Add(sceneObject.ParentId);
             hash.Add(sceneObject.Visible);
             hash.Add(sceneObject.LayerIndex);
             var transform = sceneObject.Transform;
@@ -301,11 +334,14 @@ internal sealed partial class ImGuiEditorWindow
 
             foreach (var component in sceneObject.Components)
             {
-                if (!SceneComponentTypes.IsVoxelModel(component)) continue;
+                if (!SceneComponentTypes.IsVoxelModel(component) && !SceneComponentTypes.IsGeneratedVoxelComponent(component)) continue;
                 hash.Add(component.Enabled);
-                var recipe = VoxelModifiers.Recipe(component);
-                if (recipe.ValueKind != JsonValueKind.Undefined) hash.Add(recipe.GetRawText());
-                if (_objectVoxels.TryGetWorld(sceneObject.Id, out var world)) hash.Add(world.ContentVersion);
+                if (component.Data.ValueKind != JsonValueKind.Undefined) hash.Add(component.Data.GetRawText());
+                if (_objectVoxels.TryGetWorld(sceneObject.Id, out var world))
+                {
+                    hash.Add(world);
+                    hash.Add(world.ContentVersion);
+                }
             }
         }
 
@@ -354,6 +390,8 @@ internal sealed partial class ImGuiEditorWindow
         _probeBakedSceneSignature = _probeBakeJob?.SceneSignature ?? ProbeContentSignature();
         _probeSceneSignatureDirty = false;
         _probeBakeCompletedCount++;
+        _probeCache = _probeBakeJob?.CompletedCache;
+        _probeLastReused = _probeBakeJob?.Reused ?? 0;
         _liveProbeBake = result;
         _liveProbeBakeObjectId = _probeBakeObjectId;
         var name = _sceneDocument?.Objects.FirstOrDefault(item => item.Id == _probeBakeObjectId)?.Name ?? UiText.Get("自动探针");

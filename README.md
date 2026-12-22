@@ -8,7 +8,9 @@ MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯�
 
 绿色包请完整解压到可写目录。个人数据位于程序旁的 `MVoxelData`，新工程默认在 `Projects`。升级前请备份这两个目录及另存的项目。
 
-**0.16.0 · 机械臂与雨夜街景**　在「机械臂工作台」中用[两节 IK](MVoxel/Editor/Guide/Docs/骨骼.md)给夹爪摆姿，用[修改器](MVoxel/Editor/Guide/Docs/修改器.md)排列工件。动画片段可叠加前后帧关节。用[材质预设](MVoxel/Editor/Guide/Docs/材质预设.md)和[探针布置](MVoxel/Editor/Guide/Docs/探针布置.md)调整场景，在「雨夜霓虹商业街」尝试[离线 OIDN 降噪](Handbook/engineering/rendering/OIDN.md)。[持久渲染队列](Handbook/automation/任务队列.md)支持优先级、常驻处理和重试。
+**0.17.0 · 布尔建模与动作复用**　用隐藏工具体切孔、取交集或烘焙堆栈。动画支持接触区间和同名层级动作复用。连续镜头可用时域 OIDN，局部编辑可复用部分光照探针。
+
+　在「机械臂工作台」中用[两节 IK](MVoxel/Editor/Guide/Docs/骨骼.md)给夹爪摆姿，用[修改器](MVoxel/Editor/Guide/Docs/修改器.md)排列工件。动画片段可叠加前后帧关节。用[材质预设](MVoxel/Editor/Guide/Docs/材质预设.md)和[探针布置](MVoxel/Editor/Guide/Docs/探针布置.md)调整场景，在「雨夜霓虹商业街」尝试[离线 OIDN 降噪](Handbook/engineering/rendering/OIDN.md)。[持久渲染队列](Handbook/automation/任务队列.md)支持优先级、常驻处理和重试。
 
 **0.15.0 · 自适应采样与镜头续做**　在路径追踪中开启自适应采样，设置至少 256 个样本。[离线清单](Handbook/automation/MCP.md#从未完成的镜头继续)从首次运行起加 `--resume`，中断后可跳过已核对的成图。动画片段可匹配关键帧两侧速率，插件管理可查看依赖版本与启用状态。
 

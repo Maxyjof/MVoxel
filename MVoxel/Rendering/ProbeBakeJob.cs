@@ -40,7 +40,7 @@ internal readonly record struct ProbeBakeQuality(int RayCount, int MaxProbes, in
 /// 烘焙最后按需做几次三维盒式平滑：单个探针的估计本身带噪，相邻探针平均能压掉斑块
 /// 工作按时间片推进，一次只处理一小批探针，编辑器帧不会被一次烘焙顶住
 /// </remarks>
-internal sealed class ProbeBakeJob
+internal sealed partial class ProbeBakeJob
 {
     /// <summary>单个轴向允许的最大探针数</summary>
     private const int MaxAxisCount = 128;
@@ -67,12 +67,16 @@ internal sealed class ProbeBakeJob
     private readonly float _maximumDistance;
     private readonly float _sunCosine;
     private int _index;
+    private IEnumerator<bool>? _smoothingSteps;
+    private int _smoothed;
+    private ProbeSample[]? _filtered;
 
     private ProbeBakeJob(VoxelWorld world, ProbeVolumeComponentData data, Vector3 probePosition,
         ProbeBakeLighting lighting, ProbeBakeQuality quality, long sceneSignature,
         int countX, int countY, int countZ)
     {
         _world = world;
+        WorldVersion = world.ContentVersion;
         _lighting = lighting;
         SceneSignature = sceneSignature;
         _smoothing = quality.Smoothing;
@@ -90,13 +94,15 @@ internal sealed class ProbeBakeJob
     }
 
     /// <summary>烘焙开始时世界的实体内容版本</summary>
-    internal int WorldVersion => _world.ContentVersion;
+    internal int WorldVersion { get; }
+    internal bool WorldChanged => _world.ContentVersion != WorldVersion;
 
     /// <summary>烘焙开始时场景内容指纹，用于中途作废判断</summary>
     internal long SceneSignature { get; }
 
     /// <summary>已完成比例，0 到 1</summary>
-    internal float Progress => _total == 0 ? 1F : (float)_index / _total;
+    internal float Progress => _total == 0 ? 1F :
+        (_index + .05F * _smoothed) / (_total * (1F + .05F * _smoothing));
 
     /// <summary>探针总数</summary>
     internal int ProbeCount => _total;
@@ -142,14 +148,17 @@ internal sealed class ProbeBakeJob
     /// <param name="lighting">环境光参数</param>
     /// <param name="sceneSignature">开始烘焙时的场景内容指纹</param>
     /// <param name="quality">烘焙质量参数</param>
+    /// <param name="previous">同一探针对象的上次完整自动或手动烘焙缓存</param>
     /// <returns>烘焙任务，无法烘焙时为 null</returns>
     internal static ProbeBakeJob? TryCreate(VoxelWorld world, Vector3 probePosition,
-        ProbeVolumeComponentData data, ProbeBakeLighting lighting, long sceneSignature, ProbeBakeQuality quality)
+        ProbeVolumeComponentData data, ProbeBakeLighting lighting, long sceneSignature, ProbeBakeQuality quality, Cache? previous = null)
     {
         if (world.OccupiedVoxelCount == 0) return null;
         var (countX, countY, countZ) = ResolveGrid(data, quality.MaxProbes);
         if ((long)countX * countY * countZ <= 0) return null;
-        return new ProbeBakeJob(world, data, probePosition, lighting, quality, sceneSignature, countX, countY, countZ);
+        var job = new ProbeBakeJob(world, data, probePosition, lighting, quality, sceneSignature, countX, countY, countZ);
+        job.PrepareCache(quality, previous);
+        return job;
     }
 
     /// <summary>
@@ -160,6 +169,13 @@ internal sealed class ProbeBakeJob
     internal ProbeVolumeBakeData? Step(double budgetMs)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
+        if (_capture is not null)
+        {
+            while (_capture.MoveNext())
+                if (watch.Elapsed.TotalMilliseconds >= budgetMs) return null;
+            _capture.Dispose();
+            _capture = null;
+        }
         while (_index < _total)
         {
             BakeProbe(_index++);
@@ -167,9 +183,16 @@ internal sealed class ProbeBakeJob
         }
 
         if (_index < _total) return null;
-        if (_smoothing > 0) Smooth(_smoothing);
+        if (_smoothing > 0)
+        {
+            _smoothingSteps ??= Smooth(_smoothing).GetEnumerator();
+            while (_smoothingSteps.MoveNext())
+                if (watch.Elapsed.TotalMilliseconds >= budgetMs) return null;
+            _smoothingSteps.Dispose();
+        }
         var result = new ProbeVolumeBakeData { CountX = _countX, CountY = _countY, CountZ = _countZ };
-        result.Samples.AddRange(_samples);
+        if (_filtered is null) result.Samples.AddRange(_samples);
+        else result.Samples.AddRange(_filtered);
         result.Normalize();
         return result;
     }
@@ -191,6 +214,13 @@ internal sealed class ProbeBakeJob
             _origin.X + fx * _size.X,
             _origin.Y + fy * _size.Y,
             _origin.Z + fz * _size.Z);
+
+        if (_prior is not null && CanReuse(position))
+        {
+            _samples.Add(_prior.Raw[index]);
+            Reused++;
+            return;
+        }
 
         var sample = new ProbeSample { X = fx, Y = fy, Z = fz, Occlusion = 0F };
         // 探针落进实心体素时没有可用的可见性，按完全遮挡记一笔
@@ -252,10 +282,10 @@ internal sealed class ProbeBakeJob
     /// 对烘焙结果做三维盒式平滑，压掉相邻探针之间的斑块
     /// </summary>
     /// <param name="iterations">平滑次数</param>
-    private void Smooth(int iterations)
+    private IEnumerable<bool> Smooth(int iterations)
     {
-        if (_total <= 1) return;
-        if (_countX < 3 && _countY < 3 && _countZ < 3) return;
+        if (_total <= 1) yield break;
+        if (_countX < 3 && _countY < 3 && _countZ < 3) yield break;
         var source = _samples.ToArray();
         var target = new ProbeSample[source.Length];
         for (var pass = 0; pass < iterations; pass++)
@@ -296,12 +326,13 @@ internal sealed class ProbeBakeJob
                     B = sumB / count,
                     Occlusion = sumOcclusion / count,
                 };
+                if ((++_smoothed & 127) == 0) yield return true;
             }
 
             (source, target) = (target, source);
         }
 
-        for (var index = 0; index < source.Length; index++) _samples[index] = source[index];
+        _filtered = source;
     }
 
     /// <summary>

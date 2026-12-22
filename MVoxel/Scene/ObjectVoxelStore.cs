@@ -15,14 +15,58 @@ internal sealed class ObjectVoxelStore
     private const int ParallelComposeThreshold = 64 * 1024;
 
     private readonly Dictionary<StableId, VoxelWorld> _objects = new();
-    private sealed record Evaluated(VoxelWorld Source, int Version, string Recipe, VoxelWorld Result);
+    private sealed record Evaluated(VoxelWorld Source, int Version, string Recipe, VoxelModifier[] Items,
+        VoxelModifiers.Operand[] Operands, VoxelWorld Result, string? Error);
     private readonly Dictionary<StableId, Evaluated> _evaluated = new();
 
     /// <summary>仅供只读合成、选取和预览。模型编辑及持久化始终访问 _objects。</summary>
-    internal VoxelWorld? GetEvaluatedWorld(SceneObject obj) =>
-        EvaluatedWorld(obj.Id, VoxelModifiers.Recipe(obj));
+    internal VoxelWorld? GetEvaluatedWorld(SceneObject obj, SceneDocument? scene,
+        StableId moving = default, VoxelCoord64 shift = default) =>
+        EvaluatedWorld(obj.Id, VoxelModifiers.Recipe(obj), scene, default, moving, shift);
 
-    private VoxelWorld? EvaluatedWorld(StableId id, JsonElement recipe, CancellationToken cancellation = default)
+    internal string? ModifierError(SceneObject obj, SceneDocument scene)
+    {
+        GetEvaluatedWorld(obj, scene);
+        return _evaluated.GetValueOrDefault(obj.Id)?.Error;
+    }
+
+    internal void WriteModifiers(SceneObject obj, VoxelModifier[] items, SceneDocument scene)
+    {
+        if (!_objects.TryGetValue(obj.Id, out var source))
+            throw new InvalidDataException(UiText.Get("请先启用并载入体素模型。"));
+        VoxelModifiers.Validate(items);
+        var operands = ResolveOperands(obj.Id, items, scene, default, default);
+        var version = source.ContentVersion;
+        // 接受配方前先完成整栈求值。任何一步失败都保留原来的配方与缓存。
+        var result = VoxelModifiers.Evaluate(items, source, operands, default);
+        VoxelModifiers.Write(obj, items);
+        if (items.Length == 0) _evaluated.Remove(obj.Id);
+        else _evaluated[obj.Id] = new(source, version, VoxelModifiers.Recipe(obj).GetRawText(),
+            items.ToArray(), operands, result, null);
+    }
+
+    private VoxelModifiers.Operand[] ResolveOperands(StableId id, VoxelModifier[] items, SceneDocument? scene,
+        StableId moving, VoxelCoord64 shift)
+    {
+        List<VoxelModifiers.Operand>? operands = null;
+        foreach (var item in items)
+        {
+            if (!item.IsBoolean || !item.Enabled) continue;
+            var tool = StableId.Parse(item.OperandId!);
+            if (tool == id) throw new InvalidDataException(UiText.Get("布尔工具模型不能是自身"));
+            // 只引用源，不递归进入另一个堆栈。即使两模型互相引用也没有循环求值。
+            var obj = scene?.Objects.FirstOrDefault(o => o.Id == tool);
+            if (obj is null || !obj.Components.Any(c => c.Enabled && SceneComponentTypes.IsVoxelModel(c)) ||
+                !_objects.TryGetValue(tool, out var world))
+                throw new InvalidDataException(UiText.Get("布尔工具模型缺失或未启用，请重新指定或禁用此项"));
+            var offset = id == moving ? shift : tool == moving ? VoxelCoord64.Zero - shift : default;
+            (operands ??= []).Add(new(tool, world, world.ContentVersion, offset));
+        }
+        return operands?.ToArray() ?? [];
+    }
+
+    private VoxelWorld? EvaluatedWorld(StableId id, JsonElement recipe, SceneDocument? scene,
+        CancellationToken cancellation = default, StableId moving = default, VoxelCoord64 shift = default)
     {
         if (!_objects.TryGetValue(id, out var source)) return null;
         if (recipe.ValueKind == JsonValueKind.Undefined)
@@ -32,17 +76,30 @@ internal sealed class ObjectVoxelStore
         }
         var version = source.ContentVersion;
         var key = recipe.GetRawText();
-        if (_evaluated.TryGetValue(id, out var cached) && ReferenceEquals(source, cached.Source) &&
-            version == cached.Version && key == cached.Recipe) return cached.Result;
+        _evaluated.TryGetValue(id, out var cached);
+        VoxelModifier[]? items = null;
+        VoxelModifiers.Operand[] operands = [];
         VoxelWorld result;
-        try { result = VoxelModifiers.Evaluate(recipe, source, cancellation); }
-        catch (InvalidDataException)
+        string? error = null;
+        try
+        {
+            items = cached is { Error: null } && key == cached.Recipe ? cached.Items : VoxelModifiers.Decode(recipe);
+            operands = ResolveOperands(id, items, scene, moving, shift);
+            // 先解析引用再比较缓存。工具恢复后先前的缺失错误立即失效；几何超限等
+            // 已经解析完引用的失败则可以缓存，避免检查器逐帧求值同一份超限模型。
+            if (cached is not null && ReferenceEquals(source, cached.Source) && version == cached.Version &&
+                key == cached.Recipe && operands.AsSpan().SequenceEqual(cached.Operands)) return cached.Result;
+            result = VoxelModifiers.Evaluate(items, source, operands, cancellation);
+        }
+        catch (InvalidDataException ex)
         {
             // 无法解释的配方保留在场景里，检查器报告问题，编辑器仍允许修复源模型。
             result = source;
+            error = ex.Message;
         }
-        if (source.ContentVersion != version) throw new InvalidOperationException(UiText.Get("拆分期间体素世界发生变化，请重新尝试"));
-        _evaluated[id] = new(source, version, key, result);
+        if (source.ContentVersion != version || operands.Any(tool => tool.World.ContentVersion != tool.Version))
+            throw new InvalidOperationException(UiText.Get("拆分期间体素世界发生变化，请重新尝试"));
+        _evaluated[id] = new(source, version, key, items ?? [], operands, result, error);
         return result;
     }
 
@@ -261,7 +318,7 @@ internal sealed class ObjectVoxelStore
                     string.Equals(name, sortingLayerName, StringComparison.Ordinal));
                 if (layer < 0) layer = scene.SortingLayerNames.IndexOf("默认");
                 entries.Add(new ObjectVoxelRenderEntry(item.Id, Math.Max(0, layer), sortingOrder,
-                    VoxelModifiers.Recipe(component)));
+                    VoxelModifiers.Recipe(component), scene));
             }
             foreach (var child in byParent[item.Id]) Visit(child, visible);
         }
@@ -304,7 +361,7 @@ internal sealed class ObjectVoxelStore
             if (!layers.TryGetValue(entry.value.ObjectId, out var layer) || layer is < 0 or >= 32 ||
                 !sources.TryGetValue(entry.value.ObjectId, out var source)) continue;
             var processed = 0;
-            var evaluated = EvaluatedWorld(entry.value.ObjectId, entry.value.Recipe, cancellation) ?? source.World;
+            var evaluated = EvaluatedWorld(entry.value.ObjectId, entry.value.Recipe, scene, cancellation) ?? source.World;
             foreach (var (coordinate, _) in evaluated.EnumerateOccupied())
             {
                 if ((processed++ & 4095) == 0) cancellation.ThrowIfCancellationRequested();
@@ -332,7 +389,7 @@ internal sealed class ObjectVoxelStore
         {
             var world = entry.item.ObjectId == sourceOnlyId
                 ? _objects.GetValueOrDefault(sourceOnlyId)
-                : EvaluatedWorld(entry.item.ObjectId, entry.item.Recipe);
+                : EvaluatedWorld(entry.item.ObjectId, entry.item.Recipe, scene);
             if (world is null ||
                 !world.TryGet(coordinate, out value)) continue;
             owner = entry.item.ObjectId;
@@ -347,7 +404,7 @@ internal sealed class ObjectVoxelStore
         SceneDocument scene, uint cameraMask, bool useSceneVisibility, IReadOnlyCollection<VoxelCoord64> coordinates)
     {
         var entries = GetVisibleEntries(scene, cameraMask, useSceneVisibility)
-            .Select((value, index) => (value, index, world: EvaluatedWorld(value.ObjectId, value.Recipe)))
+            .Select((value, index) => (value, index, world: EvaluatedWorld(value.ObjectId, value.Recipe, scene)))
             .OrderByDescending(item => item.value.SortingLayer)
             .ThenByDescending(item => item.value.SortingOrder)
             .ThenByDescending(item => item.index)
@@ -374,7 +431,7 @@ internal sealed class ObjectVoxelStore
                      .ThenBy(item => item.value.SortingOrder)
                      .ThenBy(item => item.index))
         {
-            if (EvaluatedWorld(entry.value.ObjectId, entry.value.Recipe) is not { } world ||
+            if (EvaluatedWorld(entry.value.ObjectId, entry.value.Recipe, scene) is not { } world ||
                 !world.TryGetChunk(coordinate, out _)) continue;
             owner = entry.value.ObjectId;
         }
@@ -410,7 +467,7 @@ internal sealed class ObjectVoxelStore
             var objectId = entry.value.ObjectId;
             var world = objectId == sourceOnlyId
                 ? _objects.GetValueOrDefault(sourceOnlyId)
-                : EvaluatedWorld(objectId, entry.value.Recipe, cancellation);
+                : EvaluatedWorld(objectId, entry.value.Recipe, entry.value.Scene, cancellation, shiftObjectId, shift);
             if (world is null) continue;
             var sourceChunks = world.SnapshotChunks();
             if (sourceChunks.Count == 0) continue;
@@ -516,4 +573,4 @@ internal sealed class ObjectVoxelStore
 }
 
 internal readonly record struct ObjectVoxelRenderEntry(StableId ObjectId, int SortingLayer, int SortingOrder,
-    JsonElement Recipe = default);
+    JsonElement Recipe = default, SceneDocument? Scene = null);

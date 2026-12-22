@@ -29,7 +29,7 @@ internal sealed partial class ImGuiEditorWindow
                 SceneComponentTypes.IsGeneratedVoxelComponent(c)))))
             throw new InvalidOperationException(UiText.Get("请选择可见且启用的体素模型"));
         var world = source is null ? GetRenderWorld(uint.MaxValue, sceneVisibility: true)
-            : _objectVoxels.GetEvaluatedWorld(source);
+            : _objectVoxels.GetEvaluatedWorld(source, RequireScene());
         if (world is null || !world.TryGetBounds(out var min, out var max))
             throw new InvalidOperationException(UiText.Get("范围内没有可用的体素"));
 
@@ -83,6 +83,7 @@ internal sealed partial class ImGuiEditorWindow
             {
                 _liveProbeBakeObjectId = StableId.Empty;
                 _liveProbeBake = null;
+                _probeCache = null;
             }
             _probeBakedSceneSignature = long.MinValue;
             _probeAutoBakeSeenAt = Environment.TickCount64;
@@ -195,11 +196,15 @@ internal sealed partial class ImGuiEditorWindow
         var (target, component) = probes[0];
         var plan = PlanProbeFit(target, component, source, padding);
         var next = plan.Next;
+        var lastBake = target.Id == _liveProbeBakeObjectId && _liveProbeBake is { } baked
+            ? new { probeCount = baked.Samples.Count, reused = _probeLastReused, recomputed = baked.Samples.Count - _probeLastReused }
+            : null;
         var changed = commit && ApplyProbeFit(target, component, plan);
         return new
         {
             id = target.Id.ToString(), name = target.Name, sourceId = source?.Id.ToString(), padding, changed,
             wouldChange = plan.Previous != next,
+            lastBake,
             previousSize = new[] { plan.Previous.SizeX, plan.Previous.SizeY, plan.Previous.SizeZ },
             size = new[] { next.SizeX, next.SizeY, next.SizeZ },
             offset = new[] { next.OffsetX, next.OffsetY, next.OffsetZ },

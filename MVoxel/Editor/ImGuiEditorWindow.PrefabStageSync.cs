@@ -26,6 +26,7 @@ internal sealed partial class ImGuiEditorWindow
         foreach (var root in roots)
         {
             var objectsById = scene.Objects.ToDictionary(value => value.Id);
+            var copiedModels = new List<SceneObject>();
             var beforeSubtree = SceneSerializer.ToJson(new SceneDocument { Objects = PrefabSystem.CollectSubtree(scene, root).ToList() });
             var overrides = PrefabOverrides.Compute(scene, root, previous)
                 .GroupBy(item => item.ObjectId).ToDictionary(group => group.Key, group => group.Select(item => item.Kind).ToHashSet());
@@ -58,6 +59,7 @@ internal sealed partial class ImGuiEditorWindow
                     if (TryUpdatePrefabVoxelComponent(item, oldSources[sourceId], source, out var replacement))
                     {
                         voxelComponents = replacement;
+                        copiedModels.Add(item);
                         settledVoxels.Add(sourceId);
                     }
                     item.Components = source.Components.Where(component => !SceneComponentTypes.IsVoxelModel(component))
@@ -95,7 +97,7 @@ internal sealed partial class ImGuiEditorWindow
                 }
             }
             RemoveDeletedPrefabLeaves(scene, root, previous, current, overrides, objectsById);
-            AddNewPrefabObjects(scene, root, previous, current, objectsById);
+            AddNewPrefabObjects(scene, root, previous, current, objectsById, copiedModels);
             var afterSubtree = SceneSerializer.ToJson(new SceneDocument { Objects = PrefabSystem.CollectSubtree(scene, root).ToList() });
             if (!string.Equals(beforeSubtree, afterSubtree, StringComparison.Ordinal)) MarkSceneDocumentDirty();
             updated++;
@@ -291,7 +293,7 @@ internal sealed partial class ImGuiEditorWindow
 
     /// <summary>只补入资产新增的普通对象；实例侧删除、嵌套预制体和缺失父级保持原状。</summary>
     private void AddNewPrefabObjects(SceneDocument scene, SceneObject root, PrefabAsset previous, PrefabAsset current,
-        Dictionary<StableId, SceneObject> objectsById)
+        Dictionary<StableId, SceneObject> objectsById, List<SceneObject> copiedModels)
     {
         if (root.Prefab is null) return;
         var oldIds = previous.Objects.Select(item => item.Id).ToHashSet();
@@ -334,10 +336,14 @@ internal sealed partial class ImGuiEditorWindow
                 if (world is not null) _objectVoxels.SetWorld(clone.Id, world);
                 root.Prefab.Links[clone.Id.Value.ToString()] = source.Id.Value.ToString();
                 sourceToInstance[source.Id] = clone.Id;
+                copiedModels.Add(clone);
                 pending.Remove(source);
                 madeProgress = true;
             }
         }
+        // 新增工具体可能在目标之后才创建。全部实例 ID 已确定后再改写刚同步的配方。
+        foreach (var model in copiedModels)
+            VoxelModifiers.RemapOperands(model, id => sourceToInstance.TryGetValue(id, out var mapped) ? mapped : null);
     }
 
     private bool TryUpdatePrefabVoxelComponent(SceneObject instance, SceneObject oldSource, SceneObject newSource,

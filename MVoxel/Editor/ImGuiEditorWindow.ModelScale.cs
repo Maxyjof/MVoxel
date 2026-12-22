@@ -43,11 +43,27 @@ internal sealed partial class ImGuiEditorWindow
     /// <summary>基准快照目录；沿用历史目录名，老项目里的快照继续可用</summary>
     private string ScaleBaseDirectory => Path.Combine(_project!.RootPath, "ProjectSettings", "ModelOriginals");
 
+    // 烘焙后的缩放基准属于新的源几何。撤销恢复组件时也切回原来的磁盘基准。
+    private const string ScaleGenerationKey = "scaleBaseGeneration";
+    private static Guid ScaleGeneration(SceneObject obj)
+    {
+        var model = obj.Components.FirstOrDefault(SceneComponentTypes.IsVoxelModel);
+        return model?.Data.ValueKind == JsonValueKind.Object &&
+            model.Data.TryGetProperty(ScaleGenerationKey, out var value) &&
+            value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id) ? id : Guid.Empty;
+    }
+
+    private static string ScaleBaseStem(SceneObject obj)
+    {
+        var generation = ScaleGeneration(obj);
+        return generation == Guid.Empty ? obj.Id.ToString() : $"{obj.Id}-{generation:N}";
+    }
+
     private string ScaleBaseModelPath(SceneObject sceneObject) =>
-        Path.Combine(ScaleBaseDirectory, sceneObject.Id.ToString() + ".mvmodel");
+        Path.Combine(ScaleBaseDirectory, ScaleBaseStem(sceneObject) + ".mvmodel");
 
     private string ScaleBaseMetaPath(SceneObject sceneObject) =>
-        Path.Combine(ScaleBaseDirectory, sceneObject.Id.ToString() + ".json");
+        Path.Combine(ScaleBaseDirectory, ScaleBaseStem(sceneObject) + ".json");
 
     /// <summary>对象是否处在基准尺寸（三轴都是 1）</summary>
     /// <param name="sceneObject">目标对象</param>
@@ -434,7 +450,7 @@ internal sealed partial class ImGuiEditorWindow
             ScaleX = 1F, ScaleY = 1F, ScaleZ = 1F,
             RotationX = 0F, RotationY = 0F, RotationZ = 0F,
         });
-        _scaleBaseObjectId = sceneObject.Id;
+        RememberScaleBase(sceneObject);
         var baseRotation = sceneObject.Transform.Grid.Rotation;
         _scaleBaseRotation = baseRotation.IsValid ? baseRotation : OrthogonalRotation.Identity;
         _scaleBaseWorld = ModelScaleRule.ToLocal(current);
@@ -456,6 +472,8 @@ internal sealed partial class ImGuiEditorWindow
     /// <returns>摆在原始位置、可直接重采样的基准；无法建立时为空</returns>
     private VoxelWorld? ResolveScaleBase(SceneObject sceneObject, VoxelWorld current, VoxelCoord64 origin)
     {
+        if (_scaleBaseObjectId == sceneObject.Id && _scaleBaseGeneration != ScaleGeneration(sceneObject))
+            InvalidateScaleBase(sceneObject.Id);
         // 旧场景可能留下全零的离散旋转，按单位旋转参与运算，避免把整份基准乘成零
         var rotation = sceneObject.Transform.Grid.Rotation;
         if (!rotation.IsValid) rotation = OrthogonalRotation.Identity;
@@ -481,7 +499,7 @@ internal sealed partial class ImGuiEditorWindow
                 storedOrigin = _scaleBaseOrigin;
             }
 
-            _scaleBaseObjectId = sceneObject.Id;
+            RememberScaleBase(sceneObject);
             _scaleBaseRotation = storedBaseRotation;
             _scaleBaseWorld = ModelScaleRule.ToLocal(storedBase);
             AdoptBaseOrigin(sceneObject, storedBaseRotation, storedOrigin);
@@ -499,7 +517,7 @@ internal sealed partial class ImGuiEditorWindow
         if (storedResult == ScaleBaseReadResult.Corrupted) return null;
         if (storedResult == ScaleBaseReadResult.Available && stored.OccupiedVoxelCount > 0)
         {
-            _scaleBaseObjectId = sceneObject.Id;
+            RememberScaleBase(sceneObject);
             _scaleBaseRotation = storedRotation;
             _scaleBaseWorld = stored;
             AdoptBaseOrigin(sceneObject, storedRotation, storedOrigin2);
@@ -522,7 +540,7 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         if (!TryWriteScaleBase(sceneObject, approximate)) return null;
-        _scaleBaseObjectId = sceneObject.Id;
+        RememberScaleBase(sceneObject);
         _scaleBaseRotation = rotation;
         _scaleBaseWorld = ModelScaleRule.ToLocal(approximate);
         return approximate;
@@ -616,6 +634,13 @@ internal sealed partial class ImGuiEditorWindow
 
     /// <summary>本次缩放复用的基准模型所属对象，避免反复读快照文件</summary>
     private StableId? _scaleBaseObjectId;
+    private Guid _scaleBaseGeneration;
+
+    private void RememberScaleBase(SceneObject obj)
+    {
+        _scaleBaseObjectId = obj.Id;
+        _scaleBaseGeneration = ScaleGeneration(obj);
+    }
     /// <summary>本次缩放复用的基准模型，坐标已归一到原点</summary>
     private VoxelWorld? _scaleBaseWorld;
     /// <summary>基准模型记录时对象的朝向，重采样前先转到当前朝向</summary>
