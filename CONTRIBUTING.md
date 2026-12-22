@@ -30,6 +30,10 @@ dotnet build .\MVoxel.sln --no-restore --configuration Release -m:1
 
 功能行为最终由项目所有者实际运行验收，构建通过不等于功能验收通过。
 
+## 工作区布局
+
+桌面编辑器放在 `MVoxel/`，命令行入口放在 `MVoxel.Cli/`，手机和平板共用 `Android/`。用户帮助随编辑器分发，专题手册放在 `Handbook/`，打包脚本放在 `tools/`。本地交付物见[构建目录的用途](Handbook/releases/版本与发布.md#构建目录的用途)。录制、截图和临时解压请使用仓库外的工作目录，避免在仓库根目录累积临时文件夹。
+
 ## 不要提交的内容
 
 - 个人项目、示例作品与渲染截图
