@@ -462,6 +462,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     private long _pathRoundResetAtMs;
     // 本轮开始时的累积样本数，轮结束按它推进，避免中途改样本上限造成计数与权重错位
     private int _pathRoundAccumulatedBase;
+    private int _adaptivePathLimit;
     private float[]? _lastParameters;
     private long _realtimeHistorySignature;
     private bool _realtimeHistoryInvalid = true;
@@ -1813,6 +1814,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         _pathRoundResetAtMs = now;
         if (_pathRoundResetStreak >= 2) _pathFullFramePending = true;
         AccumulatedSamples = 0;
+        _adaptivePathLimit = 0;
         _realtimeConvergedFrames = 0;
         _lastParameters = null;
         _clearAccumulationPending = true;
@@ -1849,6 +1851,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     internal void LimitAccumulatedSamples(int maximumSamples)
     {
         var limit = Math.Max(0, maximumSamples);
+        // 自适应预算按上限确定；改变上限后不能再用全局进度解释已停止的像素。
+        if (_adaptivePathLimit > 0 && _adaptivePathLimit != limit) ResetAccumulation();
         if (AccumulatedSamples > limit) AccumulatedSamples = limit;
     }
 
@@ -1862,11 +1866,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         if (_context?.IsDeviceLost == true) return false;
         // 实时模式会把累积图当作 Bloom 的 HDR 输入整张改写，
         // 进行中的采样轮必须先作废，否则下次继续采样会读到被覆盖的旧样本
-        if (_pathRoundOpen)
+        if (_pathRoundOpen || _adaptivePathLimit > 0)
         {
             ClosePathRound();
             _clearAccumulationPending = true;
             AccumulatedSamples = 0;
+            _adaptivePathLimit = 0;
         }
 
         return DispatchCompute(settings, frameState, widthPixels, heightPixels, pathMode: false);
@@ -3187,10 +3192,18 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         else
         {
-            // 实时 GI 和路径追踪互斥。光追借用历史写图保存量化残差，返回实时模式必须清空。
+            // 实时 GI 和路径追踪互斥。光追复用两张历史图保存试采样统计和量化残差。
             _realtimeHistoryInvalid = true;
+            int limit = (int)parameters[VoxelRenderParameters.PathAdaptiveLimit];
+            if (_adaptivePathLimit != limit && (AccumulatedSamples > 0 || _pathRoundOpen))
+                ResetAccumulation();
+            _adaptivePathLimit = limit;
+            // 构造 FrameState 后仍可能因切换估计器、调整上限、重建图像而重置。
+            parameters[VoxelRenderParameters.Accumulated] = AccumulatedSamples;
             var batch = Math.Clamp(settings.PathMaxAccumulatedSamples - AccumulatedSamples,
-                1, Math.Max(1, settings.PathSamplesPerFrame));
+                1, Math.Clamp(settings.PathSamplesPerFrame, 1, 64));
+            // 试采样结束时统一切轮。最小预算是 256 的一半，下一轮才允许像素停止。
+            if (limit > 0 && AccumulatedSamples < 128) batch = Math.Min(batch, 128 - AccumulatedSamples);
             parameters[VoxelRenderParameters.SamplesPerFrame] = batch;
             roundComplete = DispatchPathRoundStrips(api, parameters, widthPixels, heightPixels, batch, displayInterval > 1);
         }
@@ -3280,7 +3293,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         parameters[VoxelRenderParameters.DenoisePass] = 0F;
         if (pathMode && roundComplete)
         {
-            // 样本计数按本轮实际写入的每像素样本数推进，跨帧分块期间保持不变；
+            // 全局进度按本轮预算推进，跨帧分块期间保持不变。自适应像素只累积一个连续前缀；
             // 以本轮开始时的计数为基准，避免中途调整上限造成计数与着色器权重错位
             AccumulatedSamples = Math.Min(settings.PathMaxAccumulatedSamples,
                 _pathRoundAccumulatedBase + _pathRoundSamplesPerPixel);
@@ -3640,8 +3653,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             _outputView = CreateImageView(_outputImage, Format.R8G8B8A8Unorm);
             ImageCreateInfo accumulationCreateInfo = createInfo;
             accumulationCreateInfo.Format = Format.R16G16B16A16Sfloat;
-            // 渐进累积图既由着色器访问，也会通过 CmdClearColorImage 清零。
-            accumulationCreateInfo.Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit;
+            // 累积图需支持清零和 SaveDisplayHdr 的图像到缓冲区拷贝。
+            accumulationCreateInfo.Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit;
             Check(api.CreateImage(_device, &accumulationCreateInfo, null, out _accumulationImage),
                 UiText.Get("创建路径追踪累积图像"));
             MemoryRequirements accumulationRequirements = default;
@@ -3798,9 +3811,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
         barrierB.DstAccessMask = readIsA ? AccessFlags.ShaderWriteBit : AccessFlags.ShaderReadBit;
         if (pathResidual)
         {
-            // 不交换描述符。当前轮的每个像素只访问自己的残差。
-            if (readIsA) barrierB.DstAccessMask |= AccessFlags.ShaderReadBit;
-            else barrierA.DstAccessMask |= AccessFlags.ShaderReadBit;
+            // 不交换描述符。当前轮的每个像素只访问自己的试采样统计和残差。
+            barrierA.DstAccessMask = barrierB.DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit;
         }
         ImageMemoryBarrier* historyBarriers = stackalloc ImageMemoryBarrier[2] { barrierA, barrierB };
         _api!.CmdPipelineBarrier(commandBuffer,
@@ -4687,7 +4699,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
 
         layout(set = 0, binding = 4, rgba16f) uniform coherent image2D accumulationImage;
         layout(set = 0, binding = 8, rgba32f) uniform coherent image2D guideImage;
-        layout(set = 0, binding = 11, rgba16f) uniform readonly image2D realtimeHistoryRead;
+        layout(set = 0, binding = 11, rgba16f) uniform image2D realtimeHistoryRead;
         layout(set = 0, binding = 12, rgba16f) uniform image2D realtimeHistoryWrite;
         #ifdef P_HW_RT
         // 只有硬件光追变体声明该绑定；软件变体的描述符布局里它是未使用的槽位
@@ -7748,6 +7760,23 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return mix(top, bottom, f.y);
         }
 
+        // 32 条独立试射线只用于选择预算，正式样本不参与停止判定。
+        // RGB 存试采样均值，A 存离差平方和的平方根，避免 half 在暗部过早下溢。
+        int AdaptiveBudget(vec4 pilot, int limit)
+        {
+            float signal = length(pilot.rgb);
+            // 极暗或溢出的估计不可靠，保留全额以免漏掉稀少的亮路径。
+            if (signal < 0.01 || any(isnan(pilot)) || any(isinf(pilot)) ||
+                any(greaterThanEqual(abs(pilot), vec4(65504.0)))) return limit;
+            // 按 RGB 均值标准误不超过信号的 0.5% 估算所需样本数。
+            float ratio = pilot.a / (0.005 * signal);
+            float needed = ratio * ratio / 31.0;
+            int halfBudget = (limit + 1) / 2;
+            int solidBudget = (limit * 3 + 3) / 4;
+            return needed <= float(halfBudget) ? halfBudget :
+                needed <= float(solidBudget) ? solidBudget : limit;
+        }
+
         void main()
         {
             ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) + tilePush.tileOffset;
@@ -7878,6 +7907,31 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             #ifndef POST_ONLY
             int samples = pathMode ? max(int(values[78]), 1) : clamp(int(values[P_REALTIME_AA_SAMPLES]), 1, 16);
             int accumulatedSamples = max(int(values[79]), 0);
+            int adaptiveLimit = int(values[P_PATH_ADAPTIVE_LIMIT]);
+            int pilotCount = 0;
+            int pilotBatch = 0;
+            vec4 pilot = vec4(0.0);
+            if (adaptiveLimit > 0)
+            {
+                // 每 4 个正式样本追加 1 条试射线。前 128 个正式样本不早停，
+                // 之后试采样图冻结，像素一旦完成就不再访问累积图、导引图与补偿图。
+                if (accumulatedSamples >= 128)
+                {
+                    int budget = AdaptiveBudget(imageLoad(realtimeHistoryRead, pixel), adaptiveLimit);
+                    samples = min(samples, budget - accumulatedSamples);
+                    if (samples <= 0) return;
+                }
+                else
+                {
+                    pilotCount = accumulatedSamples / 4;
+                    pilotBatch = (accumulatedSamples + samples) / 4 - pilotCount;
+                    if (pilotBatch > 0 && pilotCount > 0)
+                    {
+                        pilot = imageLoad(realtimeHistoryRead, pixel);
+                        pilot.a *= pilot.a;
+                    }
+                }
+            }
             // 渐进太阳阴影需要逐帧变化的采样盘：把帧号混入实时通道的种子；
             // 半影重建与快速预览是确定性的，种子不含帧号，静止画面逐帧一致。
             // 路径追踪始终混入帧号，配合累积缓冲收敛。
@@ -7900,13 +7954,23 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             float primarySurfaceDistance = 3.402823e+38;
             vec4 guide = vec4(0.0);
             float outlineMaskSum = 0.0;
-            for (int sampleIndex = 0; sampleIndex < 64; sampleIndex++)
+            for (int sampleIndex = 0; sampleIndex < 80; sampleIndex++)
             {
-                if (sampleIndex >= samples) break;
+                if (sampleIndex >= samples + pilotBatch) break;
+                bool trial = sampleIndex >= samples;
                 // 像素静态分层抖动：每像素固定基准保证网格分层（低样本无团簇颗粒），
                 // 帧间黄金比旋转去相关（累积仍收敛到均匀覆盖）
                 vec2 jitter = vec2(0.0);
-                if (pathMode)
+                if (trial)
+                {
+                    // 试射线在批末用独立种子，不能消耗正式采样的随机序列或改写导引图。
+                    state = Hash(Hash(uint(pixel.x) + uint(width) * uint(pixel.y)) ^
+                        Hash(0x85ebca6bu + uint(pilotCount)));
+                    jitter.x = Random(state) - 0.5;
+                    jitter.y = Random(state) - 0.5;
+                    gFirstExitSample = Random(state);
+                }
+                else if (pathMode)
                 {
                     float saltX = float(Hash(uint(pixel.x) * 1973u + uint(pixel.y) * 42317u + 11u)) / 4294967296.0;
                     float saltY = float(Hash(uint(pixel.x) * 7393u + uint(pixel.y) * 15211u + 47u)) / 4294967296.0;
@@ -7957,6 +8021,11 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     uint seed = Hash(uint(pixel.x) + uint(pixel.y) * uint(width));
                     float radius = sqrt(float(bitfieldReverse(seq) ^ seed) / 4294967296.0) * values[82];
                     float angle = 6.28318530718 * fract(float(Hash(seed)) / 4294967296.0 + float(seq) * 0.41421356);
+                    if (trial)
+                    {
+                        radius = sqrt(Random(state)) * values[82];
+                        angle = 6.28318530718 * Random(state);
+                    }
                     vec2 lens = vec2(cos(angle), sin(angle)) * radius;
                     // 焦距沿相机前向测量：屏幕各处射线应落在同一焦平面上。
                     float focusRayDistance = max(values[83], 0.01) / max(dot(direction, forward), 0.0001);
@@ -7972,9 +8041,17 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 gSceneOutlineMask = 0.0;
                 vec3 tracedColor = TracePath(sampleOrigin, direction, state, pathMode, screenPosition*.5+.5,
                     sampleSurfaceHit, sampleSurfaceDistance, sampleNormal, sampleSelected);
-                outlineMaskSum += gSceneOutlineMask;
                 if (pathMode && sampleSurfaceHit && values[39] > 0.0 && sampleSurfaceDistance < values[39])
                     tracedColor = mix(Sky(direction), tracedColor, smoothstep(0.0, values[39], sampleSurfaceDistance));
+                if (trial)
+                {
+                    pilotCount++;
+                    vec3 delta = tracedColor - pilot.rgb;
+                    pilot.rgb += delta / float(pilotCount);
+                    pilot.a += dot(delta, delta) * float(pilotCount - 1) / float(pilotCount);
+                    continue;
+                }
+                outlineMaskSum += gSceneOutlineMask;
                 // 雾已在 TracePath 的每个弹射段按参与介质处理（实时通道由
                 // RealtimeShade 处理），这里不再对主射线做画面近似叠色，避免重复计雾。
                 if (pathMode && sampleIndex > 0)
@@ -7989,6 +8066,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 primarySurfaceHit = primarySurfaceHit || sampleSurfaceHit;
                 primarySurfaceDistance = min(primarySurfaceDistance, sampleSurfaceDistance);
             }
+            if (pilotBatch > 0)
+                imageStore(realtimeHistoryRead, pixel, vec4(pilot.rgb, sqrt(pilot.a)));
             sampleColor /= float(samples);
             gSceneOutlineMask = outlineMaskSum / float(samples);
             if (values[63] > 0.5 && values[63] < 1.5)

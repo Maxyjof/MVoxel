@@ -38,7 +38,7 @@ internal sealed partial class ImGuiEditorWindow
                     "{op?:set|capture|curve|move|copy|remove, targetId?, parameter, frame, values?, toFrame?, mode?:Step|Linear|Smooth|Bezier, side?:Left|Right|Both, tangent?}")]),
             Command("track", "批量编辑轨道", "对指定轨道执行删除、平移、复制、改曲线或重新绑定，不覆盖其他键",
                 [.. TargetIdOrName, Param("targetId", "string", false, UiText.Get("子对象标识，缺省取根对象")),
-                 Param("parameter", "string", true, ClipParameterNames), Param("op", "string", true, "remove|move|copy|curve|rebind"),
+                 Param("parameter", "string", true, ClipParameterNames), Param("op", "string", true, "remove|move|copy|curve|matchSpeed|rebind"),
                  Param("from", "integer", false, UiText.Get("起始帧")), Param("to", "integer", false, UiText.Get("结束帧")),
                  Param("offset", "integer", false, "move / copy"), Param("destinationId", "string", false, "rebind"),
                  Param("mode", "string", false, "Step|Linear|Smooth|Bezier"), Param("side", "string", false, "Left|Right|Both"),
@@ -489,7 +489,7 @@ internal sealed partial class ImGuiEditorWindow
         var op = ReadString(args, "op");
         string[] fields = op switch
         {
-            "remove" => ["from", "to"],
+            "remove" or "matchSpeed" => ["from", "to"],
             "move" or "copy" => ["from", "to", "offset"],
             "curve" => ["from", "to", "mode", "side", "tangent"],
             "rebind" => ["destinationId"],
@@ -503,6 +503,11 @@ internal sealed partial class ImGuiEditorWindow
             CommandClipComponent(parameter), parameter);
         var first = args.TryGetProperty("from", out _) ? CommandClipFrame(args, "from") : 0;
         var last = args.TryGetProperty("to", out _) ? CommandClipFrame(args, "to") : 1_000_000;
+        if (op == "matchSpeed")
+        {
+            MatchClipSpeeds(clip, key => key.Frame >= first && key.Frame <= last && KeyAddress.Of(key).Track == track);
+            return;
+        }
         var source = clip.Keyframes.Where(k => KeyAddress.Of(k).Track == track && k.Frame >= first && k.Frame <= last).ToArray();
         if (source.Length == 0) throw new ArgumentException($"{parameter} @ {first}–{last}");
         if (op == "curve")

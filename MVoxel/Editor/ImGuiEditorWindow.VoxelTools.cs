@@ -1967,6 +1967,7 @@ internal sealed partial class ImGuiEditorWindow
             .Append(settings.SunIntensity).Append(',').Append(settings.ShadowSoftness).Append(',').Append(settings.ShadowSamples)
             .Append(',').Append(settings.SunShadowMethod).Append(',').Append(settings.SunShadowMapResolution)
             .Append(',').Append(settings.WaterFootprintFiltering)
+            .Append(',').Append(settings.PathAdaptiveSampling ? settings.PathMaxAccumulatedSamples : 0)
             .Append(',').Append(settings.SunColor.X).Append(',').Append(settings.SunColor.Y).Append(',').Append(settings.SunColor.Z)
             .Append(',').Append(settings.SunEnabled).Append(',').Append(settings.ShowGround).Append(',').Append(settings.GroundFade)
             .Append(',').Append(EnvironmentFrame.Signature(settings))
@@ -2746,7 +2747,7 @@ internal sealed partial class ImGuiEditorWindow
                 : cameraNavigating ? previewSettings.CreateNavigationPreview() : previewSettings;
             var state = BuildFrameState(camera, frameSize, scale, width, height, pathMode: true, outlines: false);
             pathFrameStateMs = pathFrameWatch.Elapsed.TotalMilliseconds;
-            // 样本上限变化不丢弃已经完成的样本：提高上限继续采样，降低上限只收敛计数
+            // 均匀采样时上限变化不丢弃已经完成的样本：提高上限继续采样，降低上限只收敛计数
             pipeline.LimitAccumulatedSamples(renderSettings.PathMaxAccumulatedSamples);
             // 首次进入渲染页没有可呈现的纹理，必须先提交一次，而不能直接走 Present。
             var firstSubmit = _renderViewNeedsInitialRender || _lastRenderGpuSubmitMs == 0 ||
@@ -4804,7 +4805,9 @@ internal sealed partial class ImGuiEditorWindow
             settings.PathTracingEnabled = value;
         });
         SliderInt(UiText.Get("每帧样本数"), ref settings.PathSamplesPerFrame, 1, 8);
-        SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 64, 8192, "%d spp");
+        SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 64, 16384, "%d spp");
+        InspectorToggle(UiText.Get("自适应采样"), ref settings.PathAdaptiveSampling);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("上限至少 256 时，按像素噪声分配样本。更改上限会重新累积。"));
         SliderFloat(UiText.Get("内部分辨率倍率"), ref settings.ResolutionScale, 0.25F, 1F, "%.2f×");
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(UiText.Get("路径追踪视口分辨率倍率，1.00× 为完整窗口分辨率"));

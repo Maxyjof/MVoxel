@@ -21,12 +21,28 @@
 .\MVoxel.Cli.exe --render-status
 ```
 
-命令行默认项目 Lab 相对当前工作目录。清单中的 project 和 path 相对清单目录，也可用绝对路径。默认光追、降噪开启、1280×720、128 采样，可设 denoise 为 false。宽高各 16–8192，采样 1–16384。按数组顺序执行，相邻同工程镜头复用场景与管线。命令逐行输出 JSON，出错停止，保留已完成图片，重试时移除已完成条目。
+命令行默认项目 Lab 相对当前工作目录。清单中的 project 和 path 相对清单目录，也可用绝对路径。默认光追、降噪开启、1280×720、128 采样，可设 denoise 为 false。宽高各 16–8192，采样 1–16384。可在光追镜头中加入 `"adaptiveSampling":true` 开启自适应采样，默认关闭。按数组顺序执行，相邻同工程镜头复用场景与管线。命令逐行输出 JSON，出错停止，保留已完成图片。
 
 - 读磁盘启动场景，按静态相机出 PNG。没有编辑器窗口、时间轴播放或未保存修改。烘焙探针、动态天气时间和交互预览可能与编辑器不同。需要指定时间轴帧或查看未保存现场时，用 editor.captureView。需要带面板的截图时，用 editor.snapshot。
 - 同一 Windows 会话的离线渲染进程共用一个 GPU 槽位。脚本、诊断和工程生成可另起进程。编辑器及其他程序不受此锁控制。多个清单可并发提交，不保证先后顺序。
 - 支持 VK_EXT_memory_budget 时，按本地堆预算扣减使用量，结合分辨率、体素数和额外预留 reserveMiB（默认 256）估算。预算不足让出槽位，间隔两秒重新排队。显存等待约五分钟、单次排队两小时超时。不支持时仅串行，availableMiB 为 null。估算不能保证分配成功，不自动降低画质。
-- 在另一个终端用 --render-status 或 MCP 的 `render.status`（无参数）查询同一份程序目录下的离线作业。绿色包的任务状态位于 MVoxelData/Temp/RenderJobs。不同解压目录的程序仍共用 GPU 槽位，各自显示本目录的任务。queued 表示等待槽位，loading 表示读工程，waitingForMemory 时可根据 availableMiB 和 neededMiB 改排轻量工作。rendering 包含管线准备，开始采样后约每秒更新 samples。index 从 0 开始。进程退出后条目消失，完成情况以命令输出的 completed、failed 和退出码为准。
+- 在另一个终端用 --render-status 或 MCP 的 `render.status`（无参数）查询同一份程序目录下的离线作业。绿色包的任务状态位于 MVoxelData/Temp/RenderJobs。不同解压目录的程序仍共用 GPU 槽位，各自显示本目录的任务。queued 表示等待槽位，loading 表示读工程，waitingForMemory 时可根据 availableMiB 和 neededMiB 改排轻量工作。rendering 包含管线准备，开始采样后约每秒更新 samples。index 从 0 开始。进程退出后条目消失，完成情况以命令输出的 completed、skipped、failed 和退出码为准。
+
+自适应采样只对上限至少 256 的路径追踪生效。render.settings.set 和 editor.captureView 均支持 adaptiveSampling，后者只覆盖本次截图。editor.captureStatus 返回实际启用状态。samples 是全图进度，每像素正式样本数可为上限的一半、四分之三或全额。
+
+### 从未完成的镜头继续
+
+从第一次出图就使用以下命令，中断后重复执行。未完成的镜头从头采样。
+
+```powershell
+.\MVoxel.Cli.exe --render Lab shots.json --resume
+```
+
+每张成图旁会生成完成记录，例如 `glass.png.mvoxel.json`。再次执行时会核对渲染程序构建、镜头参数（允许调整 reserveMiB）、工程路径及内容、PNG 内容。匹配的镜头输出 `skipped`，保留原图和清单序号。全部匹配时无需排队使用 GPU。可修正失败镜头的相机名后重试。
+
+- 将图片和清单放在各工程的 Assets 之外。校验会读取 Project.mvoxproj、项目设置和整个 Assets，未使用的资产有改动也会影响校验。Assets 内的链接文件和目录不支持续做。排队和渲染期间请保持工程、图片与记录不变。
+- 缺少图片或记录中的任一个、校验不符时会停止。换用新的输出路径，或将旧图片和记录一同移到备份目录再重试。记录含本机绝对路径，对外分享成图时只需发送 PNG。
+- 不带 `--resume` 时不会写入完成记录，已有输出仍会阻止执行。此时重试可从清单中移除已完成条目。
 
 ## 批量出图前检查工程
 
@@ -139,7 +155,7 @@ print(mvoxel.projectName, mvoxel.sceneObjectCount, mvoxel.voxelCount, mvoxel.ena
 {"name":"蓝色空心方块","frame":15}
 ```
 
-clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编辑场景取样。targetId 指向子对象，默认根对象。Position 的网格坐标为整数，Quaternion 按 xyzw 排列，Rotation 用弧度，VoxelData 用 capture。插值支持 Step、Linear、Smooth、Bezier。clip.track 按轨道移帧、复制、删除、调曲线和改绑。clip.update 调整帧率、长度、循环和录制。clip.seek 和 clip.sample 支持小数帧或秒。用 clip.play、pause、stop 控制预览，clip.state 读取播放头和轨道。
+clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编辑场景取样。targetId 指向子对象，默认根对象。Position 的网格坐标为整数，Quaternion 按 xyzw 排列，Rotation 用弧度，VoxelData 用 capture。插值支持 Step、Linear、Smooth、Bezier。clip.track 按轨道移帧、复制、删除、调曲线和改绑。clip.track 可用 op=matchSpeed 匹配中间键两侧的速率，from 和 to 限定修改范围，邻键从完整播放区间读取，跳过端点、离散键和阶梯段。clip.update 调整帧率、长度、循环和录制。clip.seek 和 clip.sample 支持小数帧或秒。用 clip.play、pause、stop 控制预览，clip.state 读取播放头和轨道。
 
 ## 布局和画笔
 

@@ -43,6 +43,7 @@ internal sealed partial class ImGuiEditorWindow
             settings.PathMaxAccumulatedSamples = shot.Samples;
             settings.PathSamplesPerFrame = 1;
             settings.PathDenoising = shot.Denoise;
+            settings.PathAdaptiveSampling = shot.AdaptiveSampling;
             var camera = ToSceneCamera(obj) with { FieldOfViewDegrees = settings.CameraFovDegrees, Orthographic = false };
             static Vector3 V(OpenTK.Mathematics.Vector3 v) => new(v.X, v.Y, v.Z);
             var pos = V(camera.Position);

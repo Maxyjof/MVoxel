@@ -17,6 +17,27 @@ internal sealed partial class ImGuiEditorWindow
     private static bool IsDiscreteKey(AnimationKeyframe key) =>
         key.Parameter is "VoxelData" or "GridRotation" or "Visible";
 
+    private static void MatchClipSpeeds(AnimationClip copy, Func<AnimationKeyframe, bool> selected)
+    {
+        if (AnimationSampling.MatchSpeeds(copy, selected) == 0)
+            throw new InvalidOperationException(UiText.Get("请选择前后都有连续过渡的中间关键帧。"));
+    }
+
+    private bool DrawMatchSpeedButton(SceneObject root, AnimationComponentData animation, bool available = true)
+    {
+        var disabled = root.Locked || !available;
+        ImGui.BeginDisabled(disabled);
+        var clicked = ImGui.Button(UiText.Get("匹配两侧速率"));
+        ImGui.EndDisabled();
+        if (disabled && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(UiText.Get(root.Locked ? "对象已锁定" : "请选择前后都有连续过渡的中间关键帧。"));
+        if (!clicked) return false;
+        if (EditAnimationClip(root, animation, copy =>
+            MatchClipSpeeds(copy, key => _clipSelection.Contains(KeyAddress.Of(key)))))
+            _clipEditSource = null;
+        return true;
+    }
+
     private void DrawKeyInspector(SceneObject root, AnimationComponentData animation, AnimationClip clip)
     {
         if (_clipSelection.Count == 0) return;
@@ -36,7 +57,8 @@ internal sealed partial class ImGuiEditorWindow
                     }
                 });
             }
-            if (ImGui.Button(UiText.Get("清除选择"))) _clipSelection.Clear();
+            DrawMatchSpeedButton(root, animation);
+            if (ClipButton(UiText.Get("清除选择"))) _clipSelection.Clear();
             return;
         }
         var address = _clipSelection.First();
@@ -76,7 +98,8 @@ internal sealed partial class ImGuiEditorWindow
                 commit |= DrawClipInterpolation(key.LeftCurve, true);
             if (key.TransitionSide != AnimationTransitionSide.Left)
                 commit |= DrawClipInterpolation(key.RightCurve, false);
-            DrawClipCurve(key, address, clip.LengthFrames);
+            var canMatch = DrawClipCurve(key, address, clip.LengthFrames);
+            if (DrawMatchSpeedButton(root, animation, canMatch)) return;
         }
         if (!commit) return;
         // 标签按钮不会设置 ImGui 的 Edited 标志。仅在控件释放且草稿确有变化时写入。
@@ -184,13 +207,13 @@ internal sealed partial class ImGuiEditorWindow
         return changed || ImGui.IsItemDeactivated();
     }
 
-    private void DrawClipCurve(AnimationKeyframe key, KeyAddress address, int length)
+    private bool DrawClipCurve(AnimationKeyframe key, KeyAddress address, int length)
     {
         var frames = _clipRows.First(r => r.Track == address.Track).Frames;
         var i = Array.BinarySearch(frames, key.Frame);
         var previous = i > 0 ? _clipKeys[new(address.Track, frames[i - 1])] : null;
         var next = i + 1 < frames.Length && frames[i + 1] <= length ? _clipKeys[new(address.Track, frames[i + 1])] : null;
-        if (previous is null && next is null) return;
+        if (previous is null && next is null) return false;
         ImGui.TextDisabled(UiText.Get("过渡进度"));
         var origin = ImGui.GetCursorScreenPos();
         var size = new Vector2(Math.Max(1, ImGui.GetContentRegionAvail().X), ImGui.GetFontSize() * 5F);
@@ -227,5 +250,6 @@ internal sealed partial class ImGuiEditorWindow
         if (previous is not null && next is not null)
             draw.AddLine(origin + new Vector2(size.X * split, 0), origin + new Vector2(size.X * split, size.Y), border);
         draw.PopClipRect();
+        return previous is not null && next is not null && AnimationSampling.CanMatchSpeed(previous, key, next);
     }
 }

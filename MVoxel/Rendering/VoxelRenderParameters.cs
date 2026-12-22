@@ -260,7 +260,8 @@ public sealed class VoxelRenderParameters
     public const int OceanSwell = 336, OceanLength = 337, OceanCurl = 338, OceanReturn = 339;
     public const int RainFilm = 340, SnowCover = 341;
     public const int SliceGhostOpacity = 342, SliceCutEdges = 343;
-    public const int SlotCount = 344;
+    public const int PathAdaptiveLimit = 344;
+    public const int SlotCount = 345;
 
     /// <summary>
     /// 生成 GLSL 的 #define 常量表，保证着色器与 C# 槽位、光源容量常量同源
@@ -273,6 +274,7 @@ public sealed class VoxelRenderParameters
             ("P_OCEAN_SWELL", OceanSwell), ("P_OCEAN_LENGTH", OceanLength),
             ("P_OCEAN_CURL", OceanCurl), ("P_OCEAN_RETURN", OceanReturn),
             ("P_SLICE_GHOST", SliceGhostOpacity), ("P_SLICE_EDGES", SliceCutEdges),
+            ("P_PATH_ADAPTIVE_LIMIT", PathAdaptiveLimit),
             ("P_RAIN_FILM", RainFilm), ("P_SNOW_COVER", SnowCover),
             ("P_SKY_ART_ENABLED", SkyArtEnabled),
             ("P_SKY_ART_ZENITH", SkyArtZenith),
@@ -697,6 +699,8 @@ public sealed class VoxelRenderParameters
         parameters[RouletteThreshold] = settings.RussianRouletteThreshold;
         parameters[RadianceClamp] = settings.RadianceClamp;
         parameters[SamplesPerFrame] = settings.PathSamplesPerFrame;
+        parameters[PathAdaptiveLimit] = frame.PathMode && settings.PathAdaptiveSampling &&
+            settings.PathMaxAccumulatedSamples >= 256 ? settings.PathMaxAccumulatedSamples : 0;
         parameters[Accumulated] = frame.AccumulatedSamples;
         parameters[EmissiveIntensity] = settings.EmissiveVoxels ? settings.EmissiveIntensity : 0F;
         parameters[EmissiveDirectSampling] = settings.EmissiveDirectSampling ? 1F : 0F;

@@ -80,6 +80,7 @@ internal sealed partial class ImGuiEditorWindow
         if (timeout is < 1 or > 7200) throw new ArgumentException(UiText.Get("截图超时必须在 1–7200 秒之间"));
         bool? direct = arguments.TryGetProperty("directSampling", out var directValue) ? directValue.GetBoolean() : null;
         bool? tree = arguments.TryGetProperty("lightTree", out var treeValue) ? treeValue.GetBoolean() : null;
+        bool? adaptive = ReadBoolean(arguments, "adaptiveSampling");
         bool? denoise = arguments.TryGetProperty("denoise", out var denoiseValue) ? denoiseValue.GetBoolean() : null;
         OpenTK.Mathematics.Vector3? position = null, target = null;
         if (arguments.TryGetProperty("position", out var positionValue) && arguments.TryGetProperty("target", out var targetValue))
@@ -172,6 +173,7 @@ internal sealed partial class ImGuiEditorWindow
             _captureRenderSettings.PathMaxAccumulatedSamples = Math.Max(16, samples);
             if (direct.HasValue) _captureRenderSettings.EmissiveDirectSampling = direct.Value;
             if (tree.HasValue) _captureRenderSettings.EmissiveLightTree = tree.Value;
+            if (adaptive.HasValue) _captureRenderSettings.PathAdaptiveSampling = adaptive.Value;
             if (denoise.HasValue) _captureRenderSettings.PathDenoising = denoise.Value;
             _captureSamples = samples;
             _captureWidth = width; _captureHeight = height;
@@ -231,6 +233,7 @@ internal sealed partial class ImGuiEditorWindow
                 width = _pipeline.OutputWidth, height = _pipeline.OutputHeight,
                 directSampling = _captureRenderSettings!.EmissiveDirectSampling,
                 lightTree = _captureRenderSettings.EmissiveLightTree,
+                adaptiveSampling = settings.PathTracingEnabled && settings.PathAdaptiveSampling && settings.PathMaxAccumulatedSamples >= 256,
                 denoise = _captureRenderSettings.PathDenoising,
                 exposure = _captureRenderSettings.Exposure,
                 skyAmbient = _captureRenderSettings.SkyAmbient,

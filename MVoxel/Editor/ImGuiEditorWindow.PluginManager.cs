@@ -7,7 +7,7 @@ using Vector4 = System.Numerics.Vector4;
 namespace MVoxel.Editor;
 
 /// <summary>
-/// 独立的插件管理窗口：默认不打开，从「窗口 → 管理 → 插件管理」进入。
+/// 独立的插件管理窗口：默认不打开，从「插件 → 插件管理」进入。
 /// 集中完成安装、启用/停用、重载、查看清单与文档、打包分发、删除等操作。
 /// </summary>
 internal sealed partial class ImGuiEditorWindow
@@ -49,6 +49,10 @@ export function runCommand(id, payload) {
     private IReadOnlyList<EditorPluginPackage> _pluginManagerPackages = Array.Empty<EditorPluginPackage>();
     private IReadOnlyList<string> _pluginManagerEnabled = Array.Empty<string>();
     private IReadOnlyList<ProjectPluginDiagnostic> _pluginManagerDiagnostics = Array.Empty<ProjectPluginDiagnostic>();
+    private readonly Dictionary<string, IReadOnlyList<PluginDependencyDiagnostic>> _pluginManagerDependencies = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, string> _pluginManagerDependents = new Dictionary<string, string>();
+    private ProjectHandle? _pluginManagerProject;
+    private PluginScriptRuntime? _pluginManagerRuntime;
 
     /// <summary>从菜单打开插件管理窗口并读取一次磁盘快照</summary>
     private void OpenPluginManagerWindow()
@@ -60,16 +64,31 @@ export function runCommand(id, payload) {
 
     private void RefreshPluginManager()
     {
+        _pluginManagerProject = _project;
+        _pluginManagerRuntime = _pluginRuntime;
+        _pluginManagerDependencies.Clear();
         try
         {
             _pluginManagerPackages = PluginManager.ListInstalled();
             _pluginManagerEnabled = _project is null ? Array.Empty<string>() : PluginManager.ListEnabled(_project);
-            _pluginManagerDiagnostics = _project is null
-                ? Array.Empty<ProjectPluginDiagnostic>()
-                : PluginManager.Diagnose(_project);
+            var installed = _pluginManagerPackages.ToDictionary(item => item.Id, StringComparer.Ordinal);
+            var enabled = _pluginManagerEnabled.ToHashSet(StringComparer.Ordinal);
+            _pluginManagerDiagnostics = PluginManager.Diagnose(installed, enabled);
+            _pluginManagerDependents = _pluginManagerDiagnostics
+                .SelectMany(owner => owner.Dependencies, (owner, dependency) => (owner.PluginId, DependencyId: dependency.PluginId))
+                .GroupBy(item => item.DependencyId, item => item.PluginId, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => string.Join(", ", group), StringComparer.Ordinal);
+            foreach (var item in _pluginManagerDiagnostics)
+                _pluginManagerDependencies[item.PluginId] = item.Dependencies;
+            foreach (var package in _pluginManagerPackages)
+                if (!enabled.Contains(package.Id))
+                    _pluginManagerDependencies[package.Id] = PluginManager.DescribeDependencies(package, installed, enabled);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
+            _pluginManagerPackages = [];
+            _pluginManagerEnabled = [];
+            _pluginManagerDiagnostics = [];
             ReportPluginManager(UiText.Format($"读取插件列表失败：{exception.Message}"), true);
         }
     }
@@ -84,7 +103,14 @@ export function runCommand(id, payload) {
 
     private void DrawPluginManagerWindow()
     {
-        if (!_showPluginManagerWindow) return;
+        if (!_showPluginManagerWindow)
+        {
+            _pluginManagerProject = null;
+            _pluginManagerRuntime = null;
+            return;
+        }
+        if (_pluginManagerProject != _project || _pluginManagerRuntime != _pluginRuntime)
+            RefreshPluginManager();
         if (_focusPluginManagerWindow)
         {
             ImGui.SetNextWindowFocus();
@@ -220,13 +246,12 @@ export function runCommand(id, payload) {
         DrawPluginManagerField(UiText.Get("入口"), package.Entry);
         DrawPluginManagerField(UiText.Get("目录"), package.RootDirectory);
         DrawPluginManagerField(UiText.Get("权限"), package.Permissions.Count == 0 ? UiText.Get("无") : string.Join("、", package.Permissions));
-        DrawPluginManagerField(UiText.Get("依赖"), package.Dependencies.Count == 0
-            ? UiText.Get("无")
-            : string.Join("、", package.Dependencies.Select(item => $"{item.Key} {item.Value}")));
+        DrawPluginDependencies(package);
 
         var diagnostic = _pluginManagerDiagnostics.FirstOrDefault(item =>
             string.Equals(item.PluginId, package.Id, StringComparison.Ordinal));
-        DrawPluginManagerField(UiText.Get("项目诊断"), enabled ? diagnostic?.Status ?? UiText.Get("正常") : UiText.Get("未启用"));
+        DrawPluginManagerField(UiText.Get("项目诊断"), _project is null ? UiText.Get("未打开项目")
+            : enabled ? UiText.Get(diagnostic?.Status ?? "正常") : UiText.Get("未启用"));
         var activation = UiText.Get("未激活");
         if (_pluginRuntime is { } runtime && runtime.ActivationStatus.TryGetValue(package.Id, out var status))
             activation = status;
@@ -269,6 +294,29 @@ export function runCommand(id, payload) {
 
         ImGui.Separator();
         DrawPluginManagerDocuments(package);
+    }
+
+    private void DrawPluginDependencies(EditorPluginPackage package)
+    {
+        var dependencies = _pluginManagerDependencies[package.Id];
+        if (dependencies.Count == 0)
+            DrawPluginManagerField(UiText.Get("依赖"), UiText.Get("无"));
+        for (var i = 0; i < dependencies.Count; i++)
+        {
+            var item = dependencies[i];
+            var state = _project is null ? UiText.Get("未打开项目") : UiText.Get(item.Enabled ? "已启用" : "未启用");
+            var match = UiText.Get(item.VersionSatisfied == true ? "版本符合" : "版本不符");
+            var text = item.InstalledVersion is null
+                ? UiText.Format($"{item.PluginId} · 要求 {item.RequiredVersion} · 未安装")
+                : UiText.Format($"{item.PluginId} · 要求 {item.RequiredVersion} · 已安装 {item.InstalledVersion} · {match} · {state}");
+            var warn = item.VersionSatisfied != true || (!item.Enabled && _pluginManagerEnabled.Contains(package.Id));
+            if (warn) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1F, .65F, .25F, 1F));
+            DrawPluginManagerField(i == 0 ? UiText.Get("依赖") : string.Empty, text);
+            if (warn) ImGui.PopStyleColor();
+        }
+
+        if (_pluginManagerDependents.TryGetValue(package.Id, out var names))
+            DrawPluginManagerField(UiText.Get("被依赖"), names);
     }
 
     private void DrawPluginManagerDocuments(EditorPluginPackage package)

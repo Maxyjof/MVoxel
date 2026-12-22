@@ -255,6 +255,7 @@ internal sealed partial class ImGuiEditorWindow
              Param("softFillDistance", "number", false, UiText.Get("柔光板到相机的距离相对包围盒的倍率")),
              Param("cameraProjection", "string", false, UiText.Get("投影方式：perspective 或 orthographic，正交时视场角不参与主射线")),
              Param("orthoHalfHeight", "number", false, UiText.Get("正交投影视口半高（世界格，横向按宽高比自动推导）")),
+             Param("adaptiveSampling", "boolean", false, UiText.Get("自适应采样")),
              Param("denoise", "boolean", false, UiText.Get("是否降噪"))]),
         new("render.resetAccumulation", UiText.Get("渲染"), UiText.Get("重置累积"), UiText.Get("丢弃已累积样本，重新开始采样"), []),
         new("model.scale", UiText.Get("模型"), UiText.Get("设置模型缩放"), UiText.Get("按三轴倍率重采样体素模型"),
@@ -1943,6 +1944,7 @@ internal sealed partial class ImGuiEditorWindow
             softFillIntensity = settings.SoftFillIntensity,
             softFillSize = settings.SoftFillSize,
             softFillDistance = settings.SoftFillDistance,
+            adaptiveSampling = settings.PathAdaptiveSampling,
             denoise = settings.PathDenoising,
         };
     }
@@ -2122,6 +2124,7 @@ internal sealed partial class ImGuiEditorWindow
         if (ReadNumber(arguments, "softFillSize") is { } areaSize) settings.SoftFillSize = (float)areaSize;
         if (ReadNumber(arguments, "softFillDistance") is { } areaDistance)
             settings.SoftFillDistance = (float)areaDistance;
+        if (ReadBoolean(arguments, "adaptiveSampling") is { } adaptive) settings.PathAdaptiveSampling = adaptive;
         if (ReadBoolean(arguments, "denoise") is { } denoise) settings.PathDenoising = denoise;
         // 天空、雾、水、天气、地面属于场景环境资产：渲染前会用场景环境覆盖这些字段，
         // 只改 _renderSettings 会在下一帧被冲掉，因此同时回写到场景文档

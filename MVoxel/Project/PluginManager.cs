@@ -56,7 +56,14 @@ public sealed class EditorPluginPackage
 /// <summary>
 /// 项目插件启用状态诊断结果
 /// </summary>
-public sealed record ProjectPluginDiagnostic(string PluginId, bool Installed, string? Version, string Status);
+public sealed record ProjectPluginDiagnostic(string PluginId, bool Installed, string? Version, string Status)
+{
+    public IReadOnlyList<PluginDependencyDiagnostic> Dependencies { get; init; } = [];
+}
+
+/// <summary>插件的直接依赖。未安装时版本及匹配结果为空，启用状态只反映项目清单。</summary>
+public sealed record PluginDependencyDiagnostic(string PluginId, string RequiredVersion,
+    string? InstalledVersion, bool? VersionSatisfied, bool Enabled);
 
 /// <summary>
 /// 管理编辑器级插件和项目级启停状态
@@ -553,10 +560,25 @@ public static class PluginManager
             if (package is null)
                 return new ProjectPluginDiagnostic(pluginId, false, null, "缺失插件");
             var issue = FindDependencyIssue(pluginId, installed, enabled, new HashSet<string>(StringComparer.Ordinal));
-            return issue is null
-                ? new ProjectPluginDiagnostic(pluginId, true, package.Version, "正常")
-                : new ProjectPluginDiagnostic(pluginId, true, package.Version, issue);
+            return new ProjectPluginDiagnostic(pluginId, true, package.Version, issue ?? "正常")
+            {
+                Dependencies = DescribeDependencies(package, installed, enabled)
+            };
         }).ToArray();
+    }
+
+    internal static IReadOnlyList<PluginDependencyDiagnostic> DescribeDependencies(EditorPluginPackage package,
+        IReadOnlyDictionary<string, EditorPluginPackage> installed, IReadOnlySet<string> enabled)
+    {
+        if (package.Dependencies.Count == 0) return [];
+        var result = new List<PluginDependencyDiagnostic>(package.Dependencies.Count);
+        foreach (var (id, range) in package.Dependencies)
+        {
+            var version = installed.GetValueOrDefault(id)?.Version;
+            result.Add(new PluginDependencyDiagnostic(id, range, version,
+                version is null ? null : IsVersionSatisfied(version, range), enabled.Contains(id)));
+        }
+        return result;
     }
 
     /// <summary>

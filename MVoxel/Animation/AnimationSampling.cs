@@ -15,6 +15,7 @@ internal static class AnimationSampling
     {
         private readonly Dictionary<StableId, Track[]> _byObject = [];
         private StableId Root { get; }
+        internal IEnumerable<Track> AllTracks => _byObject.Values.SelectMany(tracks => tracks);
 
         internal Index(AnimationClip clip)
         {
@@ -117,13 +118,79 @@ internal static class AnimationSampling
 
     internal static Quaternion ReadQuaternion(float[] v) => new(v[0], v[1], v[2], v[3]);
 
+    private static AnimationInterpolation Outgoing(AnimationKeyframe key) =>
+        key.TransitionSide == AnimationTransitionSide.Left ? AnimationInterpolation.Linear : key.RightCurve.Mode;
+
+    private static AnimationInterpolation Incoming(AnimationKeyframe key) =>
+        key.TransitionSide == AnimationTransitionSide.Right ? AnimationInterpolation.Linear : key.LeftCurve.Mode;
+
+    internal static bool CanMatchSpeed(AnimationKeyframe a, AnimationKeyframe b, AnimationKeyframe c) =>
+        b.Parameter is not ("GridRotation" or "Visible" or "VoxelData") &&
+        Outgoing(a) != AnimationInterpolation.Step && Incoming(b) != AnimationInterpolation.Step &&
+        Outgoing(b) != AnimationInterpolation.Step && Incoming(c) != AnimationInterpolation.Step;
+
+    // 仅对可编辑副本求值。采样器已经过滤播放范围外的键，并按同帧最后一个有效键建立轨道。
+    internal static int MatchSpeeds(AnimationClip copy, Func<AnimationKeyframe, bool> selected)
+    {
+        var count = 0;
+        foreach (var track in new Index(copy).AllTracks)
+        {
+            var keys = track.Keys;
+            for (var i = 1; i < keys.Length - 1; i++)
+            {
+                var a = keys[i - 1];
+                var b = keys[i];
+                var c = keys[i + 1];
+                if (!selected(b) || !CanMatchSpeed(a, b, c)) continue;
+                var left = Displacement(a, b);
+                var right = Displacement(b, c);
+                static double Dot(Double3 x, Double3 y) => x.X * y.X + x.Y * y.Y + x.Z * y.Z;
+                var incoming = Math.Sqrt(Dot(left, left)) / (b.Frame - a.Frame);
+                var outgoing = Math.Sqrt(Dot(right, right)) / (c.Frame - b.Frame);
+                // 两侧平均速率的调和平均值除以各自速率，进度斜率始终在 0–2。停顿或急转处平滑停下。
+                var factor = Dot(left, right) > 0 ? 2 / (incoming + outgoing) : 0;
+                b.TransitionSide = AnimationTransitionSide.Both;
+                b.LeftCurve.Mode = b.RightCurve.Mode = AnimationInterpolation.Bezier;
+                b.LeftCurve.RightTangent = (float)(factor * outgoing);
+                b.RightCurve.LeftTangent = (float)(factor * incoming);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static Double3 Displacement(AnimationKeyframe a, AnimationKeyframe b)
+    {
+        if (a.Parameter == "Quaternion")
+        {
+            // 以最短弧的旋转向量衡量角位移，与 Slerp 的四元数符号约定一致。
+            var start = Quaternion.Normalize(ReadQuaternion(a.Values));
+            var end = Quaternion.Normalize(ReadQuaternion(b.Values));
+            if (Quaternion.Dot(start, end) < 0) end = -end;
+            var delta = end * Quaternion.Conjugate(start);
+            var axis = new Vector3(delta.X, delta.Y, delta.Z);
+            var length = axis.Length();
+            if (length == 0) return Double3.Zero;
+            var scale = 2 * Math.Atan2(length, delta.W) / length;
+            return new(axis.X * scale, axis.Y * scale, axis.Z * scale);
+        }
+        if (a.Parameter == "Position" && a.GridPosition is { Length: 3 } from && b.GridPosition is { Length: 3 } to)
+        {
+            // 先在精确坐标上作差，避免远离原点时相邻两格得到零距离。
+            double Axis(int i) => (double)((decimal)to[i] - from[i]);
+            return new(Axis(0), Axis(1), Axis(2));
+        }
+        double Difference(int i) => (double)b.Values[i] - a.Values[i];
+        return a.Values.Length == 1 ? new(Difference(0), 0, 0) : new(Difference(0), Difference(1), Difference(2));
+    }
+
     /// <summary>横坐标取等分控制点的三次贝塞尔，端点斜率可独立控制。负切线允许越过端点。</summary>
     internal static float Progress(AnimationKeyframe previous, AnimationKeyframe next, float t)
     {
         if (t <= 0) return 0;
         if (t >= 1) return 1;
-        var outgoing = previous.TransitionSide == AnimationTransitionSide.Left ? AnimationInterpolation.Linear : previous.RightCurve.Mode;
-        var incoming = next.TransitionSide == AnimationTransitionSide.Right ? AnimationInterpolation.Linear : next.LeftCurve.Mode;
+        var outgoing = Outgoing(previous);
+        var incoming = Incoming(next);
         if (outgoing == AnimationInterpolation.Step || incoming == AnimationInterpolation.Step) return 0;
         if (outgoing == AnimationInterpolation.Linear && incoming == AnimationInterpolation.Linear) return t;
 

@@ -493,6 +493,9 @@ public sealed class RenderSettings
     /// </summary>
     public int PathMaxAccumulatedSamples = 1024;
 
+    /// <summary>按像素试采样分配路径预算，默认保留均匀采样。</summary>
+    public bool PathAdaptiveSampling;
+
     /// <summary>
     /// 内部分辨率倍率，仅响应渲染配置中的用户显式设置；交互和大型场景优化不得自动降低
     /// </summary>

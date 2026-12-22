@@ -750,7 +750,9 @@ internal sealed partial class ImGuiEditorWindow
                 SliderInt(UiText.Get("每帧样本数"), ref settings.PathSamplesPerFrame, 1, 8);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(UiText.Get("导出时每帧写入的路径样本数，渲染窗口交互预览固定每帧 1 个"));
-                SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 64, 8192);
+                SliderInt(UiText.Get("累积样本上限"), ref settings.PathMaxAccumulatedSamples, 64, 16384);
+                InspectorToggle(UiText.Get("自适应采样"), ref settings.PathAdaptiveSampling);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("上限至少 256 时，按像素噪声分配样本。更改上限会重新累积。"));
                 SliderFloat(UiText.Get("内部分辨率倍率"), ref settings.ResolutionScale, 0.25F, 1F, "%.2f×");
                 SliderInt(UiText.Get("最大弹射次数"), ref settings.MaxBounces, 1, 12);
                 SliderFloat(UiText.Get("俄罗斯轮盘阈值"), ref settings.RussianRouletteThreshold, 0.0005F, 0.05F, "%.4f");
