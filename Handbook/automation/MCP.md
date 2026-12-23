@@ -29,17 +29,19 @@
 
 ## 预览与导出降噪配置
 
-打开项目后，使用 `editor.exec` 调用 `render.denoise`。默认目标 `preview` 是项目渲染窗口，`export` 是项目静帧导出默认值。只传目标即可查询，修改参数会保存到当前项目。以下请求各自独立执行。
+打开项目后，使用 `editor.exec` 调用 `render.denoise`。默认目标 `preview` 是项目渲染窗口，`export` 是项目静帧和视频导出配置。只传目标即可查询，修改参数会保存到当前项目。以下请求各自独立执行。
 
 ```json
-{"commandId":"render.denoise","arguments":{"target":"preview","pathTracing":true,"maxSamples":128,"denoise":true,"strength":0.65,"oidn":true,"blend":1,"trigger":"Progressive","startSamples":32,"interval":32}}
+{"commandId":"render.denoise","arguments":{"target":"preview","pathTracing":true,"maxSamples":128,"denoise":true,"strength":0.65,"oidn":true,"backend":"Auto","blend":1,"trigger":"Progressive","startSamples":32,"interval":32}}
 ```
 
 ```json
 {"commandId":"render.denoise","arguments":{"target":"export","pathTracing":true,"maxSamples":256,"oidn":true,"blend":0.9}}
 ```
 
-两种目标都接受 `maxSamples`（16–16384）、`pathTracing`、`denoise`（快速降噪）、`strength`（快速降噪强度，0–1）、`oidn` 和 `blend`（OIDN 混合比例，0 为原图，1 为完全降噪）。开启 OIDN 后，预览累积期间可以使用快速降噪，静帧导出跳过快速降噪。`render.settings.get` 和 `render.effectiveSettings` 也返回预览配置字段。
+两种目标都接受 `maxSamples`（16–16384）、`pathTracing`、`denoise`（快速降噪）、`strength`（快速降噪强度，0–1）、`oidn` 和 `blend`（OIDN 混合比例，0 为原图，1 为完全降噪）。开启 OIDN 后，预览累积期间可以使用快速降噪，静帧导出跳过快速降噪。
+
+`backend` 指定 OIDN 设备，接受 `Auto`（优先 GPU）、`Cpu`、`Cuda`、`Hip`、`Sycl`，忽略大小写。指定 GPU 不可用时会尝试 CPU。处理完成后查看 `preview.actualBackend` 和 `preview.fallback`，确认实际设备和回退原因。在 `render.settings.get` 和 `render.effectiveSettings` 的结果中，`oidnBackend` 表示降噪设备偏好，`backend` 仍表示渲染后端。
 
 预览专用的 `trigger` 接受 `Final`（采样结束）、`Progressive`（从 `startSamples` 开始、每隔 `interval` 个样本）或 `Manual`（手动）。起始样本数和间隔均为 1–16384 的整数。先用 `ui.setCenterTab` 切到 `render`，启用路径追踪和 OIDN，再请求立即处理并查看分屏。
 
@@ -59,9 +61,29 @@
 
 再次调用同一命令，传入 `{"submit":true}` 即可按当前设置排队。返回的 `path` 是项目 `Assets/Exports` 下的预定路径。用空参数 `{}` 查看当前设置、等待数量 `queued`、正在导出的 `activePath`、暂停标志 `paused` 和状态栏 `status`。提交成功仅表示进入队列，交付前请确认已生成文件。
 
-默认继承项目静帧导出配置。传入 `oidn`、`blend`、`strength`、`samples`、`pathTracing` 或 `denoise` 会产生会话临时覆盖，返回 `overrides` 表明是否启用。传 `{"reset":true}` 恢复继承，格式和尺寸仍保留。同一次请求设置新的临时参数时，先恢复继承再应用新值。
+默认继承项目静帧导出配置。传入 `oidn`、`backend`、`blend`、`strength`、`samples`、`pathTracing` 或 `denoise` 会产生会话临时覆盖，返回 `overrides` 表明是否启用。传 `{"reset":true}` 恢复继承，格式和尺寸仍保留。同一次请求设置新的临时参数时，先恢复继承再应用新值。`lastExportBackend` 和 `lastExportFallback` 表示上次导出的降噪设备和回退原因，提交新任务时不能用它们判断新任务的结果。
 
 格式可选 `png` 或 `exr`，采样上限为 16–16384。自定义尺寸需同时提供宽和高，各为 16–8192 像素。其余参数按需修改。要导出未降噪的光追 PNG 作为对照，可传入 `{"format":"png","pathTracing":true,"denoise":false,"oidn":false,"submit":true}`。
+
+## MP4 视频降噪与时域稳定
+
+先在项目导出配置中设置视频降噪，再调用 `video.export`。以下示例使用当前时间轴，输出路径应为不存在的 MP4 文件，宽高需为偶数。通过 `editor.exec` 依次传入下面三个请求。
+
+```json
+{"commandId":"render.denoise","arguments":{"target":"export","backend":"Auto","maxSamples":32,"blend":1,"videoOidn":true,"videoTemporal":true,"historyWeight":0.5}}
+```
+
+```json
+{"commandId":"video.export","arguments":{"path":"D:/Shots/street.mp4","frameRate":30}}
+```
+
+```json
+{"commandId":"video.status","arguments":{"path":"D:/Shots/street.mp4"}}
+```
+
+仅 `target=export` 接受视频参数。`videoOidn` 独立于静帧 `oidn`，开启后视频使用光追和逐帧 OIDN。两者共用项目级 `backend`、`maxSamples`、`blend`，视频不读取静帧对话框的临时参数。`videoTemporal` 在视频 OIDN 启用时允许复用有效历史。`historyWeight` 的范围为 0–0.9，0 禁用历史混合。运动边缘出现残影时，先调低此值。
+
+按路径查询返回 `export`，省略路径返回 `exports` 数组。每项包含 `oidn`、`temporal`、`historyWeight`、`requestedBackend`、`actualBackend`、`fallback` 和计数 `denoisedFrames`、`temporalFrames`。首帧没有历史，切换相机等情况也会中断复用，因此两个计数可以不同。等待 `phase=completed` 再使用成片，若为 `failed` 或 `canceled` 请查看 `message`。
 
 ## 多工程无窗口渲染
 
@@ -92,7 +114,7 @@
 
 自适应采样只对上限至少 256 的路径追踪生效。render.settings.set 和 editor.captureView 均支持 adaptiveSampling，后者只覆盖本次截图。editor.captureStatus 返回实际启用状态。samples 是全图进度，每像素正式样本数可为上限的一半、四分之三或全额。
 
-光追镜头可设 `"oidn":true` 使用 [Intel Open Image Denoise 的 CPU 降噪](../engineering/rendering/OIDN.md)。它优先于 denoise，只在最终出图时执行。实时镜头不支持此项。
+光追镜头可设 `"oidn":true` 使用 [Intel Open Image Denoise](../engineering/rendering/OIDN.md)。它优先于 denoise，只在最终出图时执行。实时镜头不支持此项。
 
 ### 多通道 EXR
 

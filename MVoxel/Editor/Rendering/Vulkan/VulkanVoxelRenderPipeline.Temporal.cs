@@ -11,6 +11,24 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
     private TemporalFrame? _oidnHistory;
     internal void ResetOidnHistory() => _oidnHistory = null;
 
+    // 视频帧可与其他批次交错排队。每个批次只保留自己的上一张成功完成的输出帧。
+    // 仅渲染线程取出和提交，后台线程只读已取出的快照，取消/重试不会写坏后续历史。
+    internal sealed class OidnVideoHistory
+    {
+        private TemporalFrame? _previous;
+        internal void Clear() => _previous = null;
+        internal void Accept(OidnExport result) => _previous = result.NextFrame;
+
+        internal TemporalFrame? Take(string? camera, int frameIndex, int width, int height)
+        {
+            var previous = _previous;
+            Clear();
+            return previous is not null && frameIndex > 0 && previous.FrameIndex == frameIndex - 1 &&
+                previous.Camera == camera && previous.Width == width && previous.Height == height
+                ? previous : null;
+        }
+    }
+
     private Vector4[] ReadTemporalGuide(Vk api)
     {
         if (!_guideInitialized || _guideImage.Handle == 0)
@@ -62,7 +80,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
     }
 
     // 与路径着色器一致，正交为固定每像素世界长度，透视为单位深度时的世界长度。
-    private readonly record struct TemporalProjection(Vector3 Origin, Vector3 Forward, Vector3 Right, Vector3 Up,
+    internal readonly record struct TemporalProjection(Vector3 Origin, Vector3 Forward, Vector3 Right, Vector3 Up,
         float Fov, float PixelSize, float Aperture, float Focus)
     {
         internal static TemporalProjection From(float[] p, int height)
@@ -85,19 +103,23 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             Vector3.Dot(Forward, other.Forward) >= .97F && Vector3.Dot(Up, other.Up) >= .97F;
     }
 
-    private sealed record TemporalFrame(string Group, string Camera, int Width, int Height,
-        TemporalProjection Projection, Vector4[] Guide, float[] Rgb)
+    internal sealed record TemporalFrame(string Group, string Camera, int Width, int Height,
+        TemporalProjection Projection, Vector4[] Guide, float[] Rgb, int FrameIndex = -1,
+        OidnBackend Backend = OidnBackend.Auto)
     {
-        internal void Resolve(TemporalFrame previous, float[] output)
+        internal bool Resolve(TemporalFrame previous, float[] output, float temporalWeight = .6F)
         {
             var current = Projection;
             var prior = previous.Projection;
             var shift = current.Origin - prior.Origin;
             bool fixedCamera = current == prior;
+            int reused = 0;
+            var weightLimit = current.Aperture > 0 ? Math.Min(.25F, temporalWeight) : temporalWeight;
             var center = new Vector2((Width - 1) * .5F, (Height - 1) * .5F);
             var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) };
             Parallel.For(0, Height, options, y =>
             {
+                bool used = false;
                 var colors = MemoryMarshal.Cast<float, Vector3>(Rgb.AsSpan());
                 var target = MemoryMarshal.Cast<float, Vector3>(output.AsSpan());
                 for (int x = 0; x < Width; x++)
@@ -108,7 +130,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
                     var guide = Guide[index];
                     float depth = guide.W;
                     if (!(depth > 0) || !float.IsFinite(depth)) continue;
-                    // 只支持静态场景相机运动。沿光轴位移过大时拒绝近景，避免中心点位移接近零却已切镜。
+                    // 重投影仅补偿相机运动。物体移动和遮挡变化依靠导引图、色差与邻域限幅拒绝。
                     if (shift.LengthSquared() > depth * depth * .04F) continue;
                     var pixel = new Vector2(x, y);
                     float motion = 0, z = depth;
@@ -142,10 +164,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
                         low = Vector3.Min(low, neighbor);
                         high = Vector3.Max(high, neighbor);
                     }
-                    float weight = (current.Aperture > 0 ? .25F : .6F) * (1 - motion * 10) * (1 - change * 2.5F);
-                    target[index] = Vector3.Lerp(color, Vector3.Clamp(history, low, high), weight);
+                    float weight = weightLimit * (1 - motion * 10) * (1 - change * 2.5F);
+                    var mixed = Vector3.Lerp(color, Vector3.Clamp(history, low, high), weight);
+                    target[index] = mixed;
+                    used |= mixed != color;
                 }
+                if (used) Interlocked.Exchange(ref reused, 1);
             });
+            return reused != 0;
         }
 
         private bool TrySample(Vector2 pixel, float z, float tolerance, Vector4 guide, out Vector3 result)

@@ -16,11 +16,13 @@ internal sealed partial class ImGuiEditorWindow
     private int _oidnSamples;
     private long _oidnStartTicks;
     private double _oidnElapsedMs;
-    private string? _oidnFailure;
+    private string? _oidnFailure, _reportedFallback;
+    private string? _oidnActual, _oidnFallback;
+    private string? _lastExportBackend, _lastExportFallback;
     private long _oidnRevision;
     private long _oidnWorkerRevision;
     private Task<VulkanVoxelRenderPipeline.OidnPreview>? _oidnWorker;
-    private (long Generation, bool Enabled, float Blend, OidnTrigger Trigger, int Start, int Interval) _oidnInput;
+    private (long Generation, bool Enabled, float Blend, OidnTrigger Trigger, int Start, int Interval, OidnBackend Backend) _oidnInput;
 
     private void RequestPreviewDenoise()
     {
@@ -30,7 +32,7 @@ internal sealed partial class ImGuiEditorWindow
     }
 
     private bool HasOidnPreview => _renderSettings.PathTracingEnabled && _renderSettings.PathOidn &&
-        _renderSettings.OidnBlend == _oidnInput.Blend && _renderSettings.OidnTrigger == _oidnInput.Trigger &&
+        _renderSettings.OidnBackend == _oidnInput.Backend && _renderSettings.OidnBlend == _oidnInput.Blend && _renderSettings.OidnTrigger == _oidnInput.Trigger &&
         _renderSettings.OidnStartSamples == _oidnInput.Start && _renderSettings.OidnInterval == _oidnInput.Interval &&
         _oidnSamples > 0 && _pipeline is { OidnPreviewTextureId: not 0 } pipeline &&
         pipeline.OidnGeneration == _oidnInput.Generation;
@@ -40,16 +42,17 @@ internal sealed partial class ImGuiEditorWindow
         ready = HasOidnPreview, samples = HasOidnPreview ? _oidnSamples : 0,
         running = _oidnWorker is not null && _oidnWorkerRevision == _oidnRevision,
         requested = _oidnRequested, elapsedMs = _oidnElapsedMs, error = _oidnFailure,
+        actualBackend = HasOidnPreview ? _oidnActual : null, fallback = HasOidnPreview ? _oidnFallback : null,
         generation = _pipeline?.OidnGeneration, accumulated = _pipeline?.AccumulatedSamples,
         view = _oidnView, split = _oidnSplit
     };
 
-    // 只在当前渲染页处理完整轮次。旧工作仍由 CPU 收尾，期间不再启动另一份预览。
+    // 只在当前渲染页处理完整轮次。旧工作仍由后台收尾，期间不再启动另一份预览。
     private void UpdatePreviewDenoise(VulkanVoxelRenderPipeline pipeline, RenderSettings settings, bool interacting)
     {
         if (!settings.PathOidn || !ReferenceEquals(_oidnRequestProject, _project)) _oidnRequested = false;
         var input = (pipeline.OidnGeneration, settings.PathOidn, settings.OidnBlend, settings.OidnTrigger,
-            settings.OidnStartSamples, settings.OidnInterval);
+            settings.OidnStartSamples, settings.OidnInterval, settings.OidnBackend);
         if (input != _oidnInput)
         {
             _oidnInput = input;
@@ -72,6 +75,13 @@ internal sealed partial class ImGuiEditorWindow
                     if (pipeline.ShowDenoisedPreview(result))
                     {
                         _oidnSamples = result.Samples;
+                        _oidnActual = result.Actual.ToString();
+                        _oidnFallback = result.Fallback;
+                        if (_oidnFallback != null && !string.Equals(_oidnFallback, _reportedFallback))
+                        {
+                            _reportedFallback = _oidnFallback;
+                            MVoxelLog.Warn($"OIDN: {_oidnFallback}");
+                        }
                         _oidnElapsedMs = Math.Round(Stopwatch.GetElapsedTime(_oidnStartTicks).TotalMilliseconds, 1);
                     }
                 }
@@ -88,11 +98,11 @@ internal sealed partial class ImGuiEditorWindow
             _oidnWorkerRevision = _oidnRevision;
             _oidnRequestProject = null;
             _oidnStartTicks = Stopwatch.GetTimestamp();
-            _oidnWorker = pipeline.BeginPreviewDenoise(settings.OidnBlend);
+            _oidnWorker = pipeline.BeginPreviewDenoise(settings.OidnBlend, settings.OidnBackend);
         }
         catch (Exception error) when (error is not OutOfMemoryException && _vulkan is { IsDeviceLost: false })
         {
-            // 可选 CPU 组件失败不能让正常工作的 Vulkan 视图进入设备恢复。
+            // 可选降噪组件失败不能让正常工作的 Vulkan 视图进入设备恢复。
             _oidnFailure = error.Message;
             SetStatus(UiText.Get("OIDN 降噪失败") + " · " + error.Message);
             MVoxelLog.Warn($"OIDN: {error}");
@@ -185,7 +195,8 @@ internal sealed partial class ImGuiEditorWindow
                 if (ImGui.Selectable(Label(view), _oidnView == view)) _oidnView = view;
             ImGui.EndCombo();
         }
-        string info = $"OIDN · {_oidnSamples} spp · {_oidnElapsedMs:0} ms";
+        var device = _oidnFallback != null ? UiText.Get("回退 CPU") : _oidnActual == "Auto" ? UiText.Get("原图") : _oidnActual?.ToUpperInvariant();
+        string info = $"OIDN {device} · {_oidnSamples} spp · {_oidnElapsedMs:0} ms";
         if (Fits(info))
         {
             ImGui.SameLine();

@@ -4358,7 +4358,24 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             {
                 if (!task.IsCompleted) return;
                 stage = UiText.Get("OIDN 降噪");
-                var rgb = task.GetAwaiter().GetResult();
+                job.Denoising = null;
+                var result = task.GetAwaiter().GetResult();
+                var rgb = result.Rgb;
+                _lastExportBackend = result.Actual.ToString();
+                _lastExportFallback = result.Fallback;
+                if (job.Video?.Status is { } videoInfo)
+                {
+                    videoInfo.ActualBackend = _lastExportBackend;
+                    videoInfo.Fallback ??= result.Fallback;
+                    if (result.Actual != OidnBackend.Auto) videoInfo.DenoisedFrames++;
+                    if (result.TemporalUsed) videoInfo.TemporalFrames++;
+                    job.Video.History?.Accept(result);
+                }
+                if (result.Fallback != null && _reportedFallback != result.Fallback)
+                {
+                    _reportedFallback = result.Fallback;
+                    MVoxelLog.Warn($"OIDN: {result.Fallback}");
+                }
                 if (job.Format == ExportImageFormat.Png) pipeline.ShowDenoisedExport(rgb);
                 stage = UiText.Get("保存导出图像");
                 FinishImageExport(job, pipeline, rgb);
@@ -4446,7 +4463,10 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             if (job.Oidn)
             {
                 stage = UiText.Get("OIDN 降噪");
-                job.Denoising = pipeline.BeginExportDenoise(settings.PathMaxAccumulatedSamples, settings.OidnBlend);
+                var batch = job.Video;
+                job.Denoising = pipeline.BeginExportDenoise(settings.PathMaxAccumulatedSamples, settings.OidnBlend,
+                    settings.OidnBackend, batch?.History, batch?.CameraId?.ToString() ?? "viewport",
+                    batch?.Completed ?? 0, settings.VideoHistoryWeight);
                 SetStatus(stage);
                 return;
             }
@@ -4469,6 +4489,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
             ExportImageFormat.Exr => pipeline.SaveDisplayExr(job.Path, denoised),
             _ => pipeline.SaveDisplayPng(job.Path)
         };
+        if (!job.Oidn) _lastExportBackend = _lastExportFallback = null;
         if (saved) _exportQueueStatus.RecordTaskSuccess();
         else if (_exportQueueStatus.RecordTaskFailure(stage, UiText.Format($"保存失败：{Path.GetFileName(job.Path)}"))) RefreshGpuCompatibilityFields();
         if (saved)
@@ -4710,7 +4731,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         internal RenderSettings Settings { get; }
         internal ExportImageFormat Format { get; }
         internal bool Oidn { get; init; }
-        internal Task<float[]>? Denoising { get; set; }
+        internal Task<VulkanVoxelRenderPipeline.OidnExport>? Denoising { get; set; }
         internal VoxelWorld? World { get; set; }
         internal Task<VulkanVoxelRenderPipeline.PreparedWorkset>? PreparedWorksetTask { get; set; }
         internal Vector2 Size { get; set; }

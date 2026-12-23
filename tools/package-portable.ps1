@@ -85,7 +85,7 @@ try {
             throw "Self-contained publish output missing content directory: $content"
         }
     }
-    # 固定 CPU 版发行物。缓存只放在被忽略的构建目录，每次使用均核对上游摘要。
+    # 固定 OIDN 及设备模块版本。缓存只放在被忽略的构建目录，每次使用均核对上游摘要。
     & (Join-Path $repo 'tools\package-oidn.ps1') -Destination (Join-Path $package 'OIDN')
     $license = Join-Path $package 'Editor\Rendering\LICENSE.Bytesized.txt'
     if (-not (Test-Path -LiteralPath $license -PathType Leaf)) {
@@ -117,12 +117,21 @@ try {
     foreach ($destination in @("$release\net10.0-windows", "$release\net10.0-windows\win-x64")) {
         Copy-Item -LiteralPath (Join-Path $package 'Shaders') -Destination $destination -Recurse -Force
     }
+    # 开发版按 AppContext.BaseDirectory 加载 OIDN。仅更新已生成的编辑器和 CLI 目录。
+    $cliRelease = Join-Path $repo 'MVoxel.Cli\bin\Release'
+    foreach ($destination in @("$release\net10.0-windows", "$release\net10.0-windows\win-x64",
+                                "$cliRelease\net10.0-windows", "$cliRelease\net10.0-windows\win-x64")) {
+        if (Test-Path -LiteralPath $destination -PathType Container) {
+            Copy-Item -LiteralPath (Join-Path $package 'OIDN') -Destination $destination -Recurse -Force
+        }
+    }
     $readme = @"
 MVoxel v$version Windows x64 绿色版
 
 请先解压整个文件夹，再双击 MVoxel.exe；请保留文件夹内的全部文件，不要只单独拖出 exe。
 Runtime 存放运行库、着色器、字体和内置资源，不要拆开。程序自带 .NET 运行时。
 运行需要支持 Vulkan 的显卡和驱动，驱动过旧时请先更新显卡驱动。
+Runtime/OIDN 包含 CPU、CUDA、HIP 和 SYCL 降噪组件。显卡降噪需要兼容的硬件及驱动。
 请解压到有写入权限的目录。配置、插件、缓存、日志、恢复数据和离线任务状态保存在程序旁的 MVoxelData，默认新建工程位于旁边的 Projects。升级或移动前备份这两个目录和另存的项目。日志位于 MVoxelData/Logs。关闭程序后可清理 MVoxelData/Cache 和 Temp，不要删除 Recovery 或 Config。旧版本的用户数据不会自动删除或合并。
 "@
     [IO.File]::WriteAllText((Join-Path $bundle '使用说明.txt'), ($readme -replace "`n", "`r`n"),

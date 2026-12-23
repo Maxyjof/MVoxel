@@ -22,8 +22,13 @@ $zip = [IO.Compression.ZipFile]::OpenRead($archive)
 try {
     New-Item -ItemType Directory -Force -Path (Join-Path $Destination 'doc') | Out-Null
     foreach ($file in @('bin/OpenImageDenoise.dll', 'bin/OpenImageDenoise_core.dll',
-        'bin/OpenImageDenoise_device_cpu.dll', 'bin/tbb12.dll', 'doc/LICENSE.txt',
-        'doc/third-party-programs.txt', 'doc/third-party-programs-oneTBB.txt')) {
+        'bin/OpenImageDenoise_device_cpu.dll', 'bin/OpenImageDenoise_device_cuda.dll',
+        'bin/OpenImageDenoise_device_hip.dll', 'bin/OpenImageDenoise_device_sycl.dll',
+        'bin/tbb12.dll', 'bin/tbbbind.dll', 'bin/tbbbind_2_0.dll', 'bin/tbbbind_2_5.dll',
+        'bin/sycl9.dll', 'bin/ur_loader.dll', 'bin/ur_win_proxy_loader.dll',
+        'bin/ur_adapter_level_zero.dll', 'bin/ur_adapter_level_zero_v2.dll',
+        'doc/LICENSE.txt', 'doc/third-party-programs.txt',
+        'doc/third-party-programs-oneTBB.txt', 'doc/third-party-programs-DPCPP.txt')) {
         $entry = $zip.GetEntry("$name/$file")
         if (!$entry -or !$entry.Length) { throw "Missing OIDN file: $file" }
         $path = Join-Path $Destination ($file -replace '^bin/', '')

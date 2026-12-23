@@ -115,9 +115,10 @@ internal sealed partial class ImGuiEditorWindow
             return;
         }
 
-        ImGui.SetNextWindowSize(new Vector2(Math.Min(ImGui.GetFontSize() * 26, ImGui.GetIO().DisplaySize.X * .9F), 0F), ImGuiCond.FirstUseEver);
+        // 图像和视频参数高度不同，切换时按内容重新布局。
+        ImGui.SetNextWindowSize(new Vector2(Math.Min(ImGui.GetFontSize() * 30, ImGui.GetIO().DisplaySize.X * .9F), 0F), ImGuiCond.Always);
         ImGui.SetNextWindowSizeConstraints(Vector2.Zero, ImGui.GetIO().DisplaySize * .95f);
-        if (!ImGui.Begin(UiText.Get("导出"), ref _showExportDialog, ImGuiWindowFlags.NoCollapse))
+        if (!ImGui.Begin(UiText.Get("导出"), ref _showExportDialog, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.End();
             return;
@@ -172,6 +173,7 @@ internal sealed partial class ImGuiEditorWindow
             }
             if (direct is null && string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset) && TimelineIsDirty)
                 ImGui.TextDisabled(UiText.Get("当前时间轴有未保存修改，导出使用窗口中的最新内容"));
+            DrawVideoDenoiseSettings(settings.ExportRenderSettings, dialog: true);
         }
         else
         {
@@ -498,7 +500,7 @@ internal sealed partial class ImGuiEditorWindow
         var oidn = render.PathOidn;
         var path = render.PathTracingEnabled;
         var fast = render.PathDenoising;
-        var hint = UiText.Get("光追完成后在 CPU 上降噪，跳过快速降噪。");
+        var hint = UiText.Get("光追完成后运行 OIDN，跳过快速降噪。");
         if (!exr)
         {
             var pathLabel = UiText.Get("启用路径追踪");
@@ -527,8 +529,10 @@ internal sealed partial class ImGuiEditorWindow
             GetDialogRenderSettings(true).PathMaxAccumulatedSamples = Math.Clamp(samples, 16, 16384);
         if (oidn)
         {
+            var backend = render.OidnBackend;
+            if (DrawOidnBackend(ref backend)) GetDialogRenderSettings(true).OidnBackend = backend;
             var blend = render.OidnBlend;
-            if (SliderFloat(UiText.Get("OIDN 混合强度"), ref blend, 0F, 1F, "%.2f"))
+            if (DrawOidnBlend(ref blend))
                 GetDialogRenderSettings(true).OidnBlend = blend;
         }
         else if (!exr && fast)

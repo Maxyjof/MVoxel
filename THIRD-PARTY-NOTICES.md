@@ -9,9 +9,9 @@ MVoxel 本体以 [MIT 许可证](LICENSE) 开源，Copyright (c) 2026 Maxyjof。
 
 分发 MVoxel 或绿色版时，请保留本文件与上述许可文本。
 
-## 离线降噪运行库
+## 降噪运行库
 
-Windows 绿色版包含 [Intel Open Image Denoise 2.5.1](https://github.com/OpenImageDenoise/oidn/releases/tag/v2.5.1) 的 CPU 模块与 oneTBB 运行库。未经修改的二进制取自上游 Windows x64 发行包。随附的 Apache 2.0 许可、版权和第三方声明位于 Runtime/OIDN/doc 下的 LICENSE.txt、third-party-programs.txt 和 third-party-programs-oneTBB.txt。再分发时请一并保留。
+Windows 绿色版包含 [Intel Open Image Denoise 2.5.1](https://github.com/OpenImageDenoise/oidn/releases/tag/v2.5.1) 的 CPU、CUDA、HIP 和 SYCL 设备模块，以及 oneTBB、SYCL 和 Unified Runtime 依赖。未经修改的二进制取自上游 Windows x64 发行包。随附的 Apache 2.0 许可、版权和第三方声明位于 `Runtime/OIDN/doc` 下的 `LICENSE.txt`、`third-party-programs.txt`、`third-party-programs-oneTBB.txt` 和 `third-party-programs-DPCPP.txt`。再分发时请一并保留。
 
 ## 直接依赖
 

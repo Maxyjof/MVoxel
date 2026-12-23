@@ -160,6 +160,10 @@ internal sealed partial class ImGuiEditorWindow
              Param("denoise", "boolean", false, UiText.Get("快速降噪")),
              Param("strength", "number", false, "GPU · 0–1"),
              Param("oidn", "boolean", false, "Intel Open Image Denoise"),
+             Param("backend", "string", false, "OIDN · Auto / Cpu / Cuda / Hip / Sycl"),
+             Param("videoOidn", "boolean", false, "export · MP4 · OIDN"),
+             Param("videoTemporal", "boolean", false, "export · MP4 · temporal stabilization"),
+             Param("historyWeight", "number", false, "export · MP4 · 0–0.9"),
              Param("blend", "number", false, "OIDN · 0–1"),
              Param("trigger", "string", false, "preview · Final / Progressive / Manual"),
              Param("startSamples", "integer", false, "preview · 1–16384 spp"),
@@ -170,6 +174,7 @@ internal sealed partial class ImGuiEditorWindow
         new("render.exportDialog", UiText.Get("渲染"), UiText.Get("导出对话框"), "PNG / EXR · OIDN",
             [Param("format", "string", false, "png / exr"),
              Param("oidn", "boolean", false, "Intel Open Image Denoise"),
+             Param("backend", "string", false, "OIDN · Auto / Cpu / Cuda / Hip / Sycl"),
              Param("pathTracing", "boolean", false, UiText.Get("启用路径追踪")),
              Param("denoise", "boolean", false, "PNG · GPU"),
              Param("blend", "number", false, "OIDN · 0–1"),
@@ -1962,6 +1967,20 @@ internal sealed partial class ImGuiEditorWindow
         return (float)n;
     }
 
+    private static OidnBackend? ReadOidnBackend(JsonElement args)
+    {
+        if (!args.TryGetProperty("backend", out _)) return null;
+        return ReadString(args, "backend")?.ToLowerInvariant() switch
+        {
+            "auto" => OidnBackend.Auto,
+            "cpu" => OidnBackend.Cpu,
+            "cuda" => OidnBackend.Cuda,
+            "hip" => OidnBackend.Hip,
+            "sycl" => OidnBackend.Sycl,
+            _ => throw new ArgumentException("backend: Auto / Cpu / Cuda / Hip / Sycl")
+        };
+    }
+
     private object ControlDenoising(JsonElement args) => RunOnUi(() =>
     {
         RequireProject();
@@ -1970,11 +1989,15 @@ internal sealed partial class ImGuiEditorWindow
         var preview = target == "preview";
         if (preview)
             RequireAutomationArguments(args, "render.denoise", "commandId", "target", "pathTracing", "maxSamples",
-                "oidn", "denoise", "strength", "blend", "trigger", "startSamples", "interval", "view", "split", "now");
+                "oidn", "denoise", "strength", "blend", "backend", "trigger", "startSamples", "interval", "view", "split", "now");
         else
             RequireAutomationArguments(args, "render.denoise", "commandId", "target", "pathTracing", "maxSamples",
-                "oidn", "denoise", "strength", "blend");
+                "oidn", "denoise", "strength", "blend", "backend", "videoOidn", "videoTemporal", "historyWeight");
         var render = preview ? _renderSettings : _projectSettings.ExportRenderSettings;
+        var backend = ReadOidnBackend(args);
+        var videoOidn = RenderFlag(args, "videoOidn");
+        var videoTemporal = RenderFlag(args, "videoTemporal");
+        var historyWeight = RenderRatio(args, "historyWeight", 0, .9);
         var pathTracing = RenderFlag(args, "pathTracing");
         var samples = RenderInteger(args, "maxSamples", 16, 16384);
         var oidn = RenderFlag(args, "oidn");
@@ -1999,7 +2022,8 @@ internal sealed partial class ImGuiEditorWindow
             throw new ArgumentException("now: pathTracing=true + oidn=true");
 
         if (pathTracing.HasValue || samples.HasValue || oidn.HasValue || denoise.HasValue ||
-            strength.HasValue || blend.HasValue || trigger.HasValue || startSamples.HasValue || interval.HasValue)
+            strength.HasValue || blend.HasValue || trigger.HasValue || startSamples.HasValue || interval.HasValue ||
+            backend.HasValue || videoOidn.HasValue || videoTemporal.HasValue || historyWeight.HasValue)
         {
             render.PathTracingEnabled = pathTracing ?? render.PathTracingEnabled;
             render.PathMaxAccumulatedSamples = samples ?? render.PathMaxAccumulatedSamples;
@@ -2007,6 +2031,10 @@ internal sealed partial class ImGuiEditorWindow
             render.PathDenoising = denoise ?? render.PathDenoising;
             render.PathDenoiseStrength = strength ?? render.PathDenoiseStrength;
             render.OidnBlend = blend ?? render.OidnBlend;
+            render.OidnBackend = backend ?? render.OidnBackend;
+            render.VideoOidn = videoOidn ?? render.VideoOidn;
+            render.VideoTemporal = videoTemporal ?? render.VideoTemporal;
+            render.VideoHistoryWeight = historyWeight ?? render.VideoHistoryWeight;
             render.OidnTrigger = trigger ?? render.OidnTrigger;
             render.OidnStartSamples = startSamples ?? render.OidnStartSamples;
             render.OidnInterval = interval ?? render.OidnInterval;
@@ -2021,6 +2049,10 @@ internal sealed partial class ImGuiEditorWindow
         {
             target, pathTracing = render.PathTracingEnabled, maxSamples = render.PathMaxAccumulatedSamples,
             oidn = render.PathOidn, denoise = render.PathDenoising, strength = render.PathDenoiseStrength, blend = render.OidnBlend,
+            backend = render.OidnBackend.ToString(),
+            videoOidn = preview ? (bool?)null : render.VideoOidn,
+            videoTemporal = preview ? (bool?)null : render.VideoTemporal,
+            historyWeight = preview ? (float?)null : render.VideoHistoryWeight,
             trigger = preview ? render.OidnTrigger.ToString() : null,
             startSamples = preview ? render.OidnStartSamples : (int?)null,
             interval = preview ? render.OidnInterval : (int?)null,
@@ -2034,7 +2066,7 @@ internal sealed partial class ImGuiEditorWindow
         RequireProject();
         RequireScene();
         RequireAutomationArguments(args, "render.exportDialog", "commandId", "format", "oidn", "pathTracing",
-            "denoise", "samples", "width", "height", "visible", "submit", "reset", "blend", "strength");
+            "denoise", "samples", "width", "height", "visible", "submit", "reset", "blend", "strength", "backend");
         var settings = _projectSettings ?? throw new InvalidOperationException(UiText.Get("请先打开项目"));
         var format = ReadString(args, "format");
         var submit = RenderFlag(args, "submit") ?? false;
@@ -2051,9 +2083,11 @@ internal sealed partial class ImGuiEditorWindow
         var denoise = RenderFlag(args, "denoise");
         var blend = RenderRatio(args, "blend");
         var strength = RenderRatio(args, "strength");
+        var backend = ReadOidnBackend(args);
         if (RenderFlag(args, "reset") == true) ResetDialogRenderSettings();
         var render = GetDialogRenderSettings(oidn.HasValue || samples.HasValue || pathTracing.HasValue ||
-            denoise.HasValue || blend.HasValue || strength.HasValue);
+            denoise.HasValue || blend.HasValue || strength.HasValue || backend.HasValue);
+        if (backend.HasValue) render.OidnBackend = backend.Value;
         if (strength.HasValue) render.PathDenoiseStrength = strength.Value;
         if (blend.HasValue) render.OidnBlend = blend.Value;
         if (format is not null) settings.ExportDialogFormat = format;
@@ -2081,6 +2115,7 @@ internal sealed partial class ImGuiEditorWindow
         return new
         {
             format = settings.ExportDialogFormat, oidn = render.PathOidn, blend = render.OidnBlend,
+            backend = render.OidnBackend.ToString(), lastExportBackend = _lastExportBackend, lastExportFallback = _lastExportFallback,
             overrides = HasDialogRenderOverrides, strength = render.PathDenoiseStrength,
             pathTracing = render.PathTracingEnabled, denoise = render.PathDenoising,
             samples = render.PathMaxAccumulatedSamples, visible = _showExportDialog,
@@ -2236,6 +2271,7 @@ internal sealed partial class ImGuiEditorWindow
             denoise = settings.PathDenoising,
             strength = settings.PathDenoiseStrength,
             oidn = settings.PathOidn,
+            oidnBackend = settings.OidnBackend.ToString(),
             blend = settings.OidnBlend,
             trigger = settings.OidnTrigger.ToString(),
             startSamples = settings.OidnStartSamples,

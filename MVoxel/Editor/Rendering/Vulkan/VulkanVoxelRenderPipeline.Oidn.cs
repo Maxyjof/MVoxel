@@ -6,9 +6,11 @@ namespace MVoxel.Editor.Rendering.Vulkan;
 
 internal sealed unsafe partial class VulkanVoxelRenderPipeline
 {
+    private string? _lastOfflineOidnFallback;
+
     /// <summary>离线线性降噪。PNG 需要再次做显示后处理，EXR 直接保存浮点结果。</summary>
     internal float[] DenoiseOfflineOidn(int targetSamples, string? temporalGroup = null, string? camera = null,
-        bool updateDisplay = true)
+        bool updateDisplay = true, OidnBackend backend = OidnBackend.Auto)
     {
         if (_context is null || _context.IsDeviceLost || _api is not { } api || _editingView ||
             !_accumulationInitialized || _pathRoundOpen || targetSamples < 1 || AccumulatedSamples != targetSamples ||
@@ -24,17 +26,18 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             previous.Width != width || previous.Height != height)
             previous = null;
         var source = ReadLinearHdr();
-        var rgb = OidnDenoiser.Denoise(source, width, height);
-        if (rgb.Length != checked(width * height * 3))
-            throw new InvalidDataException("Unexpected OIDN output size.");
+        var rgb = Filter(source, width, height, 1F, backend, out var actual, out var fallback);
+        if (fallback != null && fallback != _lastOfflineOidnFallback)
+            MVoxel.Core.MVoxelLog.Warn($"OIDN {backend} → {actual}: {fallback}");
+        _lastOfflineOidnFallback = fallback;
 
         TemporalFrame? current = null;
         if (temporal)
         {
             // 复用已送入 OIDN 的源数组作为混合输出，邻域始终取未混合的当前帧。
             current = new TemporalFrame(temporalGroup!, camera!, width, height,
-                TemporalProjection.From(snapshot, height), ReadTemporalGuide(api), rgb);
-            if (previous is not null && current.Projection.Accepts(previous.Projection))
+                TemporalProjection.From(snapshot, height), ReadTemporalGuide(api), rgb, Backend: actual);
+            if (previous is not null && previous.Backend == actual && current.Projection.Accepts(previous.Projection))
             {
                 current.Resolve(previous, source);
                 rgb = source;
@@ -73,9 +76,10 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
     }
 
     // 原图和滤波图来自同一完整轮。后台计算时允许正常采样，不能重新从正在写入的累积图取原图。
-    internal sealed record OidnPreview(float[] Raw, float[] Denoised, long Generation, int Samples, float[] Parameters);
+    internal sealed record OidnPreview(float[] Raw, float[] Denoised, long Generation, int Samples, float[] Parameters,
+        OidnBackend Actual, string? Fallback);
 
-    internal Task<OidnPreview> BeginPreviewDenoise(float blend)
+    internal Task<OidnPreview> BeginPreviewDenoise(float blend, OidnBackend backend)
     {
         if (!CanBeginPreviewDenoise) throw new InvalidOperationException("OIDN requires a complete path-traced image.");
         int width = checked((int)_outputWidth), height = checked((int)_outputHeight);
@@ -83,24 +87,63 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         var samples = AccumulatedSamples;
         var snapshot = (float[])(_oidnDisplayParameters ?? _lastParameters!).Clone();
         var source = ReadLinearHdr();
-        return Task.Run(() => new OidnPreview(source, Filter(source, width, height, blend), generation, samples, snapshot));
+        return Task.Run(() =>
+        {
+            var rgb = Filter(source, width, height, blend, backend, out var actual, out var fallback);
+            return new OidnPreview(source, rgb, generation, samples, snapshot, actual, fallback);
+        });
     }
 
-    // 只有 CPU 滤波在工作线程运行。导出管线在结果返回前保留原始累积与辅助通道。
-    internal Task<float[]> BeginExportDenoise(int targetSamples, float blend = 1F)
+    internal sealed record OidnExport(float[] Rgb, OidnBackend Actual, string? Fallback, bool TemporalUsed)
     {
-        if (!_accumulationInitialized || _pathRoundOpen || AccumulatedSamples != targetSamples)
-            throw new InvalidOperationException("OIDN requires a complete path-traced image.");
-        int width = checked((int)_outputWidth), height = checked((int)_outputHeight);
-        var source = ReadLinearHdr();
-        return Task.Run(() => Filter(source, width, height, blend));
+        internal TemporalFrame? NextFrame { get; init; }
     }
 
-    private static float[] Filter(float[] source, int width, int height, float blend)
+    // Vulkan 读回由渲染线程完成，后台只持有数组和不可变参数，不接触设备或批次状态。
+    internal Task<OidnExport> BeginExportDenoise(int targetSamples, float blend, OidnBackend backend,
+        OidnVideoHistory? history, string? camera, int frameIndex, float temporalWeight)
+    {
+        if (!_accumulationInitialized || _pathRoundOpen || targetSamples < 1 || AccumulatedSamples != targetSamples ||
+            _api is not { } api || _lastParameters is not { } snapshot || snapshot[VoxelRenderParameters.ModePath] < .5F)
+            throw new InvalidOperationException("OIDN requires a complete path-traced image.");
+        if (!float.IsFinite(temporalWeight) || temporalWeight < 0 || temporalWeight > 1)
+            throw new ArgumentOutOfRangeException(nameof(temporalWeight));
+        int width = checked((int)_outputWidth), height = checked((int)_outputHeight);
+        var previous = history?.Take(camera, frameIndex, width, height);
+        bool temporal = history != null && frameIndex >= 0 && !string.IsNullOrWhiteSpace(camera) &&
+            temporalWeight > 0 && blend > 0;
+        var source = ReadLinearHdr();
+        var guide = temporal ? ReadTemporalGuide(api) : null;
+        var projection = temporal ? TemporalProjection.From(snapshot, height) : default;
+        return Task.Run(() =>
+        {
+            var rgb = Filter(source, width, height, blend, backend, out var actual, out var fallback);
+            if (guide == null) return new OidnExport(rgb, actual, fallback, false);
+
+            var current = new TemporalFrame(string.Empty, camera!, width, height, projection, guide, rgb, frameIndex, actual);
+            bool used = false;
+            if (previous != null && actual == previous.Backend && projection.Accepts(previous.Projection))
+            {
+                // 复用已读回的源数组，避免再分配一张 RGB。低混合强度下同时减弱历史影响。
+                used = current.Resolve(previous, source, temporalWeight * blend);
+                current = current with { Rgb = source };
+            }
+            return new OidnExport(current.Rgb, actual, fallback, used) { NextFrame = current };
+        });
+    }
+
+    private static float[] Filter(float[] source, int width, int height, float blend, OidnBackend backend,
+        out OidnBackend actual, out string? fallback)
     {
         if (!float.IsFinite(blend) || blend < 0F || blend > 1F) throw new ArgumentOutOfRangeException(nameof(blend));
-        if (blend == 0F) return source;
-        var result = OidnDenoiser.Denoise(source, width, height);
+        if (blend == 0F)
+        {
+            actual = OidnBackend.Auto;
+            fallback = null;
+            return source;
+        }
+        var result = OidnDenoiser.Denoise(source, width, height, backend, out actual, out fallback);
+        if (result.Length != source.Length) throw new InvalidDataException("Unexpected OIDN output size.");
         if (blend < 1F)
             for (var i = 0; i < result.Length; i++) result[i] = float.Lerp(source[i], result[i], blend);
         return result;

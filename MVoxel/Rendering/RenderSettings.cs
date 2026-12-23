@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace MVoxel.Rendering;
 
+public enum OidnBackend { Auto, Cpu, Cuda, Hip, Sycl }
+
 /// <summary>OIDN 只处理完整的光追采样轮次。静帧导出始终在最终采样后执行。</summary>
 public enum OidnTrigger { Final, Progressive, Manual }
 
@@ -638,6 +640,10 @@ public sealed class RenderSettings
     public float PathDenoiseStrength = 0.65F;
 
     public bool PathOidn;
+    public OidnBackend OidnBackend;
+    public bool VideoOidn;
+    public bool VideoTemporal;
+    public float VideoHistoryWeight = .5F;
     public OidnTrigger OidnTrigger = OidnTrigger.Final;
     public int OidnStartSamples = 32;
     public int OidnInterval = 64;
@@ -646,6 +652,7 @@ public sealed class RenderSettings
     public void CopyDenoisingFrom(RenderSettings other)
     {
         PathOidn = other.PathOidn;
+        OidnBackend = other.OidnBackend;
         PathDenoising = other.PathDenoising;
         PathDenoiseStrength = other.PathDenoiseStrength;
         OidnTrigger = other.OidnTrigger;
@@ -993,6 +1000,8 @@ public sealed class RenderSettings
         GlassReflectionBounces = Math.Clamp(GlassReflectionBounces, 1, 3);
         GlassReflectionAmbient = Math.Clamp(GlassReflectionAmbient, 0F, 2F);
         GlassReflectionOcclusion = Math.Clamp(GlassReflectionOcclusion, 0F, 1F);
+        if (!Enum.IsDefined(OidnBackend)) OidnBackend = OidnBackend.Auto;
+        VideoHistoryWeight = float.IsFinite(VideoHistoryWeight) ? Math.Clamp(VideoHistoryWeight, 0F, .9F) : .5F;
         if (!Enum.IsDefined(OidnTrigger)) OidnTrigger = OidnTrigger.Final;
         OidnStartSamples = Math.Clamp(OidnStartSamples, 1, 16384);
         OidnInterval = Math.Clamp(OidnInterval, 1, 16384);
