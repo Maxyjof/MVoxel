@@ -116,8 +116,9 @@ internal sealed partial class ImGuiEditorWindow
         }
 
         // 图像和视频参数高度不同，切换时按内容重新布局。
-        ImGui.SetNextWindowSize(new Vector2(Math.Min(ImGui.GetFontSize() * 30, ImGui.GetIO().DisplaySize.X * .9F), 0F), ImGuiCond.Always);
-        ImGui.SetNextWindowSizeConstraints(Vector2.Zero, ImGui.GetIO().DisplaySize * .95f);
+        ImGui.SetNextWindowSize(new Vector2(Math.Min(ImGui.GetFontSize() * (settings.ExportDialogFormat == "video" ? 36 : 30), ImGui.GetIO().DisplaySize.X * .9F), 0F), ImGuiCond.Always);
+        var display = ImGui.GetIO().DisplaySize;
+        ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(display.X * .95F, display.Y * .90F));
         if (!ImGui.Begin(UiText.Get("导出"), ref _showExportDialog, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize))
         {
             ImGui.End();
@@ -174,6 +175,7 @@ internal sealed partial class ImGuiEditorWindow
             if (direct is null && string.IsNullOrWhiteSpace(settings.ExportDialogTimelineAsset) && TimelineIsDirty)
                 ImGui.TextDisabled(UiText.Get("当前时间轴有未保存修改，导出使用窗口中的最新内容"));
             DrawVideoDenoiseSettings(settings.ExportRenderSettings, dialog: true);
+            DrawFilmSettings(settings.Film);
         }
         else
         {

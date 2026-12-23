@@ -97,21 +97,25 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
     internal sealed record OidnExport(float[] Rgb, OidnBackend Actual, string? Fallback, bool TemporalUsed)
     {
         internal TemporalFrame? NextFrame { get; init; }
+        internal bool MotionBlurUsed { get; init; }
     }
 
     // Vulkan 读回由渲染线程完成，后台只持有数组和不可变参数，不接触设备或批次状态。
     internal Task<OidnExport> BeginExportDenoise(int targetSamples, float blend, OidnBackend backend,
-        OidnVideoHistory? history, string? camera, int frameIndex, float temporalWeight)
+        OidnVideoHistory? history, string? camera, int frameIndex, float temporalWeight,
+        float shutter = 0, VideoMotionScene? motionScene = null)
     {
         if (!_accumulationInitialized || _pathRoundOpen || targetSamples < 1 || AccumulatedSamples != targetSamples ||
             _api is not { } api || _lastParameters is not { } snapshot || snapshot[VoxelRenderParameters.ModePath] < .5F)
             throw new InvalidOperationException("OIDN requires a complete path-traced image.");
         if (!float.IsFinite(temporalWeight) || temporalWeight < 0 || temporalWeight > 1)
             throw new ArgumentOutOfRangeException(nameof(temporalWeight));
+        if (!float.IsFinite(shutter) || shutter < 0 || shutter > 360)
+            throw new ArgumentOutOfRangeException(nameof(shutter));
         int width = checked((int)_outputWidth), height = checked((int)_outputHeight);
         var previous = history?.Take(camera, frameIndex, width, height);
         bool temporal = history != null && frameIndex >= 0 && !string.IsNullOrWhiteSpace(camera) &&
-            temporalWeight > 0 && blend > 0;
+            (shutter > 0 || temporalWeight > 0 && blend > 0);
         var source = ReadLinearHdr();
         var guide = temporal ? ReadTemporalGuide(api) : null;
         var projection = temporal ? TemporalProjection.From(snapshot, height) : default;
@@ -120,15 +124,31 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             var rgb = Filter(source, width, height, blend, backend, out var actual, out var fallback);
             if (guide == null) return new OidnExport(rgb, actual, fallback, false);
 
-            var current = new TemporalFrame(string.Empty, camera!, width, height, projection, guide, rgb, frameIndex, actual);
-            bool used = false;
-            if (previous != null && actual == previous.Backend && projection.Accepts(previous.Projection))
+            var current = new TemporalFrame(string.Empty, camera!, width, height, projection, guide, rgb, frameIndex, actual)
             {
-                // 复用已读回的源数组，避免再分配一张 RGB。低混合强度下同时减弱历史影响。
-                used = current.Resolve(previous, source, temporalWeight * blend);
-                current = current with { Rgb = source };
+                Surface = motionScene?.Identify(width, height, projection, guide)
+            };
+            var display = rgb;
+            bool used = false, blurred = false;
+            if (previous != null && actual == previous.Backend && projection.Accepts(previous.Projection, zoom: true))
+            {
+                var vectors = new MotionField(current, previous);
+                if (temporalWeight > 0 && blend > 0)
+                {
+                    used = current.Resolve(previous, source, temporalWeight * blend, vectors);
+                    current = current with { Rgb = source };
+                    display = source;
+                }
+                if (shutter > 0)
+                {
+                    // 未启用 OIDN 时 Filter 原样返回 source，不能原地执行邻域滤波。
+                    var scratch = !ReferenceEquals(display, rgb) ? rgb :
+                        !ReferenceEquals(display, source) ? source : new float[display.Length];
+                    blurred = vectors.Blur(display, scratch, shutter);
+                    display = scratch;
+                }
             }
-            return new OidnExport(current.Rgb, actual, fallback, used) { NextFrame = current };
+            return new OidnExport(display, actual, fallback, used) { NextFrame = current, MotionBlurUsed = blurred };
         });
     }
 

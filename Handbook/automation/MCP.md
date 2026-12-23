@@ -85,6 +85,50 @@
 
 按路径查询返回 `export`，省略路径返回 `exports` 数组。每项包含 `oidn`、`temporal`、`historyWeight`、`requestedBackend`、`actualBackend`、`fallback` 和计数 `denoisedFrames`、`temporalFrames`。首帧没有历史，切换相机等情况也会中断复用，因此两个计数可以不同。等待 `phase=completed` 再使用成片，若为 `failed` 或 `canceled` 请查看 `message`。
 
+## 视频镜头、混音与续渲
+
+在 Windows 编辑器或隐藏编辑器中用 `editor.exec` 调用 `video.film`。空参数查询当前项目的 `film` 和 `budget`。修改会保存到项目，后续 `video.export` 入队时取一份快照。省略的字段保持原值，`grade` 按字段更新，`shots` 和 `audio` 各自整体替换，传空数组可清除。先查询并保存现有配置。
+
+```json
+{"commandId":"video.film","arguments":{}}
+```
+
+假设源时间轴为 24 帧/秒、至少 3 秒。用 `scene.list` 找到两个可用相机对象的 ID，替换示例中的占位值，音频路径换成项目 Assets 中的实际文件。以下设置先拍远景，第 2 秒开始推向近景，同时播放音效，半秒后抵达近景。
+
+```json
+{
+  "commandId": "video.film",
+  "arguments": {
+    "shots": [
+      {"cameraId":"WIDE_CAMERA_ID","startFrame":0,"transitionFrames":0},
+      {"cameraId":"CLOSE_CAMERA_ID","startFrame":48,"transitionFrames":12}
+    ],
+    "audio": [
+      {"asset":"Assets/Audio/bed.wav","role":"Music","loop":true,"gain":0.35,"fadeOutSeconds":0.5},
+      {"asset":"Assets/Audio/bell.wav","role":"Effect","startSeconds":2,"gain":0.8}
+    ],
+    "shutter":180,
+    "grade":{"enabled":true,"temperature":0.1,"vignette":0.15},
+    "encoder":"Auto","budgetMiB":0,"keepFrames":true,"resumeDirectory":""
+  }
+}
+```
+
+- **镜头**　`startFrame` 按源时间轴计数，从 0 开始，不能重复。首个镜头之前使用当前渲染相机。`transitionFrames` 为 0 时硬切，否则从起始帧开始平滑推移。两者之和必须小于下个起点和时间轴总帧数。
+- **音轨**　最多 64 条。`role` 为 `Music`、`Voice` 或 `Effect`。`asset` 使用以 `Assets/` 开头的工程相对路径，支持 WAV，系统可解码时也支持 MP3、M4A、AAC 和 FLAC。`startSeconds` 是入场时间，`trimSeconds` 是素材起点。`durationSeconds` 为 0 时播到素材末尾，`loop` 打开后循环到片尾。`fadeInSeconds` 和 `fadeOutSeconds` 控制淡入淡出。时间范围 0–86400 秒，`gain` 为 0–4 的线性增益，1 保持原音量。`muted` 可静音。导出混成一条 48 kHz 立体声 AAC 音轨。
+- **运动模糊**　`shutter` 为 0–360 度，0 关闭，180 近似半帧曝光。非零会启用路径追踪，可独立于视频 OIDN 使用。运动方向取自相机和刚性体素对象。首帧、硬切和续渲后需要重建历史。
+- **镜头覆盖**　`grade.overrideFocalLength` 启用后用 `focalLength`（1–500 mm）和 `sensorWidth`（1–100 mm）覆盖各镜头透视视角。`overrideFocus` 启用后使用 `focusDistance`（1–512）和 `apertureRadius`（0–1，正值启用光追）。两项独立于调色开关。
+- **SDR 调色**　`grade.enabled` 控制调色。`exposure` 为 −4 至 4 EV，`contrast` 为 0.5–2，`saturation` 为 0–2，`temperature`、`tint`、`shadows`、`highlights` 为 −1 至 1，`vignette` 为 0–1。
+- **编码和显存**　`encoder` 可设 `Auto`（硬编失败后尝试软件）、`Hardware` 或 `Software`（强制指定方式）。`budgetMiB` 默认 0，仅提示。设为 1–1048576 的整数后，单次导出估算超限时不入队。返回的 `budget` 包含 `estimatedMiB`、`availableMiB`（驱动未报告时为空）、`limitMiB`、`overLimit`、`lowMemory` 和额外的系统内存估算 `temporalRamMiB`。估算不限制驱动实际分配。
+
+按上节调用 `video.export` 和 `video.status`。状态中的 `encoder` 和 `actualEncoder` 分别为所选和实际编码方式，`audioTracks` 是参与混音的源轨数，`motionBlurFrames` 统计使用运动模糊的帧，`reusedFrames` 统计从旧序列复用的帧。`keepFrames` 决定成功后是否保留 PNG，中断后已生成的帧会保留。
+
+续渲时，将以下目录换成上次状态返回的 `framesDirectory`，保持版本、场景、时间轴、镜头、分辨率、帧率和画面设置一致。然后再次调用 `video.export`，使用尚不存在的 MP4 路径。MVoxel 读取原目录的清单和逐帧校验记录，复制有效 PNG 到新目录，补渲损坏或缺失的帧。完整序列直接编码，可更换编码方式或音轨。开始其他任务前用 `{"commandId":"video.film","arguments":{"resumeDirectory":""}}` 清除续渲来源。
+
+```json
+{"commandId":"video.film","arguments":{"resumeDirectory":"D:/Shots/previous-frames","encoder":"Software"}}
+```
+
 ## 多工程无窗口渲染
 
 需要按优先级执行多个清单、重启后继续或保持后台等待时，参阅[持久渲染队列](任务队列.md)。

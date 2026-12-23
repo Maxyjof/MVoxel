@@ -268,6 +268,7 @@ public sealed class ProjectSettingsDocument
     [JsonIgnore] internal RenderSettings? DialogRenderOverride;
 
     /// <summary>视频导出使用的时间轴资产相对Assets路径</summary>
+    public FilmSettings Film = new();
     public string ExportDialogTimelineAsset = string.Empty;
 
     /// <summary>视频导出帧率</summary>
@@ -331,6 +332,7 @@ public sealed class ProjectSettingsDocument
 
     public void Normalize()
     {
+        (Film ??= new()).Normalize();
         TemplateId = string.IsNullOrWhiteSpace(TemplateId) ? "未指定" : TemplateId.Trim();
         VoxelUnit = string.IsNullOrWhiteSpace(VoxelUnit) ? "1 格 = 1 体素单位" : VoxelUnit.Trim();
         ActivePalettePath = EditorPalettes.NormalizeProjectPalettePath(ActivePalettePath);

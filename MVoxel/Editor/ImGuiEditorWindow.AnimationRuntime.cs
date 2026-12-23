@@ -42,9 +42,10 @@ internal sealed partial class ImGuiEditorWindow
         var timeline = _captureTimelineAsset ?? _timelineAsset;
         var frame = _captureTimelineFrame ?? _timelineFrame;
         var previewClip = _captureTimelineAsset is null && _captureTimelineFrame is null && _animationPreviewRootId.HasValue;
+        var previewShots = !strict && FilmPreviewActive;
         if (_sceneDocument is null || _project is null || (!previewClip &&
             ((_captureTimelineAsset is null && _captureTimelineFrame is null && !_timelineScenePreview) ||
-             (timeline.ActivationRanges.Count == 0 && timeline.Clips.Count == 0 && timeline.Events.Count == 0))))
+             (!previewShots && timeline.ActivationRanges.Count == 0 && timeline.Clips.Count == 0 && timeline.Events.Count == 0))))
         {
             _timelinePreviewSource = _timelinePreviewScene = null;
             _timelinePreviewWorlds = null;
@@ -56,6 +57,8 @@ internal sealed partial class ImGuiEditorWindow
         try
         {
             PrepareAnimationPreview(originalScene, originalWorlds, previewClip, timeline, frame);
+            if (previewShots)
+                _filmPreviewCamera = FilmCameraAt(_sceneDocument, _previewFilmShots!, frame, _renderCameraId, out _);
             if (!strict) UpdatePreviewProbes();
             preparing = false;
             _timelinePreviewError = string.Empty;
@@ -78,6 +81,7 @@ internal sealed partial class ImGuiEditorWindow
         }
         finally
         {
+            _filmPreviewCamera = null;
             _sceneDocument = originalScene;
             _objectVoxels.RestoreReferences(originalWorlds);
         }
@@ -207,18 +211,23 @@ internal sealed partial class ImGuiEditorWindow
                 video.Previous = sampledScene;
                 video.Worlds = worlds;
             }
+            if (batch is { Shots.Count: > 0 })
+                ApplyFilmCamera(job, batch, sampledScene, sample);
+            else if ((batch is null ? job.CameraId ?? _renderCameraId : batch.CameraId) is { } cameraId &&
+                     sampledScene.Objects.FirstOrDefault(item => item.Id == cameraId) is { } cameraObject)
+            {
+                job.Camera = ToSceneCamera(cameraObject);
+                job.Settings.CameraFovDegrees = ResolveRenderSettings(cameraObject, job.Settings).CameraFovDegrees;
+            }
             var mask = job.CullingMask ?? uint.MaxValue;
             job.World = GetRenderWorld(mask);
+            if (batch?.History is not null)
+                job.MotionScene = MVoxel.Editor.Rendering.Vulkan.VulkanVoxelRenderPipeline.VideoMotionScene.Capture(sampledScene, _objectVoxels, mask);
             // 视频按输出帧的绝对时间采样，不截断子帧，也不累计浮点步长误差。
             job.WeatherTime = (float)(sample / timeline.FrameRate);
             job.WaterTime = job.WeatherTime;
             job.WaterDuration = TimelineSampleTime(timeline, timeline.LengthFrames);
             job.SceneLights = CollectSceneLights(mask);
-            if ((batch is null ? job.CameraId ?? _renderCameraId : batch.CameraId) is { } cameraId && sampledScene.Objects.FirstOrDefault(item => item.Id == cameraId) is { } cameraObject)
-            {
-                job.Camera = ToSceneCamera(cameraObject);
-                job.Settings.CameraFovDegrees = ResolveRenderSettings(cameraObject, job.Settings).CameraFovDegrees;
-            }
             job.SurfaceDeposits = CollectSurfaceDeposits(mask);
             job.ReceiverLayers = NeedsReceiverLayers(job.SurfaceDeposits)
                 ? _objectVoxels.CaptureReceiverLayers(sampledScene, mask, false) : null;

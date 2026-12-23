@@ -675,6 +675,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
     protected override void OnUnload()
     {
+        _audioPreview?.Cancel();
         CancelVideoEncodingsAndWait();
         CloseMcImport();
         _voxelHistory.Clear();
@@ -4365,7 +4366,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 _lastExportFallback = result.Fallback;
                 if (job.Video?.Status is { } videoInfo)
                 {
-                    videoInfo.ActualBackend = _lastExportBackend;
+                    videoInfo.ActualBackend = result.Actual == OidnBackend.Auto ? null : _lastExportBackend;
+                    if (result.MotionBlurUsed) videoInfo.MotionBlurFrames++;
                     videoInfo.Fallback ??= result.Fallback;
                     if (result.Actual != OidnBackend.Auto) videoInfo.DenoisedFrames++;
                     if (result.TemporalUsed) videoInfo.TemporalFrames++;
@@ -4381,7 +4383,6 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 FinishImageExport(job, pipeline, rgb);
                 return;
             }
-            var settings = job.Settings;
             stage = UiText.Get("绑定时间轴帧");
             if (!job.TimelineApplied && (job.Video is not null || job.TimelineAsset is not null))
             {
@@ -4394,6 +4395,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 }
                 job.TimelineApplied = true;
             }
+            var settings = job.Settings;
+            job.Video?.Film.Grade.ApplyLens(settings);
             var viewCamera = job.Camera ?? camera;
             viewCamera = viewCamera with { FieldOfViewDegrees = settings.CameraFovDegrees };
             var mask = job.CullingMask ?? uint.MaxValue;
@@ -4460,13 +4463,13 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
                 ? pipeline.AccumulatedSamples >= settings.PathMaxAccumulatedSamples
                 : !progressiveSunExport || pipeline.RealtimeConvergedFrames >= Math.Max(0, settings.SunAccumulationFrames - 1);
             if (!finished) return;
-            if (job.Oidn)
+            if (job.Oidn || job.Video?.Film.Shutter > 0)
             {
                 stage = UiText.Get("OIDN 降噪");
                 var batch = job.Video;
-                job.Denoising = pipeline.BeginExportDenoise(settings.PathMaxAccumulatedSamples, settings.OidnBlend,
+                job.Denoising = pipeline.BeginExportDenoise(settings.PathMaxAccumulatedSamples, job.Oidn ? settings.OidnBlend : 0,
                     settings.OidnBackend, batch?.History, batch?.CameraId?.ToString() ?? "viewport",
-                    batch?.Completed ?? 0, settings.VideoHistoryWeight);
+                    batch?.Completed ?? 0, settings.VideoTemporal ? settings.VideoHistoryWeight : 0, batch?.Film.Shutter ?? 0, job.MotionScene);
                 SetStatus(stage);
                 return;
             }
@@ -4487,7 +4490,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         {
             ExportImageFormat.Hdr => pipeline.SaveDisplayHdr(job.Path),
             ExportImageFormat.Exr => pipeline.SaveDisplayExr(job.Path, denoised),
-            _ => pipeline.SaveDisplayPng(job.Path)
+            _ => pipeline.SaveDisplayPng(job.Path, grade: job.Video?.Film.Grade)
         };
         if (!job.Oidn) _lastExportBackend = _lastExportFallback = null;
         if (saved) _exportQueueStatus.RecordTaskSuccess();
@@ -4728,7 +4731,8 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         internal ExportJob(string path, RenderSettings settings, ExportImageFormat format = ExportImageFormat.Png)
         { Path = path; Settings = settings; Format = format; }
         internal string Path { get; }
-        internal RenderSettings Settings { get; }
+        internal RenderSettings Settings { get; set; }
+        internal VulkanVoxelRenderPipeline.VideoMotionScene? MotionScene { get; set; }
         internal ExportImageFormat Format { get; }
         internal bool Oidn { get; init; }
         internal Task<VulkanVoxelRenderPipeline.OidnExport>? Denoising { get; set; }
@@ -4757,7 +4761,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
         internal SceneCamera? Camera { get; set; }
 
         /// <summary>任务专属图层遮罩；有值时按该遮罩重组渲染世界</summary>
-        internal uint? CullingMask { get; init; }
+        internal uint? CullingMask { get; set; }
     }
 
     private void DrawInspector()
@@ -7299,6 +7303,7 @@ internal sealed partial class ImGuiEditorWindow : GameWindow, IEditorWelcomeHost
 
     private void CloseProject()
     {
+        _audioPreview?.Cancel();
         CancelPendingDrawModeRequest();
         CloseMcImport();
         _pickWorld = null;

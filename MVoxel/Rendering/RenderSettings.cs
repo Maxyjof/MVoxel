@@ -643,6 +643,7 @@ public sealed class RenderSettings
     public OidnBackend OidnBackend;
     public bool VideoOidn;
     public bool VideoTemporal;
+    [System.Text.Json.Serialization.JsonIgnore] public float VideoShutter;
     public float VideoHistoryWeight = .5F;
     public OidnTrigger OidnTrigger = OidnTrigger.Final;
     public int OidnStartSamples = 32;

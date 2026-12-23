@@ -2079,7 +2079,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
     /// </summary>
     /// <param name="path">输出文件路径</param>
     /// <returns>当前是否保存成功</returns>
-    internal bool SaveDisplayPng(string path, bool propagateErrors = false)
+    internal bool SaveDisplayPng(string path, bool propagateErrors = false, FilmGrade? grade = null)
     {
         var saveWatch = Stopwatch.StartNew();
         LastSaveKind = "PNG";
@@ -2158,6 +2158,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 api.UnmapMemory(_device, stagingMemory);
             }
 
+            if (grade is not null) pixels = grade.Apply(pixels, (int)_outputWidth, (int)_outputHeight);
             AtomicFile.WriteBytes(path, PngEncoder.EncodeRgba8(pixels, (int)_outputWidth, (int)_outputHeight));
             if (logAmdReadback) MVoxelLog.Info($"AMD PNG 写盘完成：{readbackWatch!.Elapsed.TotalMilliseconds:0.0} ms");
             LastSaveMs = saveWatch.Elapsed.TotalMilliseconds;
@@ -7074,10 +7075,18 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 }
                 if (!waterHit && values[P_SURFACE_DEPOSIT_COUNT] > 0.0)
                     ApplySurfaceDeposits(hitPoint, hitNormal, hitLinearColor, material, groundHit);
-                // 仅光追导引图使用：每个 FP32 通道精确保存 11 位法线和 8 位感知底色。
+                // 法线和底色的整数部分保持不变。单精度在此范围还可精确表示四个二进制小数位，
+                // 用来恢复实际命中的世界格（包含亚像素抖动与镜头偏移），零留给解析表面。
                 if (pathMode && bounce == 0)
+                {
                     primaryNormal = round((primaryNormal + 1.0) * 1024.0) * 256.0
                         + round(sqrt(clamp(hitLinearColor, 0.0, 1.0)) * 255.0);
+                    if (values[P_MOTION_GUIDE] > 0.5 && !groundHit && !waterHit)
+                    {
+                        vec3 cell = floor(hitPoint - geometricNormal * 0.001);
+                        primaryNormal += (mod(cell, 15.0) + 1.0) * 0.0625;
+                    }
+                }
                 // 描边开启时若还带描边蒙版，只有被蒙版标记的体素（当前编辑模型）画棱线；
                 // 其余体素退回普通场景预览着色，避免整场景铺满网格线
                 bool outlineSelected = !waterHit && values[57] > 0.5 &&
@@ -7661,7 +7670,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 vec4 guide = imageLoad(guideImage, clampedPixel);
                 if (values[P_MODE_PATH] > 0.5)
                 {
-                    denoiseAlbedoTile[index] = mod(guide.xyz, 256.0) / 255.0;
+                    denoiseAlbedoTile[index] = mod(floor(guide.xyz), 256.0) / 255.0;
                     guide.xyz = floor(guide.xyz / 256.0) / 1024.0 - 1.0;
                 }
                 denoiseGuideTile[index] = guide;

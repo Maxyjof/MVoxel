@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MVoxel.Animation;
+using MVoxel.Rendering;
 using MVoxel.Editor.Rendering.Vulkan;
 using MVoxel.Core;
 using MVoxel.Scene;
@@ -37,7 +38,10 @@ internal sealed partial class ImGuiEditorWindow
         internal bool Oidn, Temporal;
         internal float HistoryWeight;
         internal string? RequestedBackend, ActualBackend, Fallback;
-        internal int DenoisedFrames, TemporalFrames;
+        internal int DenoisedFrames, TemporalFrames, MotionBlurFrames, AudioTracks;
+        internal string? Encoder, ActualEncoder;
+        internal int ReusedFrames;
+        internal bool KeepFrames;
     }
 
     private const int MaximumVideoExportRecords = 20;
@@ -45,6 +49,9 @@ internal sealed partial class ImGuiEditorWindow
 
     private sealed class VideoExportBatch
     {
+        internal required FilmSettings Film { get; init; }
+        internal List<FilmShot> Shots => Film.Shots;
+        internal required RenderSettings BaseSettings { get; init; }
         internal required string ProjectRoot { get; init; }
         internal required string FramesDirectory { get; init; }
         internal required string OutputPath { get; init; }
@@ -57,6 +64,7 @@ internal sealed partial class ImGuiEditorWindow
         internal required int FrameRate { get; init; }
         internal required int FrameCount { get; init; }
         internal int Completed { get; set; }
+        internal HashSet<int> Reused { get; } = [];
         internal ExportJob? Template { get; set; }
         internal VulkanVoxelRenderPipeline.OidnVideoHistory? History { get; init; }
         /// <summary>批次中止后不再推进后续帧，也不会进入编码</summary>
@@ -158,22 +166,33 @@ internal sealed partial class ImGuiEditorWindow
             var mask = GetActiveRenderCullingMask();
             var cameraName = GetActiveRenderCameraObject()?.Name ?? UiText.Get("场景视角");
             var frameSettings = ResolveRenderSettings(GetActiveRenderCameraObject(), _projectSettings!.ExportRenderSettings);
+            var baseSettings = _projectSettings.ExportRenderSettings.CloneForExport();
+            var film = _projectSettings.Film.Snapshot();
+            film.Shots = PrepareFilmShots(film.Shots, timeline.LengthFrames);
+            FilmAudio.Validate(project.RootPath, film.Audio);
+            frameSettings.VideoShutter = film.Shutter;
             frameSettings.PathSamplesPerFrame = 1;
             frameSettings.PathOidn = frameSettings.VideoOidn;
-            if (frameSettings.VideoOidn)
+            if (frameSettings.VideoOidn || film.Shutter > 0)
             {
                 frameSettings.PathTracingEnabled = true;
                 frameSettings.PathDenoising = false;
             }
             bool temporal = frameSettings.VideoOidn && frameSettings.VideoTemporal &&
                 frameSettings.VideoHistoryWeight > 0 && frameSettings.OidnBlend > 0;
+            film.Grade.ApplyLens(frameSettings);
+            CheckFilmBudget(film, width, height, frameSettings);
             RefreshRuntimeMaterialTable();
             var materials = MaterialAsset.PackTable(_runtimeMaterials);
-            var framesDirectory = Path.Combine(directory, $".mvoxel-frames-{Guid.NewGuid():N}");
+            var framesDirectory = Path.Combine(directory, film.KeepFrames
+                ? $"MVoxel-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}"
+                : $".mvoxel-frames-{Guid.NewGuid():N}");
             var info = new VideoExportInfo
             {
                 OutputPath = outputPath, FramesDirectory = framesDirectory, FrameRate = frameRate,
-                Oidn = frameSettings.VideoOidn, Temporal = temporal,
+                KeepFrames = film.KeepFrames,
+                Oidn = frameSettings.VideoOidn, Temporal = temporal, Encoder = film.Encoder,
+                AudioTracks = film.Audio.Count(t => !t.Muted && !string.IsNullOrWhiteSpace(t.Asset)),
                 RequestedBackend = frameSettings.OidnBackend.ToString(), HistoryWeight = frameSettings.VideoHistoryWeight,
                 FrameCount = frameCount, StartedAt = NowMilliseconds(), UpdatedAt = NowMilliseconds(),
                 TimelinePath = string.IsNullOrWhiteSpace(timelinePath) ? null : timelinePath,
@@ -213,13 +232,17 @@ internal sealed partial class ImGuiEditorWindow
                         if (world.ContentVersion != sourceVersions[id])
                             throw new InvalidOperationException(UiText.Get("准备期间体素发生变化，请重新导出"));
                     }
-                    return new VideoExportBatch
+                    var batch = new VideoExportBatch
                     {
                         ProjectRoot = project.RootPath, FramesDirectory = framesDirectory, OutputPath = outputPath,
                         Timeline = timeline, SceneJson = sceneJson, Worlds = worlds, Clips = clips,
-                        History = temporal ? new VulkanVoxelRenderPipeline.OidnVideoHistory() : null,
+                        Film = film, BaseSettings = baseSettings,
+                        History = temporal || film.Shutter > 0 ? new VulkanVoxelRenderPipeline.OidnVideoHistory() : null,
                         VoxelSnapshots = voxelSnapshots, CameraId = cameraId, FrameRate = frameRate, FrameCount = frameCount,
                     };
+                    PrepareVideoSequence(batch, frameSettings, camera, mask, width, height, materials, cancellation,
+                        progress => report(new BlockingOperationProgress(UiText.Get("正在核对 PNG 帧序列…"), .9F + .1F * progress, true)));
+                    return batch;
                 },
                 batch =>
                 {
@@ -232,20 +255,12 @@ internal sealed partial class ImGuiEditorWindow
                         info.Phase = "failed";
                         info.Message = UiText.Get("准备期间场景发生变化，已中止视频导出");
                         info.UpdatedAt = NowMilliseconds();
+                        TryDeleteVideoFrames(batch.FramesDirectory);
                         SetStatus(UiText.Get("准备期间场景发生变化，已中止视频导出，请重新导出"));
                         return;
                     }
-                    // 在首帧渲染前确认可写，避免长时间采样后才发现目标目录无权限。
-                    try { Directory.CreateDirectory(batch.FramesDirectory); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        info.Phase = "failed";
-                        info.Message = ex.Message;
-                        info.UpdatedAt = NowMilliseconds();
-                        SetStatus(UiText.Format($"无法开始视频导出：{ex.Message}"));
-                        return;
-                    }
                     info.Phase = "rendering";
+                    info.ReusedFrames = batch.Reused.Count;
                     info.Message = UiText.Get("正在渲染视频帧");
                     info.UpdatedAt = NowMilliseconds();
                     var first = new ExportJob(Path.Combine(batch.FramesDirectory, "帧-000000.png"), frameSettings)
@@ -255,8 +270,7 @@ internal sealed partial class ImGuiEditorWindow
                     };
                     batch.Template = first;
                     batch.Status = info;
-                    _exportQueue.Enqueue(first);
-                    SetStatus(UiText.Format($"已加入视频导出：{frameCount} 帧，{frameRate} 帧/秒"));
+                    EnqueueVideoFrame(batch);
                 },
                 exception =>
                 {
@@ -312,6 +326,9 @@ internal sealed partial class ImGuiEditorWindow
         requestedBackend = info.RequestedBackend, actualBackend = info.ActualBackend, fallback = info.Fallback,
         denoisedFrames = info.DenoisedFrames, temporalFrames = info.TemporalFrames,
         completedFrames = info.Completed,
+        encoder = info.Encoder, actualEncoder = info.ActualEncoder, audioTracks = info.AudioTracks,
+        motionBlurFrames = info.MotionBlurFrames,
+        reusedFrames = info.ReusedFrames, keepFrames = info.KeepFrames,
         frameCount = info.FrameCount,
         frameRate = info.FrameRate,
         progress = info.FrameCount > 0 ? Math.Round(info.Completed / (double)info.FrameCount, 4) : 0D,
@@ -349,7 +366,20 @@ internal sealed partial class ImGuiEditorWindow
             AbortVideoExport(batch, UiText.Get("视频帧渲染中止"), failed: true);
             return;
         }
+        try { RecordVideoFrame(batch.FramesDirectory, batch.Completed, job.Path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AbortVideoExport(batch, UiText.Format($"无法保存续渲记录：{ex.Message}"), failed: true);
+            return;
+        }
         batch.Completed++;
+        EnqueueVideoFrame(batch);
+    }
+
+    private void EnqueueVideoFrame(VideoExportBatch batch)
+    {
+        // 已核对过的帧可以不连续。保持输出序号不变，以便相机、时间轴和时域历史都按真实帧号取样。
+        while (batch.Completed < batch.FrameCount && batch.Reused.Contains(batch.Completed)) batch.Completed++;
         if (batch.Status is { } progress) { progress.Completed = batch.Completed; progress.UpdatedAt = NowMilliseconds(); }
         if (batch.Completed < batch.FrameCount)
         {
@@ -367,7 +397,9 @@ internal sealed partial class ImGuiEditorWindow
                 Materials = template.Materials,
             };
             _exportQueue.Enqueue(next);
-            SetStatus(UiText.Format($"正在渲染视频：{batch.Completed}/{batch.FrameCount} 帧"));
+            SetStatus(batch.Completed == 0
+                ? UiText.Format($"已加入视频导出：{batch.FrameCount} 帧，{batch.FrameRate} 帧/秒")
+                : UiText.Format($"正在渲染视频：{batch.Completed}/{batch.FrameCount} 帧"));
             return;
         }
         batch.History?.Clear();
@@ -387,7 +419,7 @@ internal sealed partial class ImGuiEditorWindow
         var cancellation = new CancellationTokenSource();
         var encoding = new VideoEncoding(batch, cancellation);
         _videoEncodings.Add(encoding);
-        encoding.Completion = VideoEncoder.EncodeAsync(batch.FramesDirectory, batch.OutputPath, 0, batch.FrameCount, batch.FrameRate, cancellation.Token)
+        encoding.Completion = EncodeFilmAsync(batch, cancellation.Token)
             .ContinueWith(task =>
             {
                 _pendingActions.Enqueue(() =>
@@ -396,11 +428,12 @@ internal sealed partial class ImGuiEditorWindow
                     if (batch.Status is { } info) info.UpdatedAt = NowMilliseconds();
                     if (task.IsCompletedSuccessfully)
                     {
-                        if (batch.Status is { } done) { done.Phase = "completed"; done.Message = UiText.Get("视频已导出"); }
-                        SetStatus(batch.Status is { ActualBackend: { } backend, DenoisedFrames: > 0 } stats
+                        if (batch.Status is { } done) { done.ActualEncoder = task.Result; done.Phase = "completed"; done.Message = UiText.Get("视频已导出"); }
+                        var encoderLabel = task.Result == "Hardware" ? UiText.Get("硬件编码") : UiText.Get("软件编码");
+                        SetStatus($"H.264 {encoderLabel} · " + (batch.Status is { ActualBackend: { } backend, DenoisedFrames: > 0 } stats
                             ? UiText.Format($"视频已导出 · OIDN {backend.ToUpperInvariant()} {stats.DenoisedFrames} 帧 · 时域 {stats.TemporalFrames} 帧：{batch.OutputPath}")
-                            : UiText.Format($"视频已导出：{batch.OutputPath}"));
-                        TryDeleteVideoFrames(batch.FramesDirectory);
+                            : UiText.Format($"视频已导出：{batch.OutputPath}")));
+                        if (!batch.Film.KeepFrames) TryDeleteVideoFrames(batch.FramesDirectory);
                     }
                     else if (task.IsCanceled)
                     {
@@ -470,16 +503,27 @@ internal sealed partial class ImGuiEditorWindow
 
     private static bool HasAllVideoFrames(VideoExportBatch batch, out int written)
     {
-        written = Directory.Exists(batch.FramesDirectory)
-            ? Directory.GetFiles(batch.FramesDirectory, "帧-*.png").Length : 0;
-        return written >= batch.FrameCount;
+        written = 0;
+        for (int i = 0; i < batch.FrameCount; i++)
+            if (File.Exists(Path.Combine(batch.FramesDirectory, $"帧-{i:000000}.png"))) written++;
+        return written == batch.FrameCount;
     }
 
     private static void TryDeleteVideoFrames(string framesDirectory)
     {
         try
         {
-            if (Directory.Exists(framesDirectory)) Directory.Delete(framesDirectory, true);
+            // 仅清理由本批次生成的帧和记录，不递归删除用户后来放入的素材。
+            var directory = new DirectoryInfo(framesDirectory);
+            if (!directory.Exists || (directory.Attributes & FileAttributes.ReparsePoint) != 0) return;
+            foreach (var file in directory.EnumerateFiles("帧-*.png"))
+            {
+                if (int.TryParse(Path.GetFileNameWithoutExtension(file.Name).AsSpan(2), out var i) &&
+                    i >= 0 && file.Name == $"帧-{i:000000}.png") file.Delete();
+            }
+            File.Delete(Path.Combine(framesDirectory, FrameChecksums));
+            File.Delete(Path.Combine(framesDirectory, FrameManifest));
+            if (!directory.EnumerateFileSystemInfos().Any()) directory.Delete();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

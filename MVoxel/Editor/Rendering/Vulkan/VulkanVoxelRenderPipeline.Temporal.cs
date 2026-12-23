@@ -97,8 +97,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
 
         internal float Scale(float depth) => Fov < 0 ? PixelSize : PixelSize * depth;
 
-        internal bool Accepts(TemporalProjection other) =>
-            Fov == other.Fov && PixelSize == other.PixelSize && Aperture == other.Aperture &&
+        // 视频镜头推移时允许连续变焦，重投影分别使用两帧的像素尺度。离线帧组仍严格匹配。
+        internal bool Accepts(TemporalProjection other, bool zoom = false) =>
+            (Fov == other.Fov && PixelSize == other.PixelSize ||
+             zoom && Fov > 0 && other.Fov > 0 && PixelSize > 0 && other.PixelSize > 0 &&
+             Math.Max(PixelSize, other.PixelSize) <= 1.1F * Math.Min(PixelSize, other.PixelSize)) &&
+            Aperture == other.Aperture &&
             (Aperture <= 0 || Focus == other.Focus) &&
             Vector3.Dot(Forward, other.Forward) >= .97F && Vector3.Dot(Up, other.Up) >= .97F;
     }
@@ -107,17 +111,16 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
         TemporalProjection Projection, Vector4[] Guide, float[] Rgb, int FrameIndex = -1,
         OidnBackend Backend = OidnBackend.Auto)
     {
-        internal bool Resolve(TemporalFrame previous, float[] output, float temporalWeight = .6F)
+        internal MotionSurface? Surface { get; init; }
+
+        internal bool Resolve(TemporalFrame previous, float[] output, float temporalWeight = .6F, MotionField? field = null)
         {
             var current = Projection;
             var prior = previous.Projection;
-            var shift = current.Origin - prior.Origin;
-            bool fixedCamera = current == prior;
+            var vectors = field ?? new MotionField(this, previous);
             int reused = 0;
             var weightLimit = current.Aperture > 0 ? Math.Min(.25F, temporalWeight) : temporalWeight;
-            var center = new Vector2((Width - 1) * .5F, (Height - 1) * .5F);
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) };
-            Parallel.For(0, Height, options, y =>
+            Parallel.For(0, Height, MotionWorkers, y =>
             {
                 bool used = false;
                 var colors = MemoryMarshal.Cast<float, Vector3>(Rgb.AsSpan());
@@ -127,30 +130,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
                     int index = y * Width + x;
                     var color = colors[index];
                     target[index] = color;
-                    var guide = Guide[index];
-                    float depth = guide.W;
-                    if (!(depth > 0) || !float.IsFinite(depth)) continue;
-                    // 重投影仅补偿相机运动。物体移动和遮挡变化依靠导引图、色差与邻域限幅拒绝。
-                    if (shift.LengthSquared() > depth * depth * .04F) continue;
-                    var pixel = new Vector2(x, y);
-                    float motion = 0, z = depth;
-                    if (!fixedCamera)
-                    {
-                        var offset = pixel - center;
-                        var point = shift + current.Forward * depth +
-                            (current.Right * offset.X - current.Up * offset.Y) * current.Scale(depth);
-                        z = Vector3.Dot(point, prior.Forward);
-                        if (!(z > 0) || !float.IsFinite(z)) continue;
-                        var projected = new Vector2(Vector3.Dot(point, prior.Right), -Vector3.Dot(point, prior.Up)) / prior.Scale(z);
-                        pixel = projected + center;
-                        if (!(pixel.X >= 0 && pixel.Y >= 0 && pixel.X <= Width - 1 && pixel.Y <= Height - 1)) continue;
-                        motion = Vector2.Distance(projected, offset) / Math.Min(Width, Height);
-                        if (motion >= .1F) continue;
-                    }
+                    if (!vectors.Project(x, y, index, out var pixel, out var z, out var motion,
+                            out var priorOwner, out var guide)) continue;
 
                     // 只混合同一表面上的历史样本。导引深度来自抖动后的首条正式射线。
                     float tolerance = Math.Clamp(prior.Scale(z) * .9F, .01F, .4F);
-                    if (!previous.TrySample(pixel, z, tolerance, guide, out var history)) continue;
+                    if (!previous.TrySample(pixel, z, tolerance, guide, priorOwner, out var history)) continue;
                     if (history == color) continue;
                     float change = Vector3.Distance(color, history) / (.03F + Math.Max(color.Length(), history.Length()));
                     if (change >= .4F) continue;
@@ -174,7 +159,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             return reused != 0;
         }
 
-        private bool TrySample(Vector2 pixel, float z, float tolerance, Vector4 guide, out Vector3 result)
+        private bool TrySample(Vector2 pixel, float z, float tolerance, Vector4 guide, int priorOwner, out Vector3 result)
         {
             int x = (int)pixel.X, y = (int)pixel.Y;
             float dx = pixel.X - x, dy = pixel.Y - y;
@@ -187,6 +172,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
                 float weight = (i == 0 ? 1 - dx : dx) * (j == 0 ? 1 - dy : dy);
                 if (weight <= 0) continue;
                 int index = (y + j) * Width + x + i;
+                if (Surface is not null && Surface.Owners[index] != priorOwner) continue;
                 var sample = Guide[index];
                 if (!(sample.W > 0 && Math.Abs(sample.W - z) <= tolerance) ||
                     !Matches(guide.X, sample.X) || !Matches(guide.Y, sample.Y) || !Matches(guide.Z, sample.Z)) continue;
@@ -199,7 +185,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
 
             // 每通道高位是 (normal+1)*1024，低八位是感知底色。按分量比较避免越过体素面或材质边界。
             static bool Matches(float a, float b) =>
-                a is >= 0 and <= 524543 && b is >= 0 and <= 524543 &&
+                a is >= 0 and < 524544 && b is >= 0 and < 524544 &&
                 Math.Abs(((int)a >> 8) - ((int)b >> 8)) <= 128 &&
                 Math.Abs(((int)a & 255) - ((int)b & 255)) <= 16;
         }

@@ -10,7 +10,9 @@ MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯�
 
 Windows 绿色包请完整解压到可写目录。个人数据位于程序旁的 `MVoxelData`，新工程默认在 `Projects`。升级前请备份这两个目录及另存的项目。
 
-**Windows 0.21.0 · [GPU 降噪与视频时域稳定](Handbook/engineering/rendering/OIDN.md)**　从「渲染 → 降噪设置」选择 Intel OIDN，设备默认优先用可用的 GPU，也可指定 CPU、NVIDIA CUDA、AMD HIP 或 Intel SYCL。点击「立即降噪」，在「分屏对比」中拖动分隔线查看差异。要处理动画，在「渲染 → 导出 → 视频」单独开启「视频 OIDN」。平滑运镜有闪烁时，试用「时域稳定」。
+**Windows 0.22.0 · [从多机位时间轴导出有声视频](MVoxel/Editor/Guide/Docs/动画.md#导出视频)**　在「渲染 → 导出 → 视频」按时间轴帧号安排切镜和推移，调整快门、景深与调色，试听音乐、配音与音效。导出前检查显存预算，选择 H.264 编码器。中断后可用保留的 PNG 帧序列续渲。[English guide](MVoxel/Editor/Guide/Docs/en/动画.md#export-video) · [MCP 影视设置](Handbook/automation/MCP.md#视频镜头混音与续渲)
+
+**[GPU 降噪与视频时域稳定](Handbook/engineering/rendering/OIDN.md)**　从「渲染 → 降噪设置」选择 Intel OIDN，设备默认优先用可用的 GPU，也可指定 CPU、NVIDIA CUDA、AMD HIP 或 Intel SYCL。点击「立即降噪」，在「分屏对比」中拖动分隔线查看差异。要处理动画，在「渲染 → 导出 → 视频」单独开启「视频 OIDN」。平滑运镜有闪烁时，试用「时域稳定」。
 
 **[在编辑器中降噪与导出多通道 EXR](MVoxel/Editor/Guide/Docs/资产与渲染.md#雨夜霓虹降噪与分层合成)**　在「雨夜霓虹商业街」打开「渲染 → 导出 → 图像」，选择当前相机的 PNG 或 EXR，勾选「OIDN 降噪」并设置采样数。在「项目资产 → 导出」选中成图，可在检查器中预览 PNG，或用 EXR 的「预览通道」切换 RGB 和 Denoised，对比同一次采样的原图和降噪图。
 

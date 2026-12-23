@@ -2,7 +2,7 @@
 
 [中文操作指南](OIDN.md) · [Download MVoxel for Windows](https://maxyjof.itch.io/mvoxel)
 
-Look at the reflection just below the red umbrella. The left half and the right half both use 32 samples. We’ll export this pair and inspect the light, surface and depth data in MVoxel 0.21.0 for Windows. The export screenshots show the 0.19.0 layout. You can still follow the same steps.
+Look at the reflection just below the red umbrella. The left half and the right half both use 32 samples. We’ll export this pair and inspect the light, surface and depth data in MVoxel 0.22.0 for Windows. The export screenshots show the 0.19.0 layout. You can still follow the same steps.
 
 ![The same street at 32 samples, unfiltered on the left and denoised on the right](images/oidn/split.jpg)
 
@@ -70,7 +70,7 @@ Select the new EXR in the export folder. In the Inspector, open **Preview Channe
 2. Export a short shot and check shadows and reflections for flicker. For a smooth camera move, try Temporal Stability. Start with the default History Weight of 0.5 (range 0–0.9). Higher values give matching regions of the previous frame more influence. If fast motion or highlights leave trails, lower the weight or turn off Temporal Stability while keeping Video OIDN on.
 3. Video OIDN and Still Denoiser are independent. Both use the project's export sample limit, OIDN Device and OIDN Blend. Changing these in the video dialog also updates the project defaults for stills. Temporary image overrides do not affect video.
 
-Temporal Stability uses the camera and surface depth to project a pixel into the previous frame. It checks depth, normals and base color, then limits the reused color to the range of nearby pixels in the current frame. The first frame and the first frame after a camera or backend switch use single-frame denoising. Set History Weight to 0 to skip temporal blending. Set OIDN Blend to 0 to skip both filtering and temporal blending. This method has no object motion vectors, so independently moving objects and reflections can still leave trails.
+Temporal Stability uses the camera and surface depth to project a pixel into the previous frame. It checks depth, normals and base color, then limits the reused color to the range of nearby pixels in the current frame. The first frame and the first frame after a camera or backend switch use single-frame denoising. Set History Weight to 0 to skip temporal blending. Set OIDN Blend to 0 to skip both filtering and temporal blending. Timeline video also estimates motion vectors from the grid translation and rotation of rigid voxel objects. Deformation, reflections and movement within water surfaces may still leave trails. The shutter angle controls motion blur separately, even when Temporal Stability is off.
 
 ## Practice
 

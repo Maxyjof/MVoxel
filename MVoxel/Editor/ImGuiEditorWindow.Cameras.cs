@@ -70,7 +70,7 @@ internal sealed partial class ImGuiEditorWindow
         // 时间轴预览临时使用场景副本；不能复用本帧缓存中属于编辑场景的相机引用，
         // 也不能因为预览中的可见性改变而改写用户选中的相机。
         if (_timelinePreviewScene is not null && ReferenceEquals(_sceneDocument, _timelinePreviewScene))
-            return _sceneDocument.Objects.FirstOrDefault(item => item.Id == _renderCameraId &&
+            return _filmPreviewCamera ?? _sceneDocument.Objects.FirstOrDefault(item => item.Id == _renderCameraId &&
                 item.Components.Any(component => component.Enabled && SceneComponentTypes.IsCamera(component)));
         var cameras = GetRenderCameraObjects();
         if (cameras.Count == 0)
@@ -109,6 +109,11 @@ internal sealed partial class ImGuiEditorWindow
     /// </summary>
     private void DrawRenderCameraSelector()
     {
+        if (FilmPreviewActive)
+        {
+            if (ImGui.Button(UiText.Get("结束镜头预览"))) _previewFilmShots = null;
+            return;
+        }
         var cameras = GetRenderCameraObjects();
         var selectedCamera = GetActiveRenderCameraObject();
         ImGui.AlignTextToFramePadding();
@@ -219,7 +224,7 @@ internal sealed partial class ImGuiEditorWindow
             return GetRenderViewCamera();
         }
 
-        if (cameraObject.Locked)
+        if (cameraObject.Locked || FilmPreviewActive)
         {
             EndSceneMouseCapture(ViewportCaptureTarget.Render);
             return GetRenderViewCamera();
