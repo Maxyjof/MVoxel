@@ -4,6 +4,33 @@ using System.Text.Json.Serialization;
 
 namespace MVoxel.Rendering;
 
+/// <summary>世界空间中的轴对齐避雨雪区域。相机在室内时仍能看见窗外的降水。</summary>
+public sealed record PrecipitationExclusion
+{
+    public const int MaxCount = 8;
+    public bool Enabled = true;
+    public float CenterX, CenterY, CenterZ;
+    public float HalfX = 16, HalfY = 8, HalfZ = 16;
+
+    internal static void Normalize(ref List<PrecipitationExclusion> boxes)
+    {
+        static float Position(float x) => float.IsFinite(x) ? Math.Clamp(x, -10_000_000F, 10_000_000F) : 0F;
+        static float Extent(float x) => float.IsFinite(x) ? Math.Clamp(x, .01F, 1_000_000F) : .01F;
+        boxes ??= [];
+        boxes.RemoveAll(box => box is null);
+        if (boxes.Count > MaxCount) boxes.RemoveRange(MaxCount, boxes.Count - MaxCount);
+        foreach (var box in boxes)
+        {
+            box.CenterX = Position(box.CenterX);
+            box.CenterY = Position(box.CenterY);
+            box.CenterZ = Position(box.CenterZ);
+            box.HalfX = Extent(box.HalfX);
+            box.HalfY = Extent(box.HalfY);
+            box.HalfZ = Extent(box.HalfZ);
+        }
+    }
+}
+
 public enum OidnBackend { Auto, Cpu, Cuda, Hip, Sycl }
 
 /// <summary>OIDN 只处理完整的光追采样轮次。静帧导出始终在最终采样后执行。</summary>
@@ -375,6 +402,7 @@ public sealed class RenderSettings
     public EnvironmentArea GroundArea = new();
     public EnvironmentArea FogArea = new();
     public EnvironmentArea PrecipitationArea = new();
+    public List<PrecipitationExclusion> PrecipitationExclusions = [];
     public int WaterSeed = 0;
     public float WaterWarp = 1F;
     public float WaterSpread = 1F;
@@ -836,6 +864,7 @@ public sealed class RenderSettings
     internal RenderSettings CloneForExport()
     {
         var clone = (RenderSettings)MemberwiseClone();
+        clone.PrecipitationExclusions = PrecipitationExclusions.Select(box => box with { }).ToList();
         clone.Regions = Regions.Select(region => region with { }).ToList();
         clone.SceneLod = SceneLod.Clone();
         clone.RenderLod = RenderLod.Clone();
@@ -935,6 +964,7 @@ public sealed class RenderSettings
         GroundArea.Normalize();
         FogArea.Normalize();
         PrecipitationArea.Normalize();
+        PrecipitationExclusion.Normalize(ref PrecipitationExclusions);
         WaterSeed = Math.Clamp(WaterSeed, 0, 65535);
         WaterWarp = float.IsFinite(WaterWarp) ? Math.Clamp(WaterWarp, 0F, 2F) : 1F;
         WaterSpread = float.IsFinite(WaterSpread) ? Math.Clamp(WaterSpread, 0F, 2F) : 1F;
@@ -970,7 +1000,7 @@ public sealed class RenderSettings
         WeatherHeatHaze = Math.Clamp(WeatherHeatHaze, 0F, 1F);
         WeatherLightningFrequency = Math.Clamp(WeatherLightningFrequency, 0F, 4F);
         WeatherSeed = Math.Clamp(WeatherSeed, 0, 65535);
-        WeatherViewDistance = Math.Clamp(WeatherViewDistance, 1F, 256F);
+        WeatherViewDistance = Math.Clamp(WeatherViewDistance, 1F, 1024F);
         NearFade = Math.Clamp(NearFade, 0F, 512F);
         Backdrop.Normalize();
         GroundDetail.Normalize();

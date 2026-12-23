@@ -67,6 +67,7 @@ public sealed class SceneEnvironmentSettings
     public EnvironmentArea GroundArea = new();
     public EnvironmentArea FogArea = new();
     public EnvironmentArea PrecipitationArea = new();
+    public List<PrecipitationExclusion> PrecipitationExclusions = [];
     public int WaterSeed = 0;
     public float WaterWarp = 1F;
     public float WaterSpread = 1F;
@@ -135,6 +136,7 @@ public sealed class SceneEnvironmentSettings
         GroundArea.Normalize();
         FogArea.Normalize();
         PrecipitationArea.Normalize();
+        PrecipitationExclusion.Normalize(ref PrecipitationExclusions);
         WaterSeed = Math.Clamp(WaterSeed, 0, 65535);
         WaterWarp = float.IsFinite(WaterWarp) ? Math.Clamp(WaterWarp, 0F, 2F) : 1F;
         WaterSpread = float.IsFinite(WaterSpread) ? Math.Clamp(WaterSpread, 0F, 2F) : 1F;
@@ -169,7 +171,7 @@ public sealed class SceneEnvironmentSettings
         WeatherHeatHaze = Clamp(WeatherHeatHaze, 0F, 1F);
         WeatherLightningFrequency = Clamp(WeatherLightningFrequency, 0F, 4F);
         WeatherSeed = Math.Clamp(WeatherSeed, 0, 65535);
-        WeatherViewDistance = Clamp(WeatherViewDistance, 1F, 256F);
+        WeatherViewDistance = Clamp(WeatherViewDistance, 1F, 1024F);
         NearFade = Clamp(NearFade, 0F, 512F);
         SceneBackgroundColor = Color(SceneBackgroundColor, new(.025F, .035F, .05F));
         GroundColor = Color(GroundColor, Vector3.One);
@@ -217,6 +219,7 @@ public sealed class SceneEnvironmentSettings
         settings.GroundArea = GroundArea;
         settings.FogArea = FogArea;
         settings.PrecipitationArea = PrecipitationArea;
+        settings.PrecipitationExclusions = PrecipitationExclusions;
         settings.FogSeed = FogSeed;
         settings.FogStretch = FogStretch;
         settings.PrecipitationVariation = PrecipitationVariation;
@@ -315,6 +318,7 @@ public sealed class SceneEnvironmentSettings
         GroundArea = settings.GroundArea;
         FogArea = settings.FogArea;
         PrecipitationArea = settings.PrecipitationArea;
+        PrecipitationExclusions = settings.PrecipitationExclusions;
         WaterSeed = settings.WaterSeed;
         WaterWarp = settings.WaterWarp;
         WaterSpread = settings.WaterSpread;

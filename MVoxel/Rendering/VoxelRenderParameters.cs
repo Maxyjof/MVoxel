@@ -262,7 +262,10 @@ public sealed class VoxelRenderParameters
     public const int SliceGhostOpacity = 342, SliceCutEdges = 343;
     public const int PathAdaptiveLimit = 344;
     public const int MotionGuide = 345;
-    public const int SlotCount = 346;
+    public const int RainRoughness = 346;
+    public const int ExclusionCount = 347;
+    public const int ExclusionStart = 348;
+    public const int SlotCount = ExclusionStart + 6 * PrecipitationExclusion.MaxCount;
 
     /// <summary>
     /// 生成 GLSL 的 #define 常量表，保证着色器与 C# 槽位、光源容量常量同源
@@ -277,6 +280,9 @@ public sealed class VoxelRenderParameters
             ("P_SLICE_GHOST", SliceGhostOpacity), ("P_SLICE_EDGES", SliceCutEdges),
             ("P_PATH_ADAPTIVE_LIMIT", PathAdaptiveLimit),
             ("P_MOTION_GUIDE", MotionGuide),
+            ("P_RAIN_ROUGHNESS", RainRoughness),
+            ("P_EXCLUSION_COUNT", ExclusionCount),
+            ("P_EXCLUSION_START", ExclusionStart),
             ("P_RAIN_FILM", RainFilm), ("P_SNOW_COVER", SnowCover),
             ("P_SKY_ART_ENABLED", SkyArtEnabled),
             ("P_SKY_ART_ZENITH", SkyArtZenith),
@@ -790,6 +796,21 @@ public sealed class VoxelRenderParameters
         PackArea(GroundArea, settings.GroundArea);
         PackArea(FogArea, settings.FogArea);
         PackArea(PrecipitationArea, settings.PrecipitationArea);
+        parameters[RainRoughness] = response.Enabled ? .32F * settings.WeatherRainIntensity : 0;
+        int boxCount = 0;
+        foreach (var box in settings.PrecipitationExclusions)
+        {
+            if (!box.Enabled) continue;
+            int start = ExclusionStart + 6 * boxCount;
+            parameters[start] = box.CenterX - box.HalfX;
+            parameters[start + 1] = box.CenterY - box.HalfY;
+            parameters[start + 2] = box.CenterZ - box.HalfZ;
+            parameters[start + 3] = box.CenterX + box.HalfX;
+            parameters[start + 4] = box.CenterY + box.HalfY;
+            parameters[start + 5] = box.CenterZ + box.HalfZ;
+            if (++boxCount == PrecipitationExclusion.MaxCount) break;
+        }
+        parameters[ExclusionCount] = boxCount;
         parameters[WaterSeed] = settings.WaterSeed;
         parameters[WaterWarp] = settings.WaterWarp;
         parameters[WaterSpread] = settings.WaterSpread;

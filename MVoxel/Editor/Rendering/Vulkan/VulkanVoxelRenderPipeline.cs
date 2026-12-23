@@ -7047,7 +7047,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 MaterialSlotData material = materialSlots[int(hitSlot)];
                 if (waterHit)
                 {
-                     material.scalars.x = clamp(values[P_WATER_ROUGHNESS], 0.01, 1.0);
+                    float rainRoughness = values[P_RAIN_ROUGHNESS];
+                    if (rainRoughness > 0.0 && !PrecipitationAllowed(hitPoint)) rainRoughness = 0.0;
+                    material.scalars.x = clamp(values[P_WATER_ROUGHNESS] + rainRoughness, 0.01, 1.0);
                     material.scalars.y = 0.0;
                      material.optics.y = values[P_WATER_SPECULAR_STRENGTH];
                 }
@@ -7064,7 +7066,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                     material.optics.y *= 1.0-0.86*foam;
                 }
                 if (!waterHit && hitNormal.y > 0.0 && values[P_SCENE_PREVIEW] < .5 &&
-                    (values[P_RAIN_FILM] + values[P_SNOW_COVER]) > 0.0 && InsideArea(P_PRECIPITATION_AREA,hitPoint.xz))
+                    (values[P_RAIN_FILM] + values[P_SNOW_COVER]) > 0.0 && PrecipitationAllowed(hitPoint))
                 {
                     float patchNoise = EnvironmentNoise(hitPoint.xz*.23);
                     float wet = values[P_RAIN_FILM]*hitNormal.y*(.6+.4*patchNoise);
@@ -8315,12 +8317,12 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             return 1.0 - smoothstep(-aa, aa, d);
         }
 
-        float WeatherField(vec3 camera, vec3 ray, float rayLimit, vec3 velocity,
+        float WeatherField(vec3 camera, vec3 ray, float first, float rayLimit, vec3 velocity,
             float time, float density, uint salt, float focal, bool snow)
         {
             const float cellSize = 2.0;
             vec3 origin = camera - velocity * time;
-            ivec3 cell = ivec3(floor(origin / cellSize));
+            ivec3 cell = ivec3(floor((origin + first * ray) / cellSize));
             ivec3 stepCell = ivec3(sign(ray));
             vec3 absRay = max(abs(ray), vec3(1e-7));
             vec3 stepDistance = vec3(cellSize) / absRay;
@@ -8331,8 +8333,9 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
             if (abs(ray.z) < 1e-7) nextDistance.z = 1e30;
             vec3 axis = normalize(-velocity);
             float coverage = 0.0;
-            // 256 个世界单位最多穿过 224 个边长为 2 的网格。
-            for (int i = 0; i < 228; ++i)
+            // 单位射线三个分量绝对值之和不超过 sqrt(3)，另留起点和轴边界余量。
+            int maxCells = int(ceil((rayLimit - first) * 0.867)) + 4;
+            for (int i = 0; i < maxCells; ++i)
             {
                 uint id = Hash(uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u ^
                     uint(cell.z) * 83492791u ^ salt);
@@ -8348,8 +8351,7 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                         max(1.0 - parallel * parallel, 0.001), -0.30, 0.30);
                     vec3 particlePoint = center + axis * axisOffset;
                     float alongRay = dot(particlePoint - origin, ray);
-                    if (alongRay > 0.02 && alongRay < rayLimit &&
-                        InsideArea(P_PRECIPITATION_AREA, camera.xz + ray.xz*alongRay))
+                    if (alongRay > max(first, 0.02) && alongRay < rayLimit)
                     {
                         float separation = length(origin + ray * alongRay - particlePoint);
                         float radius = snow ? mix(0.045, 0.09, float(Hash(id+4u)&65535u)/65535.0)
@@ -8389,7 +8391,8 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                             float patchNoise = EnvironmentNoise(center.xz / values[P_PRECIPITATION_SCALE] + float(salt & 1023u));
                             if (present > density*mix(1.0,smoothstep(0.12,0.74,patchNoise),variation)) alpha = 0.0;
                         }
-                        coverage = max(coverage, alpha);
+                        if (alpha > coverage && PrecipitationAllowed(camera + ray * alongRay) &&
+                            PrecipitationAllowed(center + velocity * time)) coverage = alpha;
                     }
                 }
                 float exitDistance = min(nextDistance.x, min(nextDistance.y, nextDistance.z));
@@ -8466,11 +8469,14 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline : IDisposable
                 else maxDistance = min(maxDistance, surfaceDistance);
                 vec3 wind = vec3(windDirection.x, 0.0, windDirection.y) * windStrength;
                 uint weatherHash = uint(weatherSeed) * 2654435761u;
-                if (values[P_WEATHER_RAIN] > 0.0)
-                    rainDrop = WeatherField(camera, ray, maxDistance, vec3(wind.x, -8.0, wind.z),
+                float first = 0.0;
+                bool visible = ClipArea(P_PRECIPITATION_AREA, camera, ray, first, maxDistance);
+                if (visible) first = PrecipitationStart(camera, ray, first);
+                if (visible && first < maxDistance && values[P_WEATHER_RAIN] > 0.0)
+                    rainDrop = WeatherField(camera, ray, first, maxDistance, vec3(wind.x, -8.0, wind.z),
                         weatherTime, clamp(values[P_WEATHER_RAIN], 0.0, 1.0) * 0.12, weatherHash, focal, false);
-                if (values[P_WEATHER_SNOW] > 0.0)
-                    snowDrop = WeatherField(camera, ray, maxDistance, vec3(wind.x * 0.4, -1.2, wind.z * 0.4),
+                if (visible && first < maxDistance && values[P_WEATHER_SNOW] > 0.0)
+                    snowDrop = WeatherField(camera, ray, first, maxDistance, vec3(wind.x * 0.4, -1.2, wind.z * 0.4),
                         weatherTime, clamp(values[P_WEATHER_SNOW], 0.0, 1.0) * 0.22, weatherHash ^ 0x9e3779b9u, focal, true);
             }
             color = mix(color, vec3(0.75, 0.86, 0.98), rainDrop * 0.5);

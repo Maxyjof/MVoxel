@@ -63,8 +63,8 @@ internal sealed partial class ImGuiEditorWindow
         if (weatherTime.HasValue && (!float.IsFinite(weatherTime.Value) || weatherTime.Value < 0F || weatherTime.Value > 1000000F))
             throw new ArgumentException(UiText.Get("weatherTime 必须在 0–1000000 秒之间"));
         float? weatherViewDistance = arguments.TryGetProperty("weatherViewDistance", out var distanceValue) ? distanceValue.GetSingle() : null;
-        if (weatherViewDistance.HasValue && (!float.IsFinite(weatherViewDistance.Value) || weatherViewDistance.Value < 1F || weatherViewDistance.Value > 256F))
-            throw new ArgumentException(UiText.Get("weatherViewDistance 必须在 1–256 之间"));
+        if (weatherViewDistance.HasValue && (!float.IsFinite(weatherViewDistance.Value) || weatherViewDistance.Value < 1F || weatherViewDistance.Value > 1024F))
+            throw new ArgumentException(UiText.Get("weatherViewDistance 必须在 1–1024 之间"));
         float? waterFiltering = arguments.TryGetProperty("waterFiltering", out var filterValue) ? filterValue.GetSingle() : null;
         if (waterFiltering.HasValue && (!float.IsFinite(waterFiltering.Value) || waterFiltering.Value < 0F || waterFiltering.Value > 2F))
             throw new ArgumentException(UiText.Get("waterFiltering 必须在 0–2 之间"));

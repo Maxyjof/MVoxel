@@ -53,6 +53,39 @@ internal sealed unsafe partial class VulkanVoxelRenderPipeline
             return first <= last;
         }
 
+        bool InsideShelter(int index, vec3 p, out vec3 lo, out vec3 hi)
+        {
+            int slot = P_EXCLUSION_START + index * 6;
+            lo = vec3(values[slot], values[slot+1], values[slot+2]);
+            hi = vec3(values[slot+3], values[slot+4], values[slot+5]);
+            return all(greaterThanEqual(p,lo)) && all(lessThanEqual(p,hi));
+        }
+
+        bool PrecipitationAllowed(vec3 p)
+        {
+            if (!InsideArea(P_PRECIPITATION_AREA, p.xz)) return false;
+            vec3 lo, hi;
+            for (int i = 0; i < int(values[P_EXCLUSION_COUNT]); ++i)
+                if (InsideShelter(i, p, lo, hi)) return false;
+            return true;
+        }
+
+        // 从窗外开始走格。后续重叠或分离的排除盒仍在粒子命中时逐一判断。
+        float PrecipitationStart(vec3 camera, vec3 ray, float first)
+        {
+            for (int i = 0; i < int(values[P_EXCLUSION_COUNT]); ++i)
+            {
+                vec3 lo, hi;
+                if (!InsideShelter(i, camera + ray * first, lo, hi)) continue;
+                float leave = seaMiss;
+                for (int j = 0; j < 3; ++j)
+                    if (abs(ray[j]) > 1e-7)
+                        leave = min(leave, ((ray[j] > 0.0 ? hi[j] : lo[j]) - camera[j]) / ray[j]);
+                first = max(first, leave);
+            }
+            return first;
+        }
+
         vec2 SeaOffset()
         {
             uint seed = uint(values[P_WATER_SEED]);

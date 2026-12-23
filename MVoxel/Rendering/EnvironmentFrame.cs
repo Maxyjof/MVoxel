@@ -11,6 +11,7 @@ internal static class EnvironmentFrame
         h.Add(s.DayNight); h.Add(s.WeatherInteraction); h.Add(s.VolumetricClouds);
         h.Add(s.ProceduralTerrain); h.Add(s.OceanSimulation);
         foreach (var r in s.Regions) h.Add(r);
+        foreach (var box in s.PrecipitationExclusions) h.Add(box);
         return h.ToHashCode();
     }
 
@@ -65,7 +66,6 @@ internal static class EnvironmentFrame
         {
             float gustWind = Math.Clamp(s.WeatherWindStrength *
                 (1 + .4F*w.WindGust*MathF.Sin(time*1.7F)),0,4);
-            s.WaterRoughness = Math.Min(1, s.WaterRoughness + .32F*s.WeatherRainIntensity);
             s.WaterWaveSize = Math.Min(4, s.WaterWaveSize + .3F*gustWind);
             s.WeatherLightningFrequency = Math.Min(4, Math.Max(s.WeatherLightningFrequency,s.WeatherStormIntensity)*w.LightningFlash);
             s.SunIntensity *= 1 - .65F*s.WeatherStormIntensity;

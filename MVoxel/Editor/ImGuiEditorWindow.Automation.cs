@@ -256,6 +256,7 @@ internal sealed partial class ImGuiEditorWindow
               Param("precipitationRadius", "number", false, UiText.Get("半边长或半径（格）")),
               Param("precipitationCenterX", "number", false, UiText.Get("中心 X")),
               Param("precipitationCenterZ", "number", false, UiText.Get("中心 Z")),
+              Param("precipitationExclusions", "object[]", false, UiText.Get("雨雪排除盒数组，最多 8 个，传空数组清除")),
               Param("waterSeed", "number", false, UiText.Get("海浪种子")),
               Param("waterWarp", "number", false, UiText.Get("浪线弯曲")),
               Param("waterSpread", "number", false, UiText.Get("方向分散")),
@@ -290,7 +291,7 @@ internal sealed partial class ImGuiEditorWindow
               Param("weatherStorm", "number", false, UiText.Get("雷暴强度")), Param("weatherHeatHaze", "number", false, UiText.Get("热浪折射散射")),
               Param("weatherLightning", "number", false, UiText.Get("雷电频率")),
               Param("weatherSeed", "number", false, UiText.Get("天气随机种子，0 至 65535")),
-              Param("weatherViewDistance", "number", false, UiText.Get("雨雪可见距离（世界单位，1 至 256）")),
+              Param("weatherViewDistance", "number", false, UiText.Get("雨雪可见距离（世界单位，1 至 1024）")),
              Param("transmissiveAbsorption", "number", false, UiText.Get("半透明吸收浓度")),
              Param("thinGlassApproximation", "boolean", false, UiText.Get("薄板保留表面反射和吸收，透射方向不变")),
              Param("thinGlassMaxThickness", "number", false, UiText.Get("沿入射面法线向内测量同种介质的厚度，0 关闭薄板判定")),
@@ -2220,6 +2221,7 @@ internal sealed partial class ImGuiEditorWindow
              precipitationRadius = settings.PrecipitationArea.Radius,
              precipitationCenterX = settings.PrecipitationArea.CenterX,
              precipitationCenterZ = settings.PrecipitationArea.CenterZ,
+             precipitationExclusions = JsonSerializer.SerializeToElement(settings.PrecipitationExclusions, EnvironmentJsonOptions),
              waterSeed = settings.WaterSeed,
              waterWarp = settings.WaterWarp,
              waterSpread = settings.WaterSpread,
@@ -2289,8 +2291,38 @@ internal sealed partial class ImGuiEditorWindow
         };
     }
 
+    private static List<PrecipitationExclusion>? ReadPrecipitationExclusions(JsonElement arguments)
+    {
+        const string key = "precipitationExclusions";
+        if (!arguments.TryGetProperty(key, out var array)) return null;
+        if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() > PrecipitationExclusion.MaxCount)
+            throw new ArgumentException($"{key}: object[0–{PrecipitationExclusion.MaxCount}]");
+
+        var boxes = new List<PrecipitationExclusion>(array.GetArrayLength());
+        foreach (var item in array.EnumerateArray())
+        {
+            var path = $"{key}[{boxes.Count}]";
+            RequireAutomationArguments(item, path, "enabled", "centerX", "centerY", "centerZ", "halfX", "halfY", "halfZ");
+            float Required(string name, double min, double max) =>
+                ReadNumber(item, name) is { } n && n >= min && n <= max
+                    ? (float)n : throw new ArgumentException($"{path}.{name}: {min}–{max}");
+            boxes.Add(new PrecipitationExclusion
+            {
+                Enabled = RenderFlag(item, "enabled") ?? true,
+                CenterX = Required("centerX", -10_000_000, 10_000_000),
+                CenterY = Required("centerY", -10_000_000, 10_000_000),
+                CenterZ = Required("centerZ", -10_000_000, 10_000_000),
+                HalfX = Required("halfX", 0.01, 1_000_000),
+                HalfY = Required("halfY", 0.01, 1_000_000),
+                HalfZ = Required("halfZ", 0.01, 1_000_000)
+            });
+        }
+        return boxes;
+    }
+
     private object ApplyRenderSettings(JsonElement arguments) => RunOnUi(() =>
     {
+        var exclusions = ReadPrecipitationExclusions(arguments);
         var settings = _renderSettings;
         T PatchEnvironment<T>(string key, T current) where T : struct
         {
@@ -2392,6 +2424,7 @@ internal sealed partial class ImGuiEditorWindow
          if (ReadNumber(arguments, "precipitationRadius") is { } precipitationRadius) settings.PrecipitationArea.Radius = (float)precipitationRadius;
          if (ReadNumber(arguments, "precipitationCenterX") is { } precipitationCenterX) settings.PrecipitationArea.CenterX = (float)precipitationCenterX;
          if (ReadNumber(arguments, "precipitationCenterZ") is { } precipitationCenterZ) settings.PrecipitationArea.CenterZ = (float)precipitationCenterZ;
+         if (exclusions is not null) settings.PrecipitationExclusions = exclusions;
          if (ReadNumber(arguments, "waterSeed") is { } waterSeed) settings.WaterSeed = (int)waterSeed;
          if (ReadNumber(arguments, "waterWarp") is { } waterWarp) settings.WaterWarp = (float)waterWarp;
          if (ReadNumber(arguments, "waterSpread") is { } waterSpread) settings.WaterSpread = (float)waterSpread;

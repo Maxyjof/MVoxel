@@ -112,13 +112,14 @@ internal sealed partial class ImGuiEditorWindow
         ImGui.Checkbox("##" + label, ref value);
     }
 
-    private static void DrawEnvironmentWeather(SceneEnvironmentSettings environment)
+    private void DrawEnvironmentWeather(SceneEnvironmentSettings environment)
     {
         if (EnvironmentSection("风与天气"))
         {
             DrawEnvironmentSeed("天气种子", ref environment.WeatherSeed);
-            InspectorSliderFloatField(UiText.Get("雨雪可见距离"), null, ref environment.WeatherViewDistance, 1F, 256F, "%.0f");
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("雨雪在相机周围的最大显示距离，越大绘制开销越高"));
+            InspectorSliderFloatField(UiText.Get("雨雪可见距离"),
+                UiText.Get("从相机起算，需超过窗户距离。排除盒内的射线段会跳过，增加视距会提高室外计算量。"),
+                ref environment.WeatherViewDistance, 1F, 1024F, "%.0f");
             InspectorSliderFloatField(UiText.Get("风强度"), null, ref environment.WeatherWindStrength, 0F, 4F, "%.2f");
             InspectorSliderFloatField(UiText.Get("风向"), null, ref environment.WeatherWindDirection, 0F, 360F, "%.0f°");
         }
@@ -126,6 +127,7 @@ internal sealed partial class ImGuiEditorWindow
         InspectorSliderFloatField(UiText.Get("雨雪疏密变化"), null, ref environment.PrecipitationVariation, 0F, 1F, "%.2f");
         if (environment.PrecipitationVariation > 0)
             InspectorSliderFloatField(UiText.Get("雨雪团尺度"), null, ref environment.PrecipitationScale, 1F, 512F, UiText.Get("%.1f 格"));
+        DrawPrecipitationExclusions(environment.PrecipitationExclusions);
         if (EnvironmentSection("降水"))
         {
             InspectorSliderFloatField(UiText.Get("降雨强度"), null, ref environment.WeatherRainIntensity, 0F, 1F, "%.2f");
@@ -180,6 +182,90 @@ internal sealed partial class ImGuiEditorWindow
             InspectorSliderFloatField(UiText.Get("闪电频率"), null, ref environment.WeatherLightningFrequency, 0F, 4F, "%.2f");
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(UiText.Get("需要雷暴强度大于零，亮度为画面近似"));
         }
+    }
+
+    private int _precipitationBoxIndex;
+
+    private void DrawPrecipitationExclusions(List<PrecipitationExclusion> boxes)
+    {
+        if (!EnvironmentSection("雨雪排除盒")) return;
+        ImGui.PushID("PrecipitationExclusions");
+        ImGui.TextWrapped(UiText.Get("用排除盒覆盖室内，边界对齐窗户。窗外仍可见雨雪。"));
+        bool full = boxes.Count >= PrecipitationExclusion.MaxCount;
+        ImGui.BeginDisabled(full);
+        if (ImGui.Button(UiText.Get("添加排除盒")))
+        {
+            _precipitationBoxIndex = boxes.Count;
+            boxes.Add(new PrecipitationExclusion());
+        }
+        ImGui.EndDisabled();
+        if (full && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(UiText.Format($"最多可添加 {PrecipitationExclusion.MaxCount} 个排除盒。"));
+        if (boxes.Count > 0)
+        {
+            SameLineIfFits(UiText.Get("移除"));
+            if (ImGui.Button(UiText.Get("移除")))
+                boxes.RemoveAt(Math.Clamp(_precipitationBoxIndex, 0, boxes.Count - 1));
+        }
+        if (boxes.Count > 1)
+        {
+            SameLineIfFits(UiText.Get("清空"));
+            if (ImGui.Button(UiText.Get("清空"))) ImGui.OpenPopup("##clear");
+            if (ImGui.BeginPopup("##clear"))
+            {
+                ImGui.TextUnformatted(UiText.Get("移除所有雨雪排除盒？"));
+                if (ImGui.Button(UiText.Get("确认清空")))
+                {
+                    boxes.Clear();
+                    ImGui.CloseCurrentPopup();
+                }
+                SameLineIfFits(UiText.Get("取消"));
+                if (ImGui.Button(UiText.Get("取消"))) ImGui.CloseCurrentPopup();
+                ImGui.EndPopup();
+            }
+        }
+        if (boxes.Count > 0)
+        {
+            _precipitationBoxIndex = Math.Clamp(_precipitationBoxIndex, 0, boxes.Count - 1);
+            string Label(int i) => boxes[i].Enabled ? UiText.Format($"排除盒 {i + 1}") : UiText.Format($"排除盒 {i + 1}（已禁用）");
+            if (BeginInspectorCombo(UiText.Get("当前排除盒"), Label(_precipitationBoxIndex)))
+            {
+                for (int i = 0; i < boxes.Count; ++i)
+                    if (ImGui.Selectable(Label(i), i == _precipitationBoxIndex)) _precipitationBoxIndex = i;
+                ImGui.EndCombo();
+            }
+            var box = boxes[_precipitationBoxIndex];
+            InspectorToggle(UiText.Get("启用"), ref box.Enabled);
+            var center = new Vector3(box.CenterX, box.CenterY, box.CenterZ);
+            var half = new Vector3(box.HalfX, box.HalfY, box.HalfZ);
+            if (InspectorDragVector3Field(UiText.Get("中心"), UiText.Get("排除盒中心的世界坐标。"), ref center, .25F, -10_000_000F, 10_000_000F))
+                (box.CenterX, box.CenterY, box.CenterZ) = (center.X, center.Y, center.Z);
+            if (InspectorDragVector3Field(UiText.Get("半尺寸"), UiText.Get("从中心到各轴边界的距离。例如宽度为 40 格时，X 填 20。"), ref half, .25F, .01F, 1_000_000F))
+                (box.HalfX, box.HalfY, box.HalfZ) = (half.X, half.Y, half.Z);
+
+            bool selected = _selectedSceneObjectId.HasValue || _selectedSceneObjectIds.Count > 0;
+            ImGui.BeginDisabled(!selected);
+            if (ImGui.Button(UiText.Get("匹配所选对象")) && _sceneDocument is { } scene)
+            {
+                // 只在点击时读取对象与子树的世界包围盒。匹配后排除盒固定在世界空间。
+                var roots = scene.Objects.Where(o => o.Id == _selectedSceneObjectId || _selectedSceneObjectIds.Contains(o.Id)).ToList();
+                if (TryGetArrayBounds(roots, out var min, out var max))
+                {
+                    static (float center, float half) Fit(long a, long b)
+                    {
+                        double extent = ((double)b - a + 1) * .5;
+                        return ((float)(a + extent), (float)extent);
+                    }
+                    (box.CenterX, box.HalfX) = Fit(min.X, max.X);
+                    (box.CenterY, box.HalfY) = Fit(min.Y, max.Y);
+                    (box.CenterZ, box.HalfZ) = Fit(min.Z, max.Z);
+                }
+            }
+            ImGui.EndDisabled();
+            if (!selected && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(UiText.Get("请先在层级中选择对象"));
+        }
+        ImGui.PopID();
     }
 
     private static void DrawEnvironmentArea(ref EnvironmentArea area, string label)

@@ -331,3 +331,13 @@ clip.keys 支持 set、capture、move、copy、remove、curve。capture 从编�
 ```
 
 海浪由 `waterWarp`、`waterSpread`（0～2）、`waterPatchScale`（0.25～4）、`waterVariation`（0～1）控制。雾使用 `fogSeed`、`fogStretch`（0.1～4）。种子取 0～65535 的整数。雨雪使用 `precipitationVariation`（0～1）和 `precipitationScale`（1～512 格）。区域不改变相机裁剪距离或原有雨雪可见距离。
+
+### 保持室内干燥
+
+用 `precipitationShape` 在 XZ 平面划定降水范围，再用 `precipitationExclusions` 排除室内空间。下例通过 `editor.exec` 在室外下雪，排除 X 为 −12～12、Y 为 0～16、Z 为 −20～20 的房间。雨雪可见距离 `weatherViewDistance` 从相机算起，范围为 1～1024 世界单位。
+
+```json
+{"commandId":"render.settings.set","arguments":{"weatherRain":0,"weatherSnow":0.35,"weatherViewDistance":128,"precipitationShape":0,"precipitationExclusions":[{"centerX":0,"centerY":8,"centerZ":0,"halfX":12,"halfY":8,"halfZ":20,"enabled":true}]}}
+```
+
+每个盒子沿世界坐标轴对齐，必须指定三个中心坐标（各为 −10000000～10000000）与三个半尺寸（各为 0.01～1000000），单位均为世界单位。`enabled` 默认开启。最多 8 个盒子，包含已禁用的盒子。传入数组会替换整个列表，传 `[]` 清空，省略该字段保留原值。启用的盒子同时排除雨雪粒子和天气形成的湿润、积雪着色。用 `render.settings.get` 读取列表，用 `render.effectiveSettings` 核对生效值，最后用 `editor.saveProject` 保存。

@@ -10,7 +10,9 @@ MVoxel 是一个面向创作者的体素建模与渲染编辑器。它使用纯�
 
 Windows 绿色包请完整解压到可写目录。个人数据位于程序旁的 `MVoxelData`，新工程默认在 `Projects`。升级前请备份这两个目录及另存的项目。
 
-**Windows 0.22.0 · [从多机位时间轴导出有声视频](MVoxel/Editor/Guide/Docs/动画.md#导出视频)**　在「渲染 → 导出 → 视频」按时间轴帧号安排切镜和推移，调整快门、景深与调色，试听音乐、配音与音效。导出前检查显存预算，选择 H.264 编码器。中断后可用保留的 PNG 帧序列续渲。[English guide](MVoxel/Editor/Guide/Docs/en/动画.md#export-video) · [MCP 影视设置](Handbook/automation/MCP.md#视频镜头混音与续渲)
+**Windows 0.23.0 · [让雨雪留在窗外](Handbook/automation/MCP.md#保持室内干燥)**　在世界环境的天气页添加雨雪排除盒，以中心和半尺寸标出室内范围。可以单独启用或停用最多八个区域。
+
+**[从多机位时间轴导出有声视频](MVoxel/Editor/Guide/Docs/动画.md#导出视频)**　在「渲染 → 导出 → 视频」按时间轴帧号安排切镜和推移，调整快门、景深与调色，试听音乐、配音与音效。导出前检查显存预算，选择 H.264 编码器。中断后可用保留的 PNG 帧序列续渲。[English guide](MVoxel/Editor/Guide/Docs/en/动画.md#export-video) · [MCP 影视设置](Handbook/automation/MCP.md#视频镜头混音与续渲)
 
 **[GPU 降噪与视频时域稳定](Handbook/engineering/rendering/OIDN.md)**　从「渲染 → 降噪设置」选择 Intel OIDN，设备默认优先用可用的 GPU，也可指定 CPU、NVIDIA CUDA、AMD HIP 或 Intel SYCL。点击「立即降噪」，在「分屏对比」中拖动分隔线查看差异。要处理动画，在「渲染 → 导出 → 视频」单独开启「视频 OIDN」。平滑运镜有闪烁时，试用「时域稳定」。
 
